@@ -204,6 +204,9 @@ export const experimental_useOwnTab = runtimeFunction("experimental_useOwnTab");
 export const experimental_useServers = runtimeFunction(
   "experimental_useServers",
 );
+export const experimental_hasServers = runtimeFunction(
+  "experimental_hasServers",
+);
 export const experimental_useAppPanel = runtimeFunction(
   "experimental_useAppPanel",
 );
