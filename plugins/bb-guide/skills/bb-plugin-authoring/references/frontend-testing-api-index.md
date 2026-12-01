@@ -18,6 +18,7 @@ Read `testing.md` for examples and fidelity limits.
 - `installTestPluginRuntime`
 - `CapturedPluginApp`
 - `PluginAppSource`
+- `LoadPluginAppOptions`
 - `loadPluginApp`
 - `ContentScriptTestMountOptions`
 - `ContentScriptThreadRowStatusCall`
