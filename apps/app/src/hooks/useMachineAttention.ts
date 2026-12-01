@@ -47,7 +47,7 @@ export function useMachineAttention(hosts: Host[], isLoading: boolean) {
   const [acknowledged, setAcknowledged] = useAtom(acknowledgedIssuesAtom);
   const issues = hosts.flatMap((host) => {
     const issue = machineAttentionIssue(host);
-    return issue === null ? [] : [issue];
+    return issue === null || issue.offline ? [] : [issue];
   });
 
   useEffect(() => {
@@ -66,9 +66,7 @@ export function useMachineAttention(hosts: Host[], isLoading: boolean) {
         ? null
         : issues.length === 1
           ? issues[0]!.label
-          : issues.every((issue) => issue.offline)
-            ? "Machines offline"
-            : `${issues.length} machines need attention`,
+          : `${issues.length} machines need attention`,
     acknowledge: () => setAcknowledged(issues.map((issue) => issue.key)),
   };
 }
