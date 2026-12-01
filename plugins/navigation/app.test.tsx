@@ -4,6 +4,8 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
   ExperimentalBadge,
+  ExperimentalServer,
+  ExperimentalServers,
   ExperimentalSidebarNavigationItem,
   ExperimentalSidebarNavigationProps,
 } from "@get-bb/plugin-sdk/app";
@@ -390,5 +392,54 @@ describe("Top list", () => {
     expect(view.inspection.sidebarNavigationCalls).toEqual([
       { method: "setVisible", itemId: DOCS.id, isVisible: false },
     ]);
+  });
+});
+
+describe("Top list server switcher", () => {
+  function renderWithServers(servers: ExperimentalServers | null) {
+    return renderSlot(
+      { component: TopListHeader! },
+      { width: 200, controlSize: 28, isCompactViewport: false },
+      { sidebarNavigation: { items: [NEW_THREAD] }, servers },
+    );
+  }
+
+  function server(id: string, active: boolean): ExperimentalServer {
+    return {
+      id,
+      name: id,
+      origin: `https://${id}.test`,
+      kind: "custom",
+      active,
+    };
+  }
+
+  it("names the active server and switches to another from its menu", async () => {
+    const switched: string[] = [];
+    renderWithServers({
+      status: "ready",
+      servers: [server("banjo", true), server("bb-next", false)],
+      switchTo: (id) => switched.push(id),
+    });
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Server: banjo" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "bb-next" }));
+
+    expect(switched).toEqual(["bb-next"]);
+  });
+
+  it("hides when there is nothing to switch to", () => {
+    renderWithServers(null);
+    expect(screen.queryByRole("button", { name: /^Server/ })).toBeNull();
+    cleanup();
+
+    renderWithServers({
+      status: "ready",
+      servers: [server("banjo", true)],
+      switchTo: () => {},
+    });
+    expect(screen.queryByRole("button", { name: /^Server/ })).toBeNull();
   });
 });

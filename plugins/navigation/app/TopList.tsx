@@ -9,10 +9,17 @@ import {
   experimental_SidebarNavigationIcon as SidebarNavigationIcon,
   experimental_useSidebarNavigation,
   experimental_useSidebarNavigationSplit,
+  experimental_useServers,
   type ExperimentalSidebarNavigationItem,
   type ExperimentalSidebarNavigationProps,
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   COARSE_POINTER_HEADER_ICON_BUTTON_CLASS,
   COARSE_POINTER_ICON_SIZE_CLASS,
@@ -260,7 +267,56 @@ const HeaderMoreButton = forwardRef<
 ));
 HeaderMoreButton.displayName = "HeaderMoreButton";
 
-export function TopListMoreButton() {
+function ServerSwitcherButton() {
+  const servers = experimental_useServers();
+  const active = servers?.servers.find((server) => server.active);
+  if (servers === null || active === undefined || servers.servers.length < 2) {
+    return null;
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={`Server: ${active.name}`}
+          className="h-7 max-w-32 shrink-0 gap-1 px-1.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-foreground"
+        >
+          <span className="min-w-0 truncate">{active.name}</span>
+          <Icon name="ChevronDown" aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        sideOffset={MORE_MENU_SIDE_OFFSET}
+        data-testid="sidebar-server-switcher-menu"
+      >
+        {servers.servers.map((server) => (
+          <DropdownMenuItem
+            key={server.id}
+            disabled={server.active}
+            onSelect={() => servers.switchTo(server.id)}
+          >
+            <span className="min-w-0 flex-1 truncate">{server.name}</span>
+            {server.active ? <Icon name="Check" aria-hidden="true" /> : null}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function TopListHeader() {
+  return (
+    <>
+      <ServerSwitcherButton />
+      <TopListMoreButton />
+    </>
+  );
+}
+
+function TopListMoreButton() {
   const { items } = experimental_useSidebarNavigation();
   const hidden = items.filter((item) => !item.isVisible);
   if (hidden.length === 0) return null;
