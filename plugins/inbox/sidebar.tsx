@@ -19,7 +19,9 @@ import {
   ARCHIVE_ACTION_KEYS,
   INBOX_PANEL_PATH,
   InboxProjectLabel,
+  setBlitz,
   SnoozeMenu,
+  useBlitz,
   useInbox,
 } from "./inbox";
 import {
@@ -117,6 +119,7 @@ export function InboxSidebarList({
     });
   return (
     <nav aria-label="Inbox" className="flex flex-col gap-1 px-2">
+      <BlitzToggle />
       {queue.length === 0 ? (
         <div className="flex flex-col items-center gap-1 px-2 py-6 text-center text-sm text-muted-foreground">
           <Icon name="Inbox" className="size-5" />
@@ -187,6 +190,36 @@ export function InboxSidebarList({
         onOpen={open}
       />
     </nav>
+  );
+}
+
+function BlitzToggle() {
+  const blitz = useBlitz();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={blitz}
+      title={
+        blitz
+          ? "Blitz on: answering a thread opens the next one"
+          : "Blitz off: stay on a thread after answering it"
+      }
+      className={SECTION_BUTTON_CLASS}
+      onClick={() => setBlitz(!blitz)}
+    >
+      <Icon
+        name="Zap"
+        className={cn(
+          "size-3.5",
+          blitz ? "text-warning" : "text-muted-foreground",
+        )}
+      />
+      <span className="truncate">Blitz</span>
+      <span className="ml-auto tabular-nums text-muted-foreground">
+        {blitz ? "On" : "Off"}
+      </span>
+    </button>
   );
 }
 
