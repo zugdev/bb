@@ -39,7 +39,7 @@ describe("inboxSections", () => {
       ],
       NOW,
     );
-    expect(ids(sections.waitingOnYou)).toEqual(["old", "stopped", "new"]);
+    expect(ids(sections.needsYou)).toEqual(["old", "stopped", "new"]);
     expect(ids(inboxQueue(sections))).toEqual(["old", "stopped", "new"]);
   });
 
@@ -78,8 +78,16 @@ describe("inboxSections", () => {
       ],
       NOW,
     );
-    expect(ids(sections.needsAnswer)).toEqual(["blocked"]);
+    expect(ids(sections.needsYou)).toEqual(["blocked"]);
     expect(sections.snoozed).toEqual([]);
+  });
+
+  it("lists pending questions before idle threads", () => {
+    const sections = inboxSections(
+      [idle("idle", 5), idle("asking", 10, { hasPendingInteraction: true })],
+      NOW,
+    );
+    expect(ids(sections.needsYou)).toEqual(["asking", "idle"]);
   });
 
   it("asks for an answer when a live child thread waits on one", () => {
@@ -93,7 +101,7 @@ describe("inboxSections", () => {
       ],
       NOW,
     );
-    expect(ids(sections.needsAnswer)).toEqual(["parent"]);
+    expect(ids(sections.needsYou)).toEqual(["parent"]);
   });
 });
 
