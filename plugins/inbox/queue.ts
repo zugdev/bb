@@ -10,8 +10,7 @@ export type ThreadDot = "working" | "done" | "waiting" | "failed";
 export type ThreadDescendants = (threadId: string) => PluginSidebarThread[];
 
 export interface InboxSections {
-  needsAnswer: PluginSidebarThread[];
-  waitingOnYou: PluginSidebarThread[];
+  needsYou: PluginSidebarThread[];
   working: PluginSidebarThread[];
   snoozed: PluginSidebarThread[];
 }
@@ -97,12 +96,9 @@ export function inboxSections(
   now: number,
 ): InboxSections {
   const descendants = liveThreadDescendants(threads);
-  const sections: InboxSections = {
-    needsAnswer: [],
-    waitingOnYou: [],
-    working: [],
-    snoozed: [],
-  };
+  const needsAnswer: PluginSidebarThread[] = [];
+  const idle: PluginSidebarThread[] = [];
+  const sections: InboxSections = { needsYou: [], working: [], snoozed: [] };
   for (const thread of threads) {
     if (
       thread.parentThreadId !== null ||
@@ -112,13 +108,12 @@ export function inboxSections(
       continue;
     }
     const dot = threadDot(thread, descendants);
-    if (dot === "waiting") sections.needsAnswer.push(thread);
+    if (dot === "waiting") needsAnswer.push(thread);
     else if (isSnoozed(thread, now)) sections.snoozed.push(thread);
     else if (dot === "working") sections.working.push(thread);
-    else sections.waitingOnYou.push(thread);
+    else idle.push(thread);
   }
-  sections.needsAnswer.sort(byArrival);
-  sections.waitingOnYou.sort(byArrival);
+  sections.needsYou = [...needsAnswer.sort(byArrival), ...idle.sort(byArrival)];
   sections.working.sort((a, b) => b.updatedAt - a.updatedAt);
   sections.snoozed.sort(
     (a, b) =>
@@ -128,7 +123,7 @@ export function inboxSections(
 }
 
 export function inboxQueue(sections: InboxSections): PluginSidebarThread[] {
-  return [...sections.needsAnswer, ...sections.waitingOnYou];
+  return sections.needsYou;
 }
 
 export function nextSnoozeWake(
