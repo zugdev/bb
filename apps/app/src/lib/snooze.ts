@@ -1,11 +1,22 @@
 const HOUR_MS = 60 * 60 * 1000;
 const WAKE_HOUR = 9;
+const FRIDAY = 5;
+const FRIDAY_NIGHT_HOUR = 18;
 
-function atWakeHour(date: Date, addDays: number): number {
+function atWakeHour(date: Date, addDays: number, hour = WAKE_HOUR): number {
   const next = new Date(date);
   next.setDate(next.getDate() + addDays);
-  next.setHours(WAKE_HOUR, 0, 0, 0);
+  next.setHours(hour, 0, 0, 0);
   return next.getTime();
+}
+
+function nextFridayNight(now: number): number {
+  const date = new Date(now);
+  const daysUntilFriday = (FRIDAY - date.getDay() + 7) % 7;
+  const thisFriday = atWakeHour(date, daysUntilFriday, FRIDAY_NIGHT_HOUR);
+  return thisFriday > now
+    ? thisFriday
+    : atWakeHour(date, daysUntilFriday + 7, FRIDAY_NIGHT_HOUR);
 }
 
 export const SNOOZE_PRESETS = [
@@ -16,6 +27,7 @@ export const SNOOZE_PRESETS = [
     label: "Tomorrow 09:00",
     until: (now: number) => atWakeHour(new Date(now), 1),
   },
+  { id: "friday-night", label: "Friday 18:00", until: nextFridayNight },
   {
     id: "monday",
     label: "Monday 09:00",
