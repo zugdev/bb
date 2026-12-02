@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import {
   experimental_Icon as Icon,
@@ -43,6 +50,43 @@ export const ARCHIVE_ACTION_KEYS = [`${CORE_ACTION_OWNER}/archive`];
 const SNOOZE_ACTION_KEYS = [`${CORE_ACTION_OWNER}/snooze`];
 
 let composeRequested = false;
+
+const BLITZ_STORAGE_KEY = "bb.inbox.blitz";
+const blitzListeners = new Set<() => void>();
+
+function readBlitz(): boolean {
+  try {
+    return localStorage.getItem(BLITZ_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function subscribeBlitz(listener: () => void) {
+  blitzListeners.add(listener);
+  return () => {
+    blitzListeners.delete(listener);
+  };
+}
+
+export function setBlitz(on: boolean): void {
+  try {
+    localStorage.setItem(BLITZ_STORAGE_KEY, String(on));
+  } catch {}
+  blitzListeners.forEach((listener) => listener());
+}
+
+export function useBlitz(): boolean {
+  return useSyncExternalStore(subscribeBlitz, readBlitz);
+}
+
+function leftByReply(thread: PluginSidebarThread | undefined): boolean {
+  return (
+    thread !== undefined &&
+    thread.archivedAt === null &&
+    !isSnoozed(thread, Date.now())
+  );
+}
 
 export interface InboxState {
   isLoaded: boolean;
@@ -599,11 +643,9 @@ function announceInboxAdvance(
   left: PluginSidebarThread | undefined,
   next: PluginSidebarThread,
 ) {
-  const replied =
-    left !== undefined &&
-    left.archivedAt === null &&
-    !isSnoozed(left, Date.now());
-  showInboxPill(`${replied ? "Sent · " : ""}Next: ${next.displayTitle}`);
+  showInboxPill(
+    `${leftByReply(left) ? "Sent · " : ""}Next: ${next.displayTitle}`,
+  );
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   requestAnimationFrame(() => {
     document
@@ -711,6 +753,7 @@ export function InboxController() {
   const ownTab = experimental_useOwnTab(INBOX_PANEL_PATH);
   const navigate = useBbNavigate();
   const { isLoaded, queue, threads } = useInbox();
+  const blitz = useBlitz();
   const tracked = useRef<string | null | undefined>(undefined);
   const { isActive, focused } = ownTab;
   const shownThread =
@@ -742,6 +785,11 @@ export function InboxController() {
       }
       return;
     }
+    const left =
+      shownThreadId === null
+        ? undefined
+        : threads.find((thread) => thread.id === shownThreadId);
+    if (!blitz && leftByReply(left)) return;
     if (step.kind === "done") {
       showInboxPill("All caught up");
       tracked.current = null;
@@ -751,13 +799,9 @@ export function InboxController() {
     tracked.current = step.thread.id;
     showThread(ownTab, step.thread);
     if (shownThreadId !== null) {
-      announceInboxAdvance(
-        focused.paneId,
-        threads.find((thread) => thread.id === shownThreadId),
-        step.thread,
-      );
+      announceInboxAdvance(focused.paneId, left, step.thread);
     }
-  }, [focused, isActive, isLoaded, ownTab, queue, threads]);
+  }, [blitz, focused, isActive, isLoaded, ownTab, queue, threads]);
 
   return shownThread === undefined ? null : (
     <ShownThreadArchive key={shownThread.id} thread={shownThread} />
