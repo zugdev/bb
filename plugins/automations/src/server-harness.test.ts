@@ -25,6 +25,7 @@ function storedScriptPathPattern(automationId: string): RegExp {
 }
 
 const PROJECT_ID = "proj_test";
+const PERSONAL_PROJECT_ID = "proj_personal";
 const MISSING_PROJECT_ID = "proj_missing";
 const DELETED_PROJECT_ID = "proj_deleted";
 const THREAD_ID = "thr_target";
@@ -146,7 +147,8 @@ async function bootAutomationsPlugin(
       system: { config: async () => ({ primaryHostId: "host_fake" }) },
       projects: {
         async get({ projectId }) {
-          if (projectId === PROJECT_ID) return project(projectId);
+          if (projectId === PROJECT_ID || projectId === PERSONAL_PROJECT_ID)
+            return project(projectId);
           throw new Error("Project not found");
         },
         async list() {
@@ -252,11 +254,12 @@ async function createAgentAutomation(
       | ReturnType<typeof oneShotTrigger>
       | { triggerType: "schedule"; cron: string; timezone: string };
     targetThreadId?: string;
+    projectId?: string;
   } = {},
 ) {
   return automationDetailResponseSchema.parse(
     await harness.callRpc("automations_create", {
-      projectId: PROJECT_ID,
+      projectId: options.projectId ?? PROJECT_ID,
       name: options.name ?? "Agent automation",
       enabled: true,
       trigger: options.trigger ?? oneShotTrigger(),
@@ -296,6 +299,7 @@ describe("automations server plugin harness", () => {
     expect(harness.registrations.threadEventHandlers).toMatchObject({
       "thread.idle": 1,
       "thread.failed": 1,
+      "thread.archived": 1,
       "thread.deleted": 1,
     });
     expect(harness.registrations.settingsDescriptors).toEqual({});
@@ -1905,6 +1909,38 @@ describe("automations server plugin harness", () => {
     });
     await harness.dispose();
   });
+
+  it.each([
+    { projectId: PERSONAL_PROJECT_ID, deletes: 1 },
+    { projectId: PROJECT_ID, deletes: 0 },
+  ])(
+    "deletes an archived run thread only in the personal project ($projectId)",
+    async ({ projectId, deletes }) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      const { harness } = await bootAutomationsPlugin();
+      await createAgentAutomation(harness, {
+        projectId,
+        trigger: { triggerType: "schedule", cron: "* * * * *", timezone: "UTC" },
+      });
+      vi.setSystemTime(new Date("2026-01-01T00:01:05.000Z"));
+      const service = harness.runService("automation-sweep");
+      await vi.waitFor(() =>
+        expect(harness.sdk.callsTo("threads.spawn")).toHaveLength(1),
+      );
+      service.controller.abort();
+      await service.done;
+
+      await harness.emitThreadEvent("thread.archived", {
+        thread: makeThreadResponse({ id: "thr_spawned", projectId }),
+      });
+
+      await vi.waitFor(() =>
+        expect(harness.sdk.callsTo("threads.delete")).toHaveLength(deletes),
+      );
+      await harness.dispose();
+    },
+  );
 
   it("disables automations targeting a deleted thread", async () => {
     const { harness } = await bootAutomationsPlugin();

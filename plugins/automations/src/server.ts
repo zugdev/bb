@@ -5,6 +5,7 @@ import { pluginDataDirFromDb } from "./path.js";
 import { automationRpcContract, createRpcHandlers } from "./rpc.js";
 import {
   closeAutomationRunForSettledThread,
+  deleteArchivedPersonalRunThread,
   disableAutomationsForDeletedThreadEvent,
   errorMessage,
   reconcileRunningAutomationRuns,
@@ -78,6 +79,10 @@ export default async function plugin(bb: BbPluginApi) {
       status: "failed",
       error,
     });
+  });
+
+  bb.events.on("thread.archived", ({ thread }) => {
+    void deleteArchivedPersonalRunThread(bb, db, thread);
   });
 
   bb.events.on("thread.deleted", ({ thread }) => {

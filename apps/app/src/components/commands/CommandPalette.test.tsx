@@ -41,7 +41,7 @@ import {
   setPluginThreadRowStatus,
 } from "@/lib/plugin-thread-row-status";
 import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
-import { requestThreadSearchMode } from "@/lib/command-palette/thread-search-mode-request";
+import { requestThreadSearch } from "@/lib/command-palette/thread-search-request";
 import { collectPluginAppRegistrations } from "@get-bb/plugin-sdk/internal/plugin-app-collector";
 import { LocationProbe } from "@/test/location-probe";
 
@@ -609,7 +609,7 @@ describe("CommandPalette", () => {
       }),
     );
     renderPalette();
-    requestThreadSearchMode("finder/description");
+    requestThreadSearch({ modeKey: "finder/description", lifecycles: null });
     openThreadSearch();
     const field = await screen.findByRole("combobox", {
       name: "Search threads",
@@ -634,6 +634,19 @@ describe("CommandPalette", () => {
           .getAttribute("aria-checked"),
       ).toBe("true"),
     );
+  });
+
+  it("opens thread search on requested lifecycles without saving them", async () => {
+    modeState.activeRecents = [makeThread("live")];
+    modeState.archivedRecents = [
+      makeThread("old", { archivedAt: Date.now() }),
+    ];
+    const { store } = renderPalette({ lifecycles: ["active"] });
+    requestThreadSearch({ modeKey: null, lifecycles: ["archived"] });
+    openThreadSearch();
+    await screen.findByRole("option", { name: /Title old/ });
+    expect(screen.queryByRole("option", { name: /Title live/ })).toBeNull();
+    expect(store.get(paletteThreadLifecyclesAtom)).toEqual(["active"]);
   });
 
   it("keeps the split column on every row when the highlighted thread is already open", async () => {

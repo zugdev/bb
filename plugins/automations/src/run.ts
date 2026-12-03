@@ -4,6 +4,8 @@ import {
   closeAutomationRun,
   disableAutomationsForTargetThread,
   getAutomation,
+  getLatestAutomationRunForThread,
+  listAutomationsTargetingThread,
   listRunningAutomationRuns,
   listRunningAutomationRunsByThread,
   setAutomationEnabled,
@@ -19,6 +21,7 @@ import {
   type ScriptRunScope,
 } from "./script-runner.js";
 import type { AutomationExecution } from "./rpc-types.js";
+import { PERSONAL_PROJECT_ID } from "../lib/format-schedule.js";
 import type {
   ProjectsSdk,
   ScriptWorkingDirectoryResolver,
@@ -473,5 +476,27 @@ export function disableAutomationsForDeletedThreadEvent(
   });
   for (const automation of disabled) {
     publishAutomationChange(bb, automation.projectId, "automations-changed");
+  }
+}
+
+export async function deleteArchivedPersonalRunThread(
+  bb: Pick<BbPluginApi, "log"> & {
+    sdk: { threads: Pick<BbPluginApi["sdk"]["threads"], "delete"> };
+  },
+  db: Db,
+  thread: { id: string; projectId: string },
+): Promise<void> {
+  if (thread.projectId !== PERSONAL_PROJECT_ID) return;
+  if (getLatestAutomationRunForThread(db, thread.id) === null) return;
+  if (listAutomationsTargetingThread(db, thread.id).length > 0) return;
+  try {
+    await bb.sdk.threads.delete({
+      threadId: thread.id,
+      childThreadsConfirmed: true,
+    });
+  } catch (error) {
+    bb.log.warn(
+      `Could not delete archived automation run thread ${thread.id}: ${errorMessage(error)}`,
+    );
   }
 }

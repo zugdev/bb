@@ -96,12 +96,14 @@ function optionKey(option: ThreadSearchOption): string {
 
 export function ThreadSearchPaletteMode({
   initialSearchModeKey,
+  initialLifecycles,
   query,
   onQueryChange: setQuery,
   onExit,
   runAfterClose,
 }: {
   initialSearchModeKey: string | null;
+  initialLifecycles: ThreadArchiveFilter[] | null;
   query: string;
   onQueryChange: (query: string) => void;
   onExit: () => void;
@@ -115,8 +117,18 @@ export function ThreadSearchPaletteMode({
   const store = useStore();
   const splitLayout = useAtomValue(splitLayoutAtom);
   const isCompact = useIsCompactViewport();
-  const [selectedLifecycles, setLifecycles] = useAtom(
+  const [savedLifecycles, saveLifecycles] = useAtom(
     paletteThreadLifecyclesAtom,
+  );
+  const [requestedLifecycles, setRequestedLifecycles] =
+    useState(initialLifecycles);
+  const selectedLifecycles = requestedLifecycles ?? savedLifecycles;
+  const setLifecycles = useCallback(
+    (next: ThreadArchiveFilter[]) => {
+      setRequestedLifecycles(null);
+      saveLifecycles(next);
+    },
+    [saveLifecycles],
   );
   const lifecycles = useMemo(
     () => normalizeThreadLifecycleFilter(selectedLifecycles),

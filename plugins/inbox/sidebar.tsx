@@ -329,14 +329,14 @@ function ArchivedInboxSection(props: {
         </button>
         <button
           type="button"
-          aria-label="Search threads"
-          title={
-            threadSearch.shortcut === null
-              ? "Search threads"
-              : `Search threads (${threadSearch.shortcut.label})`
-          }
+          aria-label="Search archived threads"
+          title="Search archived threads"
           className={ROW_ACTION_BUTTON_CLASS}
-          onClick={(event) => threadSearch.open(event.currentTarget)}
+          onClick={(event) =>
+            threadSearch.open(event.currentTarget, {
+              experimental_lifecycles: ["archived"],
+            })
+          }
         >
           <Icon name="Search" className="size-3.5" />
         </button>
