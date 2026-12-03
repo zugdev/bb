@@ -1,4 +1,7 @@
-import { SPLIT_TAB_SELECT_APP_COMMAND_IDS } from "@bb/domain";
+import {
+  SPLIT_TAB_SELECT_APP_COMMAND_IDS,
+  type KeyboardCommandId,
+} from "@bb/domain";
 import {
   useAppCommandHandler,
   useAppCommandRunner,
@@ -13,14 +16,23 @@ function openFocusedPanel() {
   return panel?.getTabs().open === true ? panel : null;
 }
 
-export function usePanelTabShortcuts(): void {
+function useForwardToOpenPanel(
+  command: KeyboardCommandId,
+  panelCommand: KeyboardCommandId,
+) {
   const runner = useAppCommandRunner();
   useAppCommandHandler(
-    "pane.close",
+    command,
     ({ target }) =>
-      openFocusedPanel() !== null && runner.dispatch("panel.close", target),
+      openFocusedPanel() !== null && runner.dispatch(panelCommand, target),
     PANEL_TAB_SHORTCUT_PRIORITY,
   );
+}
+
+export function usePanelTabShortcuts(): void {
+  useForwardToOpenPanel("pane.close", "panel.close");
+  useForwardToOpenPanel("splitTab.new", "panel.newTab");
+  useForwardToOpenPanel("splitTab.reopenClosed", "panel.reopenClosedTab");
   useIndexedAppCommandHandlers(
     SPLIT_TAB_SELECT_APP_COMMAND_IDS,
     (index) => {

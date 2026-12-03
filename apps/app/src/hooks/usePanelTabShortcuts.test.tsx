@@ -43,6 +43,8 @@ function Harness({
   closePanelTab,
   closePane,
   selectSplitTab,
+  newPanelTab,
+  newSplitTab,
 }: {
   isOpen: boolean;
   selectFirst: () => void;
@@ -50,6 +52,8 @@ function Harness({
   closePanelTab: () => boolean;
   closePane: () => boolean;
   selectSplitTab: () => boolean;
+  newPanelTab: () => boolean;
+  newSplitTab: () => boolean;
 }) {
   runnerRef.current = useAppCommandRunner();
   usePanelTabShortcuts();
@@ -67,6 +71,8 @@ function Harness({
   useAppCommandHandler("panel.close", closePanelTab);
   useAppCommandHandler("pane.close", closePane);
   useAppCommandHandler("splitTab.select.2", selectSplitTab);
+  useAppCommandHandler("panel.newTab", newPanelTab);
+  useAppCommandHandler("splitTab.new", newSplitTab);
   return null;
 }
 
@@ -83,6 +89,8 @@ describe("usePanelTabShortcuts", () => {
       closePanelTab: vi.fn(() => true),
       closePane: vi.fn(() => true),
       selectSplitTab: vi.fn(() => true),
+      newPanelTab: vi.fn(() => true),
+      newSplitTab: vi.fn(() => true),
     };
     const view = render(
       <AppCommandProvider>
@@ -90,11 +98,16 @@ describe("usePanelTabShortcuts", () => {
       </AppCommandProvider>,
     );
     await act(async () => undefined);
-    const dispatch = (command: "pane.close" | "splitTab.select.2") =>
+    const dispatch = (
+      command: "pane.close" | "splitTab.select.2" | "splitTab.new",
+    ) =>
       runnerRef.current?.dispatch(command, null);
 
     expect(dispatch("splitTab.select.2")).toBe(true);
     expect(dispatch("pane.close")).toBe(true);
+    expect(dispatch("splitTab.new")).toBe(true);
+    expect(props.newPanelTab).toHaveBeenCalledTimes(1);
+    expect(props.newSplitTab).not.toHaveBeenCalled();
     expect(props.selectSecond).toHaveBeenCalledTimes(1);
     expect(props.closePanelTab).toHaveBeenCalledTimes(1);
     expect(props.selectSplitTab).not.toHaveBeenCalled();
@@ -108,6 +121,9 @@ describe("usePanelTabShortcuts", () => {
     await act(async () => undefined);
     dispatch("splitTab.select.2");
     dispatch("pane.close");
+    dispatch("splitTab.new");
+    expect(props.newPanelTab).toHaveBeenCalledTimes(1);
+    expect(props.newSplitTab).toHaveBeenCalledTimes(1);
     expect(props.selectSecond).toHaveBeenCalledTimes(1);
     expect(props.closePanelTab).toHaveBeenCalledTimes(1);
     expect(props.selectSplitTab).toHaveBeenCalledTimes(1);
