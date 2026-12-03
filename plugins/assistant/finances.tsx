@@ -14,6 +14,8 @@ const PERIODS = [
   { months: 12, label: "12 meses" },
 ] as const;
 
+const cn = (...classes: string[]) => classes.join(" ");
+
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const MONTH_NAMES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
@@ -29,9 +31,9 @@ const SECTION_TITLE = "text-xs font-medium uppercase tracking-wide text-muted-fo
 
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-border px-3 py-2">
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-border px-2.5 py-2">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="truncate text-base font-semibold tabular-nums">{brl.format(value)}</span>
+      <span className="truncate text-sm font-semibold tabular-nums">{brl.format(value)}</span>
     </div>
   );
 }
@@ -126,7 +128,7 @@ function Dashboard({ data, months, setMonths }: { data: FinanceDashboard; months
       <p className="text-xs text-muted-foreground">
         {dayLabel(data.from)} a {dayLabel(data.to)}. Dados até o extrato mais recente.
       </p>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-1.5">
         <Stat label="Entrou" value={data.income} />
         <Stat label="Saiu" value={data.spent} />
         <Stat label="Sobrou" value={data.income - data.spent} />
@@ -176,23 +178,45 @@ function Dashboard({ data, months, setMonths }: { data: FinanceDashboard; months
   );
 }
 
+const VIEWS = [
+  { id: "dashboard", label: "Painel" },
+  { id: "chat", label: "Chat" },
+] as const;
+
 export function FinancesPanel() {
   const [months, setMonths] = useState(3);
+  const [view, setView] = useState<"dashboard" | "chat">("dashboard");
   const thread = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.thread", input: {} });
   const finance = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.finance", input: { months } });
   return (
-    <div className="flex h-full min-h-0">
-      <div className="min-w-0 flex-1 overflow-y-auto border-r border-border">
-        {finance.error !== null ? (
-          <p className="p-4 text-sm text-muted-foreground">{finance.error.message}</p>
-        ) : finance.data === undefined ? null : (
-          <Dashboard data={finance.data} months={months} setMonths={setMonths} />
-        )}
+    <div className="@container flex h-full min-h-0 flex-col">
+      <div role="tablist" className="flex gap-1 border-b border-border p-2 @3xl:hidden">
+        {VIEWS.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            role="tab"
+            aria-selected={view === option.id}
+            className="flex-1 rounded-md py-1.5 text-sm text-muted-foreground aria-selected:bg-state-active aria-selected:text-foreground"
+            onClick={() => setView(option.id)}
+          >
+            {option.label}
+          </button>
+        ))}
       </div>
-      <div className="flex min-h-0 w-[44%] min-w-80 flex-col">
-        {thread.data === undefined ? null : (
-          <ThreadChat threadId={thread.data.threadId} variant="compact" layout="contained" className="min-h-0 flex-1" />
-        )}
+      <div className="flex min-h-0 flex-1">
+        <div className={cn("min-w-0 flex-1 overflow-y-auto @3xl:block @3xl:border-r @3xl:border-border", view === "dashboard" ? "block" : "hidden")}>
+          {finance.error !== null ? (
+            <p className="p-4 text-sm text-muted-foreground">{finance.error.message}</p>
+          ) : finance.data === undefined ? null : (
+            <Dashboard data={finance.data} months={months} setMonths={setMonths} />
+          )}
+        </div>
+        <div className={cn("min-h-0 w-full flex-col @3xl:flex @3xl:w-[44%] @3xl:min-w-80", view === "chat" ? "flex" : "hidden")}>
+          {thread.data === undefined ? null : (
+            <ThreadChat threadId={thread.data.threadId} variant="compact" layout="contained" className="min-h-0 flex-1" />
+          )}
+        </div>
       </div>
     </div>
   );
