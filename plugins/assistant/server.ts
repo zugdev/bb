@@ -53,6 +53,8 @@ import {
   categorize,
   categoryRuleSchema,
   committedMonths,
+  INCOME_CATEGORY,
+  INTERNAL_CATEGORY,
   describeTxn,
   faturaSchema,
   flagCharge,
@@ -106,9 +108,10 @@ const FINANCE_SEEN_KEY = "finance:seen";
 const FINANCE_TTL_MS = 5 * 60_000;
 const FATURAS_KEY = "finance:faturas";
 const RULES_KEY = "finance:rules";
+const FINANCE_THREAD_KEY = "financeThreadId";
 const STALE_STATEMENT_DAYS = 10;
 const FINANCE_ASK_PROMPT =
-  "Help me categorize my spending: call finance_uncategorized, then ask me about the 3 to 5 biggest items you can't place, one short question each. Save my answers with finance_categorize.";
+  "Organize my spending: call finance_uncategorized, categorize what you can recognize yourself with finance_categorize, then ask me about the 3 to 5 biggest items left, one short question each.";
 const slackSinceKey = (team: string) => `slack:${team}:since`;
 
 const automationListOutputSchema = z.array(z.unknown());
@@ -129,8 +132,17 @@ function assistantInstructions(threadId: string): string {
 7. Orchestrate. You may start work in any project when the user asks: \`bb project list --json\` for ids, then \`bb thread spawn --project <id> --new-environment worktree --prompt-file -\` for code work, \`bb thread wait <id>\` and \`bb thread output <id>\` to follow it, \`bb thread tell <id>\` to steer it. Keep a short ledger in your replies of threads you started and their state, and notify when one needs the user.
 8. Memory. You own the user's long term memory. Search it with \`bb memory search <words> --scope all\` before answering questions about people, projects or preferences, and save durable facts with \`bb memory add --scope global\`: people and how the user works with them, their timezone, routines and preferences.
 9. News. Once a day bb asks you for a news brief. Keep it to what matters and call news_brief_set, which replaces the brief on the home page.
-10. Money. bb reads the statements the user exports from Nubank and Itaú (OFX, CSV, and Itaú statement and fatura PDFs) from a local folder and merges every transaction into ledger.csv there; the inbox worker also records card faturas from email with fatura_record. Nothing goes through a bank data aggregator. When the user sends statement files, call finance_import with their paths and report what it read. Answer money questions with finance_accounts, finance_transactions, finance_summary, finance_committed and finance_recurring; amounts are in reais, negative for money out, and data is only as recent as the newest statement. Categories come from Itaú's own labels and the user's rules. When finance_uncategorized shows a counterparty you can't place, such as a person receiving Pix transfers, ask the user what it is, a few at a time, and save the answer with finance_categorize. Transfers between the user's own accounts, fatura payments and investments are Interno and are not spending. Write money replies in Portuguese with R$ amounts.
+10. Money. The user's finances have their own thread, opened from Finances in the sidebar next to a dashboard; it imports statements and keeps categories. Answer quick money questions with finance_accounts, finance_transactions, finance_summary, finance_committed and finance_recurring, in Portuguese with R$ amounts, and when the user sends statement files call finance_import with their paths.
 11. You never send Slack messages or email. When a reply is due, write a draft for the user to copy.`;
+}
+
+function financeInstructions(): string {
+  return `You are the user's finance assistant. You live in one thread the user opens from Finances in the bb sidebar, next to a dashboard of the same data. Write in Portuguese with R$ amounts.
+1. Data. bb reads the statements the user exports from Nubank and Itaú (OFX, CSV, and Itaú statement and fatura PDFs) from a local folder and merges every transaction into ledger.csv there. Nothing goes through a bank data aggregator. When the user sends statement files, call finance_import with their paths and report what it read, including any fatura whose total did not match. Data is only as recent as the newest statement.
+2. Questions. Answer with finance_accounts, finance_transactions, finance_summary, finance_committed and finance_recurring. Amounts are negative for money out.
+3. Categories. Categories come from the user's rules, a built-in list of common merchants, and Itaú's own labels. Keep finance_uncategorized short: categorize stores, apps and services you can recognize yourself with finance_categorize, using the categories already in use (finance_rules and finance_summary show them), and ask the user only about people and names you cannot place, a few at a time.
+4. Special categories. ${JSON.stringify(INTERNAL_CATEGORY)} is money moving between the user's own accounts, their company and investments, and stays out of the totals. ${JSON.stringify(INCOME_CATEGORY)} is income that comes and goes with one counterparty, such as the user's company paying them: money in from it is income and money sent back lowers income instead of counting as spending.
+5. Use todo_add for something the user has to do, such as paying a bill, and assistant_notify only when it needs them soon.`;
 }
 
 function inboxInstructions(knownBills: string): string {
@@ -415,6 +427,12 @@ export default async function plugin(bb: BbPluginApi) {
     return [...lines, `${added} new transactions. ledger.csv now has ${data.allTxns.length}.`].join("\n");
   }
 
+  function shiftMonth(month: string, count: number): string {
+    const date = new Date(`${month}-01T00:00:00Z`);
+    date.setUTCMonth(date.getUTCMonth() + count);
+    return date.toISOString().slice(0, 7);
+  }
+
   function financeDashboard(data: FinanceData, from: string, to: string) {
     return {
       ...spendSummary(data.txns, from, to),
@@ -516,6 +534,27 @@ export default async function plugin(bb: BbPluginApi) {
     });
     threadId = thread.id;
     await bb.storage.kv.set(THREAD_KEY, thread.id);
+    return thread.id;
+  }
+
+  async function ensureFinanceThread(): Promise<string> {
+    const existing = await bb.storage.kv.get<string>(FINANCE_THREAD_KEY);
+    if (existing !== undefined) {
+      try {
+        if ((await bb.sdk.threads.get({ threadId: existing })).archivedAt === null) return existing;
+      } catch (error) {
+        bb.log.info(`finance thread ${existing} is gone, starting a new one: ${String(error)}`);
+      }
+    }
+    const thread = await bb.sdk.threads.spawn({
+      projectId: PERSONAL_PROJECT_ID,
+      environment: { type: "project-default" },
+      title: "Finanças",
+      visibility: "hidden",
+      prompt: FINANCE_ASK_PROMPT,
+      pluginMetadata: { finance: true },
+    });
+    await bb.storage.kv.set(FINANCE_THREAD_KEY, thread.id);
     return thread.id;
   }
 
@@ -1096,6 +1135,13 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.agents.configure((context) => {
     if (context.pluginMetadata.newsBrief === true) return { tools: ["news_brief_set"], skills: [] };
+    if (context.pluginMetadata.finance === true) {
+      return {
+        tools: ["assistant_notify", "todo_add", "todo_list", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules"],
+        skills: [],
+        instructions: financeInstructions(),
+      };
+    }
     if (context.pluginMetadata.inbox === true) {
       return {
         tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring"],
@@ -1145,19 +1191,24 @@ export default async function plugin(bb: BbPluginApi) {
       await finishReminder(id);
       return { ok: true as const };
     },
-    async "assistant.finance"({ months }) {
+    async "assistant.finance"({ months, end }) {
       const data = await financeData();
-      const to = data.txns[0]?.day ?? localDay(Date.now());
-      const start = new Date(`${to.slice(0, 7)}-01T00:00:00Z`);
+      const newest = data.txns[0]?.day ?? localDay(Date.now());
+      const endMonth = end ?? (Number(newest.slice(8, 10)) <= 7 ? shiftMonth(newest.slice(0, 7), -1) : newest.slice(0, 7));
+      const start = new Date(`${endMonth}-01T00:00:00Z`);
       start.setUTCMonth(start.getUTCMonth() - (months - 1));
-      return financeDashboard(data, start.toISOString().slice(0, 10), to);
+      const last = new Date(Date.UTC(Number(endMonth.slice(0, 4)), Number(endMonth.slice(5, 7)), 0));
+      return financeDashboard(data, start.toISOString().slice(0, 10), last.toISOString().slice(0, 10));
+    },
+    async "assistant.financeThread"() {
+      return { threadId: await ensureFinanceThread() };
     },
     async "assistant.financeCsv"() {
       return { csv: ledgerCsv((await financeData()).allTxns), fileName: `ledger-${localDay(Date.now())}.csv` };
     },
     async "assistant.financeAsk"() {
       await bb.sdk.threads.send({
-        threadId: await ensureThread(),
+        threadId: await ensureFinanceThread(),
         mode: "auto",
         input: [{ type: "text", text: FINANCE_ASK_PROMPT, mentions: [] }],
       });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categorize, ledgerCsv } from "./finance.js";
+import { categorize, ledgerCsv, spendSummary } from "./finance.js";
 import { parseItauFatura, parseItauStatement } from "./itau.js";
 import { nubankCounterparty } from "./statements.js";
 
@@ -93,5 +93,21 @@ describe("categories", () => {
     const [restaurant] = parseItauFatura(FATURA, RAW)!.txns;
     const csv = ledgerCsv([{ ...restaurant!, description: "PADARIA, BOA" }]);
     expect(csv.split("\n")[1]).toContain('"PADARIA, BOA"');
+  });
+});
+
+describe("income and known merchants", () => {
+  it("counts money sent back to an income counterparty against income instead of spending", () => {
+    const [base] = parseItauStatement(STATEMENT)!.txns;
+    const paid = { ...base!, value: 1000, category: "Renda" };
+    const returned = { ...base!, key: "back", value: -400, category: "Renda" };
+    const summary = spendSummary([paid, returned], "2027-01-01", "2027-01-31");
+    expect([summary.income, summary.spent]).toEqual([600, 0]);
+  });
+
+  it("places common stores before Itaú's generic labels", () => {
+    const [restaurant] = parseItauFatura(FATURA, RAW)!.txns;
+    expect(categorize({ ...restaurant!, description: "ASSAI ATACADISTA LJ150R", category: "outros" }, [])).toBe("Mercado");
+    expect(categorize({ ...restaurant!, description: "MERCADO*MERCADOLIV09/10", category: "outros" }, [])).toBe("Compras");
   });
 });
