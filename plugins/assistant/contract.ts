@@ -67,6 +67,15 @@ export const assistantRpcContract = defineRpcContract({
     input: z.object({ months: z.number().int().min(1).max(24), end: z.string().regex(/^\d{4}-\d{2}$/).nullable() }).strict(),
     output: financeDashboardSchema,
   },
+  "assistant.financeTxns": {
+    tags: () => ["finance"],
+    input: z
+      .object({ from: z.string(), to: z.string(), by: z.enum(["category", "counterparty"]), name: z.string() })
+      .strict(),
+    output: z.array(
+      z.object({ key: z.string(), day: z.string(), account: z.string(), description: z.string(), value: z.number(), category: z.string().nullable() }).strict(),
+    ),
+  },
   "assistant.financeThread": {
     input: z.object({}).strict(),
     output: z.object({ threadId: z.string() }).strict(),

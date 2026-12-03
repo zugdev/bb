@@ -17,6 +17,7 @@ const PERIODS = [
 const cn = (...classes: string[]) => classes.join(" ");
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+const brlCents = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const MONTH_NAMES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
 function monthLabel(month: string): string {
@@ -88,7 +89,25 @@ function MonthlyFlow({ months, from, to, onSelect }: { months: FinanceDashboard[
   );
 }
 
-function Breakdown({ title, rows, total }: { title: string; rows: FinanceDashboard["byCategory"]; total: number }) {
+function BreakdownTxns({ from, to, by, name }: { from: string; to: string; by: "category" | "counterparty"; name: string }) {
+  const { data, error } = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.financeTxns", input: { from, to, by, name } });
+  if (error !== null) return <p className="py-1 text-xs text-muted-foreground">{error.message}</p>;
+  if (data === undefined) return <p className="py-1 text-xs text-muted-foreground">Carregando…</p>;
+  return (
+    <ul className="flex flex-col gap-1 border-l border-border py-1 pl-3">
+      {data.map((txn) => (
+        <li key={txn.key} className="flex items-baseline gap-2 text-xs" title={`${txn.account}${txn.category === null ? "" : ` · ${txn.category}`}`}>
+          <span className="shrink-0 tabular-nums text-muted-foreground">{dayLabel(txn.day).slice(0, 5)}</span>
+          <span className="min-w-0 truncate">{txn.description}</span>
+          <span className="ml-auto shrink-0 tabular-nums">{brlCents.format(-txn.value)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Breakdown({ title, rows, total, by, from, to }: { title: string; rows: FinanceDashboard["byCategory"]; total: number; by: "category" | "counterparty"; from: string; to: string }) {
+  const [open, setOpen] = useState<string | null>(null);
   if (rows.length === 0) return null;
   const max = rows[0]!.total;
   return (
@@ -96,17 +115,24 @@ function Breakdown({ title, rows, total }: { title: string; rows: FinanceDashboa
       <h3 className={SECTION_TITLE}>{title}</h3>
       <ul className="flex flex-col gap-1.5">
         {rows.map((row) => (
-          <li key={row.name} className="flex flex-col gap-0.5" title={`${row.count} lançamentos`}>
-            <div className="flex items-baseline gap-2 text-sm">
+          <li key={row.name} className="flex flex-col gap-0.5">
+            <button
+              type="button"
+              aria-expanded={open === row.name}
+              title={`${row.count} lançamentos`}
+              className="-mx-1 flex items-baseline gap-2 rounded px-1 text-left text-sm hover:bg-state-hover"
+              onClick={() => setOpen(open === row.name ? null : row.name)}
+            >
               <span className="min-w-0 truncate">{row.name}</span>
               <span className="ml-auto tabular-nums">{brl.format(row.total)}</span>
               <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">
                 {total > 0 ? `${Math.round((row.total / total) * 100)}%` : ""}
               </span>
-            </div>
+            </button>
             <div className="h-1 rounded-full bg-muted">
               <div className="h-1 rounded-full bg-foreground/60" style={{ width: `${(row.total / max) * 100}%` }} />
             </div>
+            {open === row.name ? <BreakdownTxns from={from} to={to} by={by} name={row.name} /> : null}
           </li>
         ))}
       </ul>
@@ -177,8 +203,8 @@ function Dashboard({ data, period, setPeriod }: { data: FinanceDashboard; period
         <Stat label="Sobrou" value={data.income - data.spent} />
       </div>
       <MonthlyFlow months={data.months} from={data.from} to={data.to} onSelect={(month) => setPeriod({ months: 1, end: month })} />
-      <Breakdown title="Gastos por categoria" rows={data.byCategory} total={data.spent} />
-      <Breakdown title="Para quem foi" rows={data.topMerchants} total={data.spent} />
+      <Breakdown title="Gastos por categoria" rows={data.byCategory} total={data.spent} by="category" from={data.from} to={data.to} />
+      <Breakdown title="Para quem foi" rows={data.topMerchants} total={data.spent} by="counterparty" from={data.from} to={data.to} />
       {data.uncategorized.length > 0 ? (
         <section className="flex flex-col gap-2">
           <div className="flex items-center">

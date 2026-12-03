@@ -63,6 +63,7 @@ import {
   monthlyFlow,
   recurringCharges,
   spendSummary,
+  spendingIn,
   uncategorized,
   upsertFatura,
   upsertRule,
@@ -1199,6 +1200,16 @@ export default async function plugin(bb: BbPluginApi) {
       start.setUTCMonth(start.getUTCMonth() - (months - 1));
       const last = new Date(Date.UTC(Number(endMonth.slice(0, 4)), Number(endMonth.slice(5, 7)), 0));
       return financeDashboard(data, start.toISOString().slice(0, 10), last.toISOString().slice(0, 10));
+    },
+    async "assistant.financeTxns"({ from, to, by, name }) {
+      return spendingIn((await financeData()).txns, from, to, by, name).map((txn) => ({
+        key: txn.key,
+        day: txn.day,
+        account: txn.account,
+        description: txn.description,
+        value: txn.value,
+        category: txn.category,
+      }));
     },
     async "assistant.financeThread"() {
       return { threadId: await ensureFinanceThread() };
