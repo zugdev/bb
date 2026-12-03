@@ -158,14 +158,15 @@ export function parseNubankCsv(text: string, fileName: string): Statement | null
     const value = columns.indexOf("valor");
     const id = columns.indexOf("identificador");
     const description = columns.findIndex((name) => name.startsWith("descri"));
-    const label = "Nubank conta";
+    const accountNumber = /^NU_(\d+)_/i.exec(fileName)?.[1] ?? null;
+    const label = accountNumber === null ? "Nubank conta" : `Nubank conta ${accountNumber.slice(-4)}`;
     return {
       account: { label, card: false, balance: null, balanceDay: null },
       txns: rows.map((row) => {
         const [day, month, year] = row[0]!.split("/");
         const text = row[description] ?? "";
         return {
-          ...makeTxn({ key: `${label}|${row[id]}`, account: label, card: false, day: `${year}-${month}-${day}`, description: text, value: Number(row[value]), billMonth: null }),
+          ...makeTxn({ key: `Nubank conta|${row[id]}`, account: label, card: false, day: `${year}-${month}-${day}`, description: text, value: Number(row[value]), billMonth: null }),
           counterparty: nubankCounterparty(text),
         };
       }),

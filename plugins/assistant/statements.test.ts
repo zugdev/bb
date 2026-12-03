@@ -59,8 +59,9 @@ describe("parseNubankCsv", () => {
   });
 
   it("reads an account statement keyed by its identifier and rejects other CSVs", () => {
-    const statement = parseNubankCsv("Data,Valor,Identificador,Descrição\n05/11/2026,-45.00,id-1,Transferência enviada pelo Pix - Ana\n", "NU_123.csv");
-    expect(statement?.txns[0]).toMatchObject({ key: "Nubank conta|id-1", day: "2026-11-05", value: -45, card: false });
+    const statement = parseNubankCsv("Data,Valor,Identificador,Descrição\n05/11/2026,-45.00,id-1,Transferência enviada pelo Pix - Ana\n", "NU_55501234_01NOV2026_30NOV2026.csv");
+    expect(statement?.account.label).toBe("Nubank conta 1234");
+    expect(statement?.txns[0]).toMatchObject({ key: "Nubank conta|id-1", account: "Nubank conta 1234", day: "2026-11-05", value: -45, card: false });
     expect(parseNubankCsv("foo,bar\n1,2\n", "other.csv")).toBeNull();
   });
 });
