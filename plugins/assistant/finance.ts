@@ -95,8 +95,15 @@ export function isInternal(txn: Txn): boolean {
   );
 }
 
+export const INCOME_CATEGORY = "Renda";
+
 export function isSpending(txn: Txn): boolean {
-  return txn.value < 0 && !isInternal(txn);
+  return txn.value < 0 && !isInternal(txn) && txn.category !== INCOME_CATEGORY;
+}
+
+export function incomeValue(txn: Txn): number {
+  if (txn.category === INCOME_CATEGORY) return txn.value;
+  return txn.value > 0 && !txn.card && !isInternal(txn) ? txn.value : 0;
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -123,6 +130,17 @@ const HINT_CATEGORIES: Record<string, string> = {
   impostos: "Impostos",
 };
 
+const KNOWN_MERCHANTS: [RegExp, string][] = [
+  [/ (mercadoliv|mercado livre|amazon|shopee|magalu|aliexpress)/, "Compras"],
+  [/ (assai|atacadao|carrefour|pao de acucar|zona sul|prezunic|guanabara|hortifruti|supermercado|sams club|cp market)/, "Mercado"],
+  [/ (ifood|ifd|rappi)/, "Restaurantes"],
+  [/ (uber|99 |metro|posto|shell|ipiranga|estapar|allpark|sem parar)/, "Transporte"],
+  [/ (drogasil|raia|pacheco|venancio|drogaria|farmacia)/, "Saúde"],
+  [/ (petlove|petz|cobasi|zee now|zee dog|americanpet|casa do vet)/, "Pet"],
+  [/ (openai|chatgpt|anthropic|claude|netflix|spotify|youtube|apple com|google|railway|godaddy|github|cloudflare|vercel)/, "Assinaturas e software"],
+  [/ (ticketmast|ingresso com|sympla|eventim)/, "Lazer"],
+];
+
 export function normalizeText(text: string): string {
   return text
     .normalize("NFD")
@@ -141,6 +159,8 @@ export function categorize(txn: Txn, rules: readonly CategoryRule[]): string | n
   const rule = rules.find((candidate) => haystack.includes(` ${normalizeText(candidate.match)} `));
   if (rule !== undefined) return rule.category;
   if (isInternal(txn)) return INTERNAL_CATEGORY;
+  const known = KNOWN_MERCHANTS.find(([pattern]) => pattern.test(haystack));
+  if (known !== undefined) return known[1];
   return txn.category === null ? null : HINT_CATEGORIES[txn.category] ?? null;
 }
 
@@ -155,11 +175,11 @@ export function monthlyFlow(txns: readonly Txn[]) {
   const months = new Map<string, { spent: number; income: number }>();
   for (const txn of txns) {
     const spending = isSpending(txn);
-    const income = txn.value > 0 && !txn.card && !isInternal(txn);
-    if (!spending && !income) continue;
+    const income = incomeValue(txn);
+    if (!spending && income === 0) continue;
     const month = months.get(txn.day.slice(0, 7)) ?? { spent: 0, income: 0 };
     if (spending) month.spent -= txn.value;
-    else month.income += txn.value;
+    month.income += income;
     months.set(txn.day.slice(0, 7), month);
   }
   return [...months]
@@ -212,12 +232,11 @@ function totals(rows: readonly Txn[], keyOf: (txn: Txn) => string) {
 export function spendSummary(txns: readonly Txn[], from: string, to: string) {
   const inRange = txns.filter((txn) => txn.day >= from && txn.day <= to);
   const spending = inRange.filter(isSpending);
-  const income = inRange.filter((txn) => txn.value > 0 && !txn.card && !isInternal(txn));
   return {
     from,
     to,
-    spent: round(-spending.reduce((sum, txn) => sum + txn.value, 0)),
-    income: round(income.reduce((sum, txn) => sum + txn.value, 0)),
+    spent: round(spending.reduce((sum, txn) => sum - txn.value, 0)),
+    income: round(inRange.reduce((sum, txn) => sum + incomeValue(txn), 0)),
     byCategory: totals(spending, (txn) => txn.category ?? "Sem categoria"),
     topMerchants: totals(spending, (txn) => txn.counterparty ?? txn.merchant).slice(0, 10),
   };

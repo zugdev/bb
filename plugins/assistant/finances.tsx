@@ -38,7 +38,19 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
-function MonthlyFlow({ months }: { months: FinanceDashboard["months"] }) {
+const MONTH_NAMES_LONG = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+function longMonth(month: string): string {
+  return `${MONTH_NAMES_LONG[Number(month.slice(5, 7)) - 1] ?? month} ${month.slice(0, 4)}`;
+}
+
+function shiftMonth(month: string, count: number): string {
+  const date = new Date(`${month}-01T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + count);
+  return date.toISOString().slice(0, 7);
+}
+
+function MonthlyFlow({ months, from, to, onSelect }: { months: FinanceDashboard["months"]; from: string; to: string; onSelect: (month: string) => void }) {
   const max = Math.max(1, ...months.flatMap((month) => [month.spent, month.income]));
   return (
     <section className="flex flex-col gap-2">
@@ -55,18 +67,21 @@ function MonthlyFlow({ months }: { months: FinanceDashboard["months"] }) {
       </div>
       <div className="flex h-32 items-end gap-2" role="table" aria-label="Entrou e saiu por mês">
         {months.map((month) => (
-          <div
+          <button
             key={month.month}
+            type="button"
             role="row"
-            className="group flex h-full min-w-0 flex-1 flex-col items-center gap-1"
-            title={`${monthLabel(month.month)}: entrou ${brl.format(month.income)}, saiu ${brl.format(month.spent)}`}
+            aria-current={month.month >= from.slice(0, 7) && month.month <= to.slice(0, 7) ? "true" : undefined}
+            className="group flex h-full min-w-0 flex-1 flex-col items-center gap-1 rounded-md opacity-40 hover:bg-state-hover aria-[current=true]:opacity-100"
+            title={`${longMonth(month.month)}: entrou ${brl.format(month.income)}, saiu ${brl.format(month.spent)}`}
+            onClick={() => onSelect(month.month)}
           >
             <div className="flex w-full flex-1 items-end justify-center gap-0.5">
-              <div role="cell" className="w-1/3 max-w-3 rounded-t bg-diff-added group-hover:opacity-80" style={{ height: `${(month.income / max) * 100}%` }} />
-              <div role="cell" className="w-1/3 max-w-3 rounded-t bg-diff-removed group-hover:opacity-80" style={{ height: `${(month.spent / max) * 100}%` }} />
+              <div role="cell" className="w-1/3 max-w-3 rounded-t bg-diff-added" style={{ height: `${(Math.max(0, month.income) / max) * 100}%` }} />
+              <div role="cell" className="w-1/3 max-w-3 rounded-t bg-diff-removed" style={{ height: `${(month.spent / max) * 100}%` }} />
             </div>
             <span className="text-xs text-muted-foreground">{monthLabel(month.month)}</span>
-          </div>
+          </button>
         ))}
       </div>
     </section>
@@ -99,7 +114,15 @@ function Breakdown({ title, rows, total }: { title: string; rows: FinanceDashboa
   );
 }
 
-function Dashboard({ data, months, setMonths }: { data: FinanceDashboard; months: number; setMonths: (months: number) => void }) {
+interface Period {
+  months: number;
+  end: string | null;
+}
+
+function Dashboard({ data, period, setPeriod }: { data: FinanceDashboard; period: Period; setPeriod: (period: Period) => void }) {
+  const latest = data.months.at(-1)?.month ?? data.to.slice(0, 7);
+  const end = data.to.slice(0, 7);
+  const start = data.from.slice(0, 7);
   const exportCsv = experimental_useRpcMutation({ contract: assistantRpcContract, method: "assistant.financeCsv" });
   const ask = experimental_useRpcMutation({ contract: assistantRpcContract, method: "assistant.financeAsk" });
   const download = async () => {
@@ -109,31 +132,51 @@ function Dashboard({ data, months, setMonths }: { data: FinanceDashboard; months
   const checking = data.accounts.filter((account) => account.balance !== null);
   return (
     <div className="flex flex-col gap-5 p-4">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          aria-label="Período anterior"
+          className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-state-hover"
+          onClick={() => setPeriod({ months: period.months, end: shiftMonth(end, -period.months) })}
+        >
+          ‹
+        </button>
+        <span className="min-w-0 flex-1 truncate text-center text-sm font-medium">
+          {start === end ? longMonth(end) : `${longMonth(start)} a ${longMonth(end)}`}
+        </span>
+        <button
+          type="button"
+          aria-label="Próximo período"
+          disabled={end >= latest}
+          className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-state-hover disabled:opacity-30"
+          onClick={() => setPeriod({ months: period.months, end: shiftMonth(end, period.months) > latest ? latest : shiftMonth(end, period.months) })}
+        >
+          ›
+        </button>
+      </div>
       <div className="flex flex-wrap items-center gap-1">
-        {PERIODS.map((period) => (
+        {PERIODS.map((option) => (
           <button
-            key={period.months}
+            key={option.months}
             type="button"
-            aria-pressed={months === period.months}
+            aria-pressed={period.months === option.months}
             className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-state-hover aria-pressed:bg-state-active aria-pressed:text-foreground"
-            onClick={() => setMonths(period.months)}
+            onClick={() => setPeriod({ months: option.months, end: period.end })}
           >
-            {period.label}
+            {option.label}
           </button>
         ))}
         <button type="button" className="ml-auto rounded-md px-2 py-1 text-sm hover:bg-state-hover" onClick={() => void download()}>
           Exportar CSV
         </button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        {dayLabel(data.from)} a {dayLabel(data.to)}. Dados até o extrato mais recente.
-      </p>
+      <p className="text-xs text-muted-foreground">Dados até {data.newestDay === null ? "o extrato mais recente" : dayLabel(data.newestDay)}.</p>
       <div className="grid grid-cols-3 gap-1.5">
         <Stat label="Entrou" value={data.income} />
         <Stat label="Saiu" value={data.spent} />
         <Stat label="Sobrou" value={data.income - data.spent} />
       </div>
-      <MonthlyFlow months={data.months} />
+      <MonthlyFlow months={data.months} from={data.from} to={data.to} onSelect={(month) => setPeriod({ months: 1, end: month })} />
       <Breakdown title="Gastos por categoria" rows={data.byCategory} total={data.spent} />
       <Breakdown title="Para quem foi" rows={data.topMerchants} total={data.spent} />
       {data.uncategorized.length > 0 ? (
@@ -184,10 +227,10 @@ const VIEWS = [
 ] as const;
 
 export function FinancesPanel() {
-  const [months, setMonths] = useState(3);
+  const [period, setPeriod] = useState<Period>({ months: 1, end: null });
   const [view, setView] = useState<"dashboard" | "chat">("dashboard");
-  const thread = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.thread", input: {} });
-  const finance = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.finance", input: { months } });
+  const thread = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.financeThread", input: {} });
+  const finance = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.finance", input: period });
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div role="tablist" className="flex gap-1 border-b border-border p-2 @3xl:hidden">
@@ -209,7 +252,7 @@ export function FinancesPanel() {
           {finance.error !== null ? (
             <p className="p-4 text-sm text-muted-foreground">{finance.error.message}</p>
           ) : finance.data === undefined ? null : (
-            <Dashboard data={finance.data} months={months} setMonths={setMonths} />
+            <Dashboard data={finance.data} period={period} setPeriod={setPeriod} />
           )}
         </div>
         <div className={cn("min-h-0 w-full flex-col @3xl:flex @3xl:w-[44%] @3xl:min-w-80", view === "chat" ? "flex" : "hidden")}>
