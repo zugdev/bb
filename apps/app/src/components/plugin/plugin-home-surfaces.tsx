@@ -16,7 +16,7 @@ import {
   PluginHomepageSection,
 } from "./PluginHomepageSections";
 import { usePluginId } from "@/components/plugin/plugin-context";
-import { requestThreadSearchMode } from "@/lib/command-palette/thread-search-mode-request";
+import { requestThreadSearch } from "@/lib/command-palette/thread-search-request";
 
 export function useHomepageSectionInfos(): readonly ExperimentalHomepageSectionInfo[] {
   const { homepageSections } = usePluginSlots();
@@ -62,9 +62,13 @@ export function usePluginThreadSearch(): ExperimentalThreadSearch {
       shortcut,
       open: (anchor, options) => {
         const mode = options?.experimental_mode;
-        requestThreadSearchMode(
-          mode === undefined ? null : `${pluginId}/${mode}`,
-        );
+        requestThreadSearch({
+          modeKey: mode === undefined ? null : `${pluginId}/${mode}`,
+          lifecycles:
+            options?.experimental_lifecycles === undefined
+              ? null
+              : [...options.experimental_lifecycles],
+        });
         commandRunner.dispatch("thread.search", anchor);
       },
     }),

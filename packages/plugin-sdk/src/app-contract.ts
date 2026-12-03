@@ -3535,11 +3535,16 @@ export interface ExperimentalThreadSearch {
   /**
    * Opens the search palette. `experimental_mode` selects one of this
    * plugin's `experimental_threadSearchMode` registrations by id; an unknown
-   * id opens keyword search.
+   * id opens keyword search. `experimental_lifecycles` shows only active or
+   * archived threads for this opening, without changing the filter the user
+   * saved.
    */
   open(
     anchor: HTMLElement | null,
-    options?: { experimental_mode?: string },
+    options?: {
+      experimental_mode?: string;
+      experimental_lifecycles?: readonly ("active" | "archived")[];
+    },
   ): void;
 }
 
