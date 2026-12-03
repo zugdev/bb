@@ -207,9 +207,15 @@ function ToolsGroup() {
   };
   return (
     <section aria-label="Tools">
-      <button type="button" aria-expanded={open} className={SECTION_BUTTON_CLASS} onClick={toggle}>
-        <span className="truncate">Tools</span>
-        <Icon name={open ? "ChevronDown" : "ChevronRight"} className="ml-auto size-3.5" />
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={open ? "Hide tools" : "Show tools"}
+        title={open ? "Hide tools" : "Show tools"}
+        className="mx-auto flex h-4 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground"
+        onClick={toggle}
+      >
+        <Icon name={open ? "ChevronUp" : "ChevronDown"} className="size-3" />
       </button>
       {open ? (
         <div className="flex flex-col">
