@@ -92,6 +92,7 @@ import {
 import { useDesktopWindowState } from "@/hooks/useDesktopWindowState";
 import { useDataDirectoryCommand } from "@/hooks/useDataDirectoryCommand";
 import { useWindowReloadCommand } from "@/hooks/useWindowReloadCommand";
+import { usePanelTabShortcuts } from "@/hooks/usePanelTabShortcuts";
 import { usePluginSafeModeCommands } from "@/hooks/usePluginSafeModeCommands";
 import { usePluginCachePruneCommand } from "@/hooks/usePluginCachePruneCommand";
 import { useServerDaemonLogsCommand } from "@/hooks/useServerDaemonLogsCommand";
@@ -568,6 +569,7 @@ function AppLayoutContent({ children }: AppLayoutProps) {
   useServerDaemonLogsCommand();
   useDataDirectoryCommand();
   useWindowReloadCommand();
+  usePanelTabShortcuts();
   usePluginSafeModeCommands();
   usePluginCachePruneCommand();
   const archivedSectionId = isArchivedView
