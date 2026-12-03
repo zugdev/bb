@@ -385,6 +385,7 @@ export default async function plugin(bb: BbPluginApi) {
     const folder = expandHome((await settings.get()).statementsFolder);
     await mkdir(folder, { recursive: true });
     const existing = await readdir(folder);
+    const before = new Set((await financeData(true)).allTxns.map((txn) => txn.key));
     const copied: string[] = [];
     const lines: string[] = [];
     for (const path of paths.map(expandHome)) {
@@ -405,7 +406,6 @@ export default async function plugin(bb: BbPluginApi) {
       existing.push(name);
       copied.push(name);
     }
-    const before = new Set((financeCache ?? (await financeData())).allTxns.map((txn) => txn.key));
     const data = await financeData(true);
     for (const report of data.files.filter((file) => copied.includes(file.name))) {
       lines.push(`${report.name}: ${report.account || "unreadable"}, ${report.txns} transactions${report.problem === null ? "" : `, problem: ${report.problem}`}`);
