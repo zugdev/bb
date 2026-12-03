@@ -2,6 +2,7 @@ import { useMemo, useState, type MouseEvent } from "react";
 import {
   experimental_Icon as Icon,
   experimental_useOwnTab,
+  experimental_useSidebarNavigation,
   experimental_useSidebarThreads,
   experimental_useThreadActions,
   experimental_useThreadSearch,
@@ -119,7 +120,7 @@ export function InboxSidebarList({
     });
   return (
     <nav aria-label="Inbox" className="flex flex-col gap-1 px-2">
-      <BlitzToggle />
+      <ToolsGroup />
       {queue.length === 0 ? (
         <div className="flex flex-col items-center gap-1 px-2 py-6 text-center text-sm text-muted-foreground">
           <Icon name="Inbox" className="size-5" />
@@ -190,6 +191,44 @@ export function InboxSidebarList({
         onOpen={open}
       />
     </nav>
+  );
+}
+
+const TOOL_PANEL_IDS = ["assistant/finances"];
+const TOOLS_OPEN_STORAGE_KEY = "bb.inbox.toolsOpen";
+
+function ToolsGroup() {
+  const [open, setOpen] = useState(() => localStorage.getItem(TOOLS_OPEN_STORAGE_KEY) === "true");
+  const navigation = experimental_useSidebarNavigation();
+  const panels = navigation.items.filter((item) => TOOL_PANEL_IDS.includes(item.id));
+  const toggle = () => {
+    localStorage.setItem(TOOLS_OPEN_STORAGE_KEY, String(!open));
+    setOpen(!open);
+  };
+  return (
+    <section aria-label="Tools">
+      <button type="button" aria-expanded={open} className={SECTION_BUTTON_CLASS} onClick={toggle}>
+        <span className="truncate">Tools</span>
+        <Icon name={open ? "ChevronDown" : "ChevronRight"} className="ml-auto size-3.5" />
+      </button>
+      {open ? (
+        <div className="flex flex-col">
+          <BlitzToggle />
+          {panels.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={navigation.activeItemId === item.id ? "page" : undefined}
+              className={cn(SECTION_BUTTON_CLASS, "aria-[current=page]:bg-state-active")}
+              onClick={() => navigation.actions.activate(item.id, { target: "current" })}
+            >
+              <Icon name={item.icon.kind === "plugin" && item.icon.icon !== null ? item.icon.icon : "Inbox"} className="size-3.5 text-muted-foreground" />
+              <span className="truncate">{item.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </section>
   );
 }
 

@@ -47,19 +47,28 @@ import {
   type GoogleClient,
 } from "./google.js";
 import { createHash } from "node:crypto";
+import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
 import {
+  categorize,
+  categoryRuleSchema,
   committedMonths,
   describeTxn,
   faturaSchema,
   flagCharge,
   isSpending,
+  ledgerCsv,
+  monthlyFlow,
   recurringCharges,
   spendSummary,
+  uncategorized,
   upsertFatura,
+  upsertRule,
+  type CategoryRule,
   type Fatura,
   type Txn,
 } from "./finance.js";
-import { expandHome, loadStatements, type StatementAccount } from "./statements.js";
+import { expandHome, LEDGER_FILE, loadStatements, type FileReport, type StatementAccount } from "./statements.js";
 import {
   connectSlack,
   fetchPings,
@@ -96,7 +105,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const FINANCE_SEEN_KEY = "finance:seen";
 const FINANCE_TTL_MS = 5 * 60_000;
 const FATURAS_KEY = "finance:faturas";
+const RULES_KEY = "finance:rules";
 const STALE_STATEMENT_DAYS = 10;
+const FINANCE_ASK_PROMPT =
+  "Help me categorize my spending: call finance_uncategorized, then ask me about the 3 to 5 biggest items you can't place, one short question each. Save my answers with finance_categorize.";
 const slackSinceKey = (team: string) => `slack:${team}:since`;
 
 const automationListOutputSchema = z.array(z.unknown());
@@ -117,7 +129,7 @@ function assistantInstructions(threadId: string): string {
 7. Orchestrate. You may start work in any project when the user asks: \`bb project list --json\` for ids, then \`bb thread spawn --project <id> --new-environment worktree --prompt-file -\` for code work, \`bb thread wait <id>\` and \`bb thread output <id>\` to follow it, \`bb thread tell <id>\` to steer it. Keep a short ledger in your replies of threads you started and their state, and notify when one needs the user.
 8. Memory. You own the user's long term memory. Search it with \`bb memory search <words> --scope all\` before answering questions about people, projects or preferences, and save durable facts with \`bb memory add --scope global\`: people and how the user works with them, their timezone, routines and preferences.
 9. News. Once a day bb asks you for a news brief. Keep it to what matters and call news_brief_set, which replaces the brief on the home page.
-10. Money. bb reads the OFX and CSV statements the user exports from Nubank and Itaú into a local folder, and the inbox worker records each card fatura from its email with fatura_record. Nothing goes through a bank data aggregator. Answer money questions with finance_accounts, finance_transactions, finance_summary, finance_committed and finance_recurring; amounts are in reais, negative for money out, and data is only as recent as the newest statement. Statements have no categories, so group spending by merchant and use your judgment. Transfers between the user's own accounts, fatura payments and investments are not spending. Write money replies in Portuguese with R$ amounts.
+10. Money. bb reads the statements the user exports from Nubank and Itaú (OFX, CSV, and Itaú statement and fatura PDFs) from a local folder and merges every transaction into ledger.csv there; the inbox worker also records card faturas from email with fatura_record. Nothing goes through a bank data aggregator. When the user sends statement files, call finance_import with their paths and report what it read. Answer money questions with finance_accounts, finance_transactions, finance_summary, finance_committed and finance_recurring; amounts are in reais, negative for money out, and data is only as recent as the newest statement. Categories come from Itaú's own labels and the user's rules. When finance_uncategorized shows a counterparty you can't place, such as a person receiving Pix transfers, ask the user what it is, a few at a time, and save the answer with finance_categorize. Transfers between the user's own accounts, fatura payments and investments are Interno and are not spending. Write money replies in Portuguese with R$ amounts.
 11. You never send Slack messages or email. When a reply is due, write a draft for the user to copy.`;
 }
 
@@ -192,8 +204,14 @@ export default async function plugin(bb: BbPluginApi) {
     statementsFolder: {
       type: "string",
       label: "Bank statements folder",
-      description: "Folder where you save OFX and CSV statement exports from Nubank and Itaú. bb reads it every 3 hours.",
+      description: "Folder where you save statement exports from Nubank and Itaú: OFX, CSV, and Itaú statement and fatura PDFs. bb reads it every 3 hours and keeps every transaction in ledger.csv there.",
       default: "~/Documents/Extratos",
+    },
+    hiddenAccounts: {
+      type: "string",
+      label: "Accounts left out of totals",
+      description: "Comma separated account names, such as Itaú conta 1234, that stay in ledger.csv but not in spending totals.",
+      default: "",
     },
   });
 
@@ -311,23 +329,101 @@ export default async function plugin(bb: BbPluginApi) {
     }
   }
 
-  let financeCache: { at: number; accounts: StatementAccount[]; txns: Txn[] } | null = null;
+  interface FinanceData {
+    at: number;
+    folder: string;
+    accounts: StatementAccount[];
+    txns: Txn[];
+    allTxns: Txn[];
+    faturas: Fatura[];
+    files: FileReport[];
+  }
+  let financeCache: FinanceData | null = null;
+  let writtenLedger: string | null = null;
 
-  async function financeData(fresh = false): Promise<{ accounts: StatementAccount[]; txns: Txn[] }> {
+  async function readRules(): Promise<CategoryRule[]> {
+    const parsed = categoryRuleSchema.array().safeParse(await bb.storage.kv.get<unknown>(RULES_KEY));
+    return parsed.success ? parsed.data : [];
+  }
+
+  async function financeData(fresh = false): Promise<FinanceData> {
     if (!fresh && financeCache !== null && Date.now() - financeCache.at < FINANCE_TTL_MS) return financeCache;
-    const folder = expandHome((await settings.get()).statementsFolder);
+    const current = await settings.get();
+    const folder = expandHome(current.statementsFolder);
+    const hidden = new Set(current.hiddenAccounts.split(",").map((name) => name.trim().toLowerCase()).filter((name) => name !== ""));
     try {
-      const loaded = await loadStatements(folder, (message) => bb.log.warn(message));
-      financeCache = { at: Date.now(), ...loaded };
+      const [loaded, rules] = await Promise.all([loadStatements(folder, (message) => bb.log.warn(message)), readRules()]);
+      const allTxns = loaded.txns.map((txn) => ({ ...txn, category: categorize(txn, rules) }));
+      const ledger = ledgerCsv(allTxns);
+      if (allTxns.length > 0 && ledger !== writtenLedger) {
+        await writeFile(join(folder, LEDGER_FILE), ledger);
+        writtenLedger = ledger;
+      }
+      financeCache = {
+        at: Date.now(),
+        folder,
+        accounts: loaded.accounts.filter((account) => !hidden.has(account.label.toLowerCase())),
+        txns: allTxns.filter((txn) => !hidden.has(txn.account.toLowerCase())),
+        allTxns,
+        faturas: loaded.faturas,
+        files: loaded.files,
+      };
       return financeCache;
     } catch (error) {
-      throw new Error(`Could not read the bank statements folder ${folder}. Create it and save OFX or CSV exports from Nubank and Itaú there, or change Bank statements folder in the Assistant plugin settings. ${String(error)}`);
+      throw new Error(`Could not read the bank statements folder ${folder}. Create it and save statement exports from Nubank and Itaú there, or change Bank statements folder in the Assistant plugin settings. ${String(error)}`);
     }
   }
 
   async function readFaturas(): Promise<Fatura[]> {
     const parsed = faturaSchema.array().safeParse(await bb.storage.kv.get<unknown>(FATURAS_KEY));
-    return parsed.success ? parsed.data : [];
+    const recorded = parsed.success ? parsed.data : [];
+    const fromStatements = await financeData().then((data) => data.faturas, () => []);
+    return fromStatements.reduce(upsertFatura, recorded);
+  }
+
+  async function importStatements(paths: readonly string[]): Promise<string> {
+    const folder = expandHome((await settings.get()).statementsFolder);
+    await mkdir(folder, { recursive: true });
+    const existing = await readdir(folder);
+    const before = new Set((await financeData(true)).allTxns.map((txn) => txn.key));
+    const copied: string[] = [];
+    const lines: string[] = [];
+    for (const path of paths.map(expandHome)) {
+      const bytes = await readFile(path);
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      let duplicate: string | null = null;
+      for (const name of existing) {
+        if (createHash("sha256").update(await readFile(join(folder, name))).digest("hex") === digest) duplicate = name;
+      }
+      if (duplicate !== null) {
+        lines.push(`${basename(path)}: already imported as ${duplicate}`);
+        continue;
+      }
+      const extension = extname(path);
+      let name = basename(path);
+      for (let copy = 2; existing.includes(name); copy += 1) name = `${basename(path, extension)}-${copy}${extension}`;
+      await copyFile(path, join(folder, name));
+      existing.push(name);
+      copied.push(name);
+    }
+    const data = await financeData(true);
+    for (const report of data.files.filter((file) => copied.includes(file.name))) {
+      lines.push(`${report.name}: ${report.account || "unreadable"}, ${report.txns} transactions${report.problem === null ? "" : `, problem: ${report.problem}`}`);
+    }
+    const added = data.allTxns.filter((txn) => !before.has(txn.key)).length;
+    bb.rpc.experimental_invalidate(["home", "finance"]);
+    return [...lines, `${added} new transactions. ledger.csv now has ${data.allTxns.length}.`].join("\n");
+  }
+
+  function financeDashboard(data: FinanceData, from: string, to: string) {
+    return {
+      ...spendSummary(data.txns, from, to),
+      months: monthlyFlow(data.txns).slice(-12),
+      uncategorized: uncategorized(data.txns.filter((txn) => txn.day >= from && txn.day <= to), 8),
+      accounts: data.accounts.map((account) => ({ label: account.label, balance: account.balance, balanceDay: account.balanceDay })),
+      newestDay: data.txns[0]?.day ?? null,
+      ledgerPath: join(data.folder, LEDGER_FILE),
+    };
   }
 
   async function financeAccounts() {
@@ -916,7 +1012,7 @@ export default async function plugin(bb: BbPluginApi) {
           (from === undefined || txn.day >= from) &&
           (to === undefined || txn.day <= to) &&
           (needle === undefined ||
-            [txn.description, txn.merchant, txn.account].some((field) => field.toLowerCase().includes(needle))),
+            [txn.description, txn.merchant, txn.account, txn.counterparty ?? "", txn.category ?? ""].some((field) => field.toLowerCase().includes(needle))),
       );
       if (rows.length === 0) return "No matching transactions.";
       const shown = rows.slice(0, limit).map(describeTxn);
@@ -931,6 +1027,50 @@ export default async function plugin(bb: BbPluginApi) {
     parameters: z.object({ from: dayParam, to: dayParam }),
     async execute({ from, to }) {
       return JSON.stringify(spendSummary((await financeData()).txns, from, to));
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "finance_import",
+    description:
+      "Import statement files the user sent, such as Nubank CSV exports, OFX files, or Itaú statement and fatura PDFs. Copies them into the statements folder, skips files already imported, and merges everything into ledger.csv. Fatura PDFs are checked against their printed total.",
+    parameters: z.object({ paths: z.array(z.string().min(1)).min(1) }),
+    async execute({ paths }) {
+      return importStatements(paths);
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "finance_uncategorized",
+    description:
+      "The biggest counterparties and merchants with no category yet, with total, count and an example description. Ask the user what they are, then call finance_categorize.",
+    parameters: z.object({ from: dayParam.optional(), to: dayParam.optional(), limit: z.number().int().min(1).max(50).default(15) }),
+    async execute({ from, to, limit }) {
+      const rows = (await financeData()).txns.filter((txn) => (from === undefined || txn.day >= from) && (to === undefined || txn.day <= to));
+      return JSON.stringify(uncategorized(rows, limit));
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "finance_categorize",
+    description: `Save a rule that puts every transaction whose counterparty or description contains the given words in a category, past and future. Use the user's own words for categories, such as Terapia or Aluguel. Use ${JSON.stringify("Interno")} for transfers between the user's own accounts so they leave the totals. Saving the same words again replaces the rule.`,
+    parameters: categoryRuleSchema,
+    async execute(rule) {
+      await bb.storage.kv.set(RULES_KEY, upsertRule(await readRules(), rule));
+      const data = await financeData(true);
+      bb.rpc.experimental_invalidate(["finance"]);
+      const matched = data.allTxns.filter((txn) => txn.category === rule.category).length;
+      return `Saved. ${matched} transactions are now in ${rule.category}.`;
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "finance_rules",
+    description: "List the saved category rules.",
+    parameters: z.object({}),
+    async execute() {
+      const rules = await readRules();
+      return rules.length === 0 ? "No rules yet." : rules.map((rule) => `${rule.match} -> ${rule.category}`).join("\n");
     },
   });
 
@@ -965,7 +1105,7 @@ export default async function plugin(bb: BbPluginApi) {
     }
     return context.thread.id === threadId
       ? {
-          tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "habit_add", "habit_done", "habit_list", "news_brief_set", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", "calendar_list", "calendar_add", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring"],
+          tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "habit_add", "habit_done", "habit_list", "news_brief_set", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", "calendar_list", "calendar_add", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules"],
           skills: [],
           instructions: assistantInstructions(context.thread.id),
         }
@@ -1003,6 +1143,24 @@ export default async function plugin(bb: BbPluginApi) {
     },
     async "assistant.reminderDone"({ id }) {
       await finishReminder(id);
+      return { ok: true as const };
+    },
+    async "assistant.finance"({ months }) {
+      const data = await financeData();
+      const to = data.txns[0]?.day ?? localDay(Date.now());
+      const start = new Date(`${to.slice(0, 7)}-01T00:00:00Z`);
+      start.setUTCMonth(start.getUTCMonth() - (months - 1));
+      return financeDashboard(data, start.toISOString().slice(0, 10), to);
+    },
+    async "assistant.financeCsv"() {
+      return { csv: ledgerCsv((await financeData()).allTxns), fileName: `ledger-${localDay(Date.now())}.csv` };
+    },
+    async "assistant.financeAsk"() {
+      await bb.sdk.threads.send({
+        threadId: await ensureThread(),
+        mode: "auto",
+        input: [{ type: "text", text: FINANCE_ASK_PROMPT, mentions: [] }],
+      });
       return { ok: true as const };
     },
     async "assistant.check"() {
@@ -1168,6 +1326,47 @@ export default async function plugin(bb: BbPluginApi) {
               ...summary.topMerchants.map((row) => `  ${row.name}  R$ ${row.total.toFixed(2)}  (${row.count})`),
             ];
             return { exitCode: 0, stdout: lines.join("\n") };
+          },
+        }),
+        "finance-import": cliCommand({
+          summary: "Copy statement files into the statements folder and merge them into ledger.csv",
+          positionals: [{ name: "paths", description: "Absolute paths to Nubank CSV, OFX, or Itaú statement and fatura PDF files", required: true, variadic: true }],
+          async run(input) {
+            return { exitCode: 0, stdout: await importStatements(input.positionals.paths) };
+          },
+        }),
+        uncategorized: cliCommand({
+          summary: "List the biggest counterparties with no category",
+          async run() {
+            const rows = uncategorized((await financeData()).txns, 20);
+            const lines = rows.map((row) => `${row.name}  R$ ${row.total.toFixed(2)}  (${row.count})  ${row.example}`);
+            return { exitCode: 0, stdout: lines.length === 0 ? "Everything has a category." : lines.join("\n") };
+          },
+        }),
+        categorize: cliCommand({
+          summary: "Put every transaction whose counterparty or description contains MATCH in CATEGORY",
+          positionals: [
+            { name: "match", description: "Words to look for, such as a person's name", required: true },
+            { name: "category", description: "Category name, or Interno for transfers between your own accounts", required: true },
+          ],
+          async run(input) {
+            const rule = categoryRuleSchema.parse({ match: input.positionals.match, category: input.positionals.category });
+            await bb.storage.kv.set(RULES_KEY, upsertRule(await readRules(), rule));
+            await financeData(true);
+            bb.rpc.experimental_invalidate(["finance"]);
+            return { exitCode: 0, stdout: `${rule.match} -> ${rule.category}` };
+          },
+        }),
+        export: cliCommand({
+          summary: "Write every transaction to ledger.csv in the statements folder, or to --out, and print the path",
+          options: { out: { type: "string", description: "Absolute path for a copy of the CSV" } },
+          async run(input) {
+            const data = await financeData(true);
+            const ledgerPath = join(data.folder, LEDGER_FILE);
+            if (input.options.out === undefined) return { exitCode: 0, stdout: ledgerPath };
+            const out = expandHome(input.options.out);
+            await copyFile(ledgerPath, out);
+            return { exitCode: 0, stdout: out };
           },
         }),
         "finance-check": cliCommand({

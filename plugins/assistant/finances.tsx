@@ -1,0 +1,199 @@
+import { useState } from "react";
+import {
+  experimental_saveFile,
+  experimental_useRpcMutation,
+  experimental_useRpcQuery,
+  ThreadChat,
+} from "@get-bb/plugin-sdk/app";
+import { assistantRpcContract, type FinanceDashboard } from "./contract.js";
+
+const PERIODS = [
+  { months: 1, label: "Mês" },
+  { months: 3, label: "3 meses" },
+  { months: 6, label: "6 meses" },
+  { months: 12, label: "12 meses" },
+] as const;
+
+const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+const MONTH_NAMES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+function monthLabel(month: string): string {
+  return MONTH_NAMES[Number(month.slice(5, 7)) - 1] ?? month;
+}
+
+function dayLabel(day: string): string {
+  return `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
+}
+
+const SECTION_TITLE = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-border px-3 py-2">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <span className="truncate text-base font-semibold tabular-nums">{brl.format(value)}</span>
+    </div>
+  );
+}
+
+function MonthlyFlow({ months }: { months: FinanceDashboard["months"] }) {
+  const max = Math.max(1, ...months.flatMap((month) => [month.spent, month.income]));
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <h3 className={SECTION_TITLE}>Entrou e saiu por mês</h3>
+        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+          <span className="size-2 rounded-sm bg-diff-added" />
+          Entrou
+        </span>
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          <span className="size-2 rounded-sm bg-diff-removed" />
+          Saiu
+        </span>
+      </div>
+      <div className="flex h-32 items-end gap-2" role="table" aria-label="Entrou e saiu por mês">
+        {months.map((month) => (
+          <div
+            key={month.month}
+            role="row"
+            className="group flex h-full min-w-0 flex-1 flex-col items-center gap-1"
+            title={`${monthLabel(month.month)}: entrou ${brl.format(month.income)}, saiu ${brl.format(month.spent)}`}
+          >
+            <div className="flex w-full flex-1 items-end justify-center gap-0.5">
+              <div role="cell" className="w-1/3 max-w-3 rounded-t bg-diff-added group-hover:opacity-80" style={{ height: `${(month.income / max) * 100}%` }} />
+              <div role="cell" className="w-1/3 max-w-3 rounded-t bg-diff-removed group-hover:opacity-80" style={{ height: `${(month.spent / max) * 100}%` }} />
+            </div>
+            <span className="text-xs text-muted-foreground">{monthLabel(month.month)}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Breakdown({ title, rows, total }: { title: string; rows: FinanceDashboard["byCategory"]; total: number }) {
+  if (rows.length === 0) return null;
+  const max = rows[0]!.total;
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className={SECTION_TITLE}>{title}</h3>
+      <ul className="flex flex-col gap-1.5">
+        {rows.map((row) => (
+          <li key={row.name} className="flex flex-col gap-0.5" title={`${row.count} lançamentos`}>
+            <div className="flex items-baseline gap-2 text-sm">
+              <span className="min-w-0 truncate">{row.name}</span>
+              <span className="ml-auto tabular-nums">{brl.format(row.total)}</span>
+              <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">
+                {total > 0 ? `${Math.round((row.total / total) * 100)}%` : ""}
+              </span>
+            </div>
+            <div className="h-1 rounded-full bg-muted">
+              <div className="h-1 rounded-full bg-foreground/60" style={{ width: `${(row.total / max) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Dashboard({ data, months, setMonths }: { data: FinanceDashboard; months: number; setMonths: (months: number) => void }) {
+  const exportCsv = experimental_useRpcMutation({ contract: assistantRpcContract, method: "assistant.financeCsv" });
+  const ask = experimental_useRpcMutation({ contract: assistantRpcContract, method: "assistant.financeAsk" });
+  const download = async () => {
+    const { csv, fileName } = await exportCsv.mutate({});
+    await experimental_saveFile({ fileName, blob: new Blob([csv], { type: "text/csv" }) });
+  };
+  const checking = data.accounts.filter((account) => account.balance !== null);
+  return (
+    <div className="flex flex-col gap-5 p-4">
+      <div className="flex flex-wrap items-center gap-1">
+        {PERIODS.map((period) => (
+          <button
+            key={period.months}
+            type="button"
+            aria-pressed={months === period.months}
+            className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-state-hover aria-pressed:bg-state-active aria-pressed:text-foreground"
+            onClick={() => setMonths(period.months)}
+          >
+            {period.label}
+          </button>
+        ))}
+        <button type="button" className="ml-auto rounded-md px-2 py-1 text-sm hover:bg-state-hover" onClick={() => void download()}>
+          Exportar CSV
+        </button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {dayLabel(data.from)} a {dayLabel(data.to)}. Dados até o extrato mais recente.
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        <Stat label="Entrou" value={data.income} />
+        <Stat label="Saiu" value={data.spent} />
+        <Stat label="Sobrou" value={data.income - data.spent} />
+      </div>
+      <MonthlyFlow months={data.months} />
+      <Breakdown title="Gastos por categoria" rows={data.byCategory} total={data.spent} />
+      <Breakdown title="Para quem foi" rows={data.topMerchants} total={data.spent} />
+      {data.uncategorized.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <div className="flex items-center">
+            <h3 className={SECTION_TITLE}>Sem categoria</h3>
+            <button
+              type="button"
+              disabled={ask.isPending}
+              className="ml-auto rounded-md px-2 py-1 text-sm hover:bg-state-hover disabled:opacity-50"
+              onClick={() => void ask.mutate({})}
+            >
+              Categorizar no chat
+            </button>
+          </div>
+          <ul className="flex flex-col gap-1">
+            {data.uncategorized.map((row) => (
+              <li key={row.name} className="flex items-baseline gap-2 text-sm" title={row.example}>
+                <span className="min-w-0 truncate">{row.name}</span>
+                <span className="ml-auto tabular-nums">{brl.format(row.total)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {checking.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h3 className={SECTION_TITLE}>Saldo em conta</h3>
+          <ul className="flex flex-col gap-1">
+            {checking.map((account) => (
+              <li key={account.label} className="flex items-baseline gap-2 text-sm">
+                <span className="min-w-0 truncate">{account.label}</span>
+                <span className="ml-auto tabular-nums">{brl.format(account.balance!)}</span>
+                <span className="text-xs text-muted-foreground">{account.balanceDay === null ? "" : dayLabel(account.balanceDay)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      <p className="break-all text-xs text-muted-foreground">Arquivo único: {data.ledgerPath}</p>
+    </div>
+  );
+}
+
+export function FinancesPanel() {
+  const [months, setMonths] = useState(3);
+  const thread = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.thread", input: {} });
+  const finance = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.finance", input: { months } });
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="min-w-0 flex-1 overflow-y-auto border-r border-border">
+        {finance.error !== null ? (
+          <p className="p-4 text-sm text-muted-foreground">{finance.error.message}</p>
+        ) : finance.data === undefined ? null : (
+          <Dashboard data={finance.data} months={months} setMonths={setMonths} />
+        )}
+      </div>
+      <div className="flex min-h-0 w-[44%] min-w-80 flex-col">
+        {thread.data === undefined ? null : (
+          <ThreadChat threadId={thread.data.threadId} variant="compact" layout="contained" className="min-h-0 flex-1" />
+        )}
+      </div>
+    </div>
+  );
+}

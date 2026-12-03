@@ -8,6 +8,7 @@ import {
   type ExperimentalBadge,
 } from "@get-bb/plugin-sdk/app";
 import { assistantRpcContract } from "./contract.js";
+import { FinancesPanel } from "./finances.js";
 import { formatDay, formatUpcoming, type Dollar, type FinanceHome, type HabitProgress } from "./home.js";
 
 function useAssistantBadge(): ExperimentalBadge | null {
@@ -291,5 +292,13 @@ export default definePluginApp((app) => {
     component: AssistantPanel,
     experimental_ownTab: true,
     experimental_useBadge: useAssistantBadge,
+  });
+  app.slots.navPanel({
+    id: "finances",
+    title: "Finances",
+    icon: "ChartColumn",
+    path: "finances",
+    component: FinancesPanel,
+    experimental_ownTab: true,
   });
 });

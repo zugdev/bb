@@ -80,11 +80,11 @@ describe("loadStatements", () => {
     const { accounts, txns } = await loadStatements(folder, (message) => warnings.push(message));
     expect(accounts).toEqual([{ label: "Itaú conta 7890", card: false, balance: 4321.09, balanceDay: "2026-11-18" }]);
     expect(txns).toHaveLength(2);
-    expect(warnings).toEqual(["skipped notes.csv: not a Nubank CSV export"]);
+    expect(warnings).toEqual(["skipped notes.csv: not a statement bb can read"]);
   });
 
   it("treats a missing folder as no statements yet", async () => {
     folder = await mkdtemp(join(tmpdir(), "statements-"));
-    expect(await loadStatements(join(folder, "missing"), () => {})).toEqual({ accounts: [], txns: [] });
+    expect(await loadStatements(join(folder, "missing"), () => {})).toEqual({ accounts: [], txns: [], faturas: [], files: [] });
   });
 });
