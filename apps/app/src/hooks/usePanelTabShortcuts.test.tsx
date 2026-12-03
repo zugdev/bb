@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AppCommandProvider,
+  useAppCommandHandler,
+  useAppCommandRunner,
+  type AppCommandRunner,
+} from "@/components/commands/AppCommandProvider";
+import {
+  resetFocusedAppPanelControllersForTest,
+  useAppPanelController,
+} from "@/lib/app-fixed-tab-navigation";
+import type { AppPanelTabEntry } from "@/lib/app-panel-tabs";
+import { usePanelTabShortcuts } from "./usePanelTabShortcuts";
+
+vi.mock("@/hooks/queries/system-queries", () => ({
+  useSystemConfig: () => ({
+    data: { generalSettings: { showKeyboardHints: false }, keybindings: [] },
+  }),
+}));
+
+function entry(key: string, select: () => void): AppPanelTabEntry {
+  return {
+    key,
+    title: key,
+    status: null,
+    closable: true,
+    detail: { kind: "new-tab" },
+    icon: null,
+    select,
+    close: () => undefined,
+  };
+}
+
+const runnerRef: { current: AppCommandRunner | null } = { current: null };
+
+function Harness({
+  isOpen,
+  selectFirst,
+  selectSecond,
+  closePanelTab,
+  closePane,
+  selectSplitTab,
+}: {
+  isOpen: boolean;
+  selectFirst: () => void;
+  selectSecond: () => void;
+  closePanelTab: () => boolean;
+  closePane: () => boolean;
+  selectSplitTab: () => boolean;
+}) {
+  runnerRef.current = useAppCommandRunner();
+  usePanelTabShortcuts();
+  const panel = useAppPanelController({
+    activeTabId: null,
+    close: () => undefined,
+    destinations: [],
+    isFocused: true,
+  });
+  panel.publishTabs({
+    open: isOpen,
+    selectedKey: "first",
+    entries: [entry("first", selectFirst), entry("second", selectSecond)],
+  });
+  useAppCommandHandler("panel.close", closePanelTab);
+  useAppCommandHandler("pane.close", closePane);
+  useAppCommandHandler("splitTab.select.2", selectSplitTab);
+  return null;
+}
+
+afterEach(() => {
+  cleanup();
+  resetFocusedAppPanelControllersForTest();
+});
+
+describe("usePanelTabShortcuts", () => {
+  it("routes tab shortcuts to the open panel and falls back to split tabs when it is closed", async () => {
+    const props = {
+      selectFirst: vi.fn(),
+      selectSecond: vi.fn(),
+      closePanelTab: vi.fn(() => true),
+      closePane: vi.fn(() => true),
+      selectSplitTab: vi.fn(() => true),
+    };
+    const view = render(
+      <AppCommandProvider>
+        <Harness isOpen {...props} />
+      </AppCommandProvider>,
+    );
+    await act(async () => undefined);
+    const dispatch = (command: "pane.close" | "splitTab.select.2") =>
+      runnerRef.current?.dispatch(command, null);
+
+    expect(dispatch("splitTab.select.2")).toBe(true);
+    expect(dispatch("pane.close")).toBe(true);
+    expect(props.selectSecond).toHaveBeenCalledTimes(1);
+    expect(props.closePanelTab).toHaveBeenCalledTimes(1);
+    expect(props.selectSplitTab).not.toHaveBeenCalled();
+    expect(props.closePane).not.toHaveBeenCalled();
+
+    view.rerender(
+      <AppCommandProvider>
+        <Harness isOpen={false} {...props} />
+      </AppCommandProvider>,
+    );
+    await act(async () => undefined);
+    dispatch("splitTab.select.2");
+    dispatch("pane.close");
+    expect(props.selectSecond).toHaveBeenCalledTimes(1);
+    expect(props.closePanelTab).toHaveBeenCalledTimes(1);
+    expect(props.selectSplitTab).toHaveBeenCalledTimes(1);
+    expect(props.closePane).toHaveBeenCalledTimes(1);
+  });
+});
