@@ -29,9 +29,12 @@ export interface Txn {
   billMonth: string | null;
   method: string | null;
   counterparty: string | null;
+  holder: string | null;
 }
 
+export const INTERNAL_CATEGORY = "Interno";
 const INTERNAL_CATEGORIES = new Set([
+  INTERNAL_CATEGORY,
   "Credit card payment",
   "Same person transfer",
   "Same person transfer - Cash",
@@ -60,7 +63,7 @@ export function merchantName(description: string): string {
 }
 
 export function parseInstallment(description: string): { number: number; total: number } | null {
-  const match = /parc(?:ela)?\.?\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/i.exec(description) ?? /\b(\d{1,2})\/(\d{1,2})\s*$/.exec(description);
+  const match = /parc(?:ela)?\.?\s*(\d{1,2})\s*(?:\/|de)\s*(\d{1,2})/i.exec(description) ?? /(\d{1,2})\/(\d{1,2})\s*$/.exec(description);
   if (match === null) return null;
   const number = Number(match[1]);
   const total = Number(match[2]);
@@ -78,6 +81,7 @@ export function makeTxn(input: { key: string; account: string; card: boolean; da
     installment: parseInstallment(input.description),
     method: null,
     counterparty: null,
+    holder: null,
   };
 }
 
@@ -87,7 +91,7 @@ export function isInternal(txn: Txn): boolean {
   return (
     (txn.category !== null && INTERNAL_CATEGORIES.has(txn.category)) ||
     (txn.method !== null && INTERNAL_OPERATIONS.has(txn.method)) ||
-    INTERNAL_DESCRIPTION.test(txn.description)
+    INTERNAL_DESCRIPTION.test(`${txn.method ?? ""} ${txn.description}`)
   );
 }
 
@@ -96,6 +100,100 @@ export function isSpending(txn: Txn): boolean {
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;
+
+export const categoryRuleSchema = z.object({
+  match: z.string().trim().min(2).describe("Words to look for in the counterparty or description, such as a person's or a store's name"),
+  category: z.string().trim().min(1),
+});
+export type CategoryRule = z.infer<typeof categoryRuleSchema>;
+
+const HINT_CATEGORIES: Record<string, string> = {
+  restaurante: "Restaurantes",
+  alimentação: "Restaurantes",
+  supermercado: "Mercado",
+  transporte: "Transporte",
+  veículos: "Transporte",
+  saúde: "Saúde",
+  lazer: "Lazer",
+  hobby: "Lazer",
+  serviços: "Serviços",
+  educação: "Educação",
+  vestuário: "Compras",
+  turismo: "Viagem",
+  impostos: "Impostos",
+};
+
+export function normalizeText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function upsertRule(rules: readonly CategoryRule[], rule: CategoryRule): CategoryRule[] {
+  return [...rules.filter((existing) => normalizeText(existing.match) !== normalizeText(rule.match)), rule];
+}
+
+export function categorize(txn: Txn, rules: readonly CategoryRule[]): string | null {
+  const haystack = ` ${normalizeText(`${txn.counterparty ?? ""} ${txn.description}`)} `;
+  const rule = rules.find((candidate) => haystack.includes(` ${normalizeText(candidate.match)} `));
+  if (rule !== undefined) return rule.category;
+  if (isInternal(txn)) return INTERNAL_CATEGORY;
+  return txn.category === null ? null : HINT_CATEGORIES[txn.category] ?? null;
+}
+
+export function uncategorized(txns: readonly Txn[], limit: number) {
+  const rows = txns.filter((txn) => txn.category === null && !isInternal(txn) && (txn.value < 0 || !txn.card));
+  return totals(rows, (txn) => txn.counterparty ?? txn.merchant)
+    .slice(0, limit)
+    .map((group) => ({ ...group, example: rows.find((txn) => (txn.counterparty ?? txn.merchant) === group.name)!.description }));
+}
+
+export function monthlyFlow(txns: readonly Txn[]) {
+  const months = new Map<string, { spent: number; income: number }>();
+  for (const txn of txns) {
+    const spending = isSpending(txn);
+    const income = txn.value > 0 && !txn.card && !isInternal(txn);
+    if (!spending && !income) continue;
+    const month = months.get(txn.day.slice(0, 7)) ?? { spent: 0, income: 0 };
+    if (spending) month.spent -= txn.value;
+    else month.income += txn.value;
+    months.set(txn.day.slice(0, 7), month);
+  }
+  return [...months]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, flow]) => ({ month, spent: round(flow.spent), income: round(flow.income) }));
+}
+
+const csvCell = (value: string | number | null) => {
+  const text = value === null ? "" : String(value);
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+
+export function ledgerCsv(txns: readonly Txn[]): string {
+  const header = ["date", "account", "holder", "description", "counterparty", "amount", "category", "installment", "bill_month", "id"];
+  const rows = [...txns]
+    .sort((a, b) => a.day.localeCompare(b.day) || a.key.localeCompare(b.key))
+    .map((txn) =>
+      [
+        txn.day,
+        txn.account,
+        txn.holder,
+        txn.description,
+        txn.counterparty,
+        txn.value.toFixed(2),
+        txn.category,
+        txn.installment === null ? null : `${txn.installment.number}/${txn.installment.total}`,
+        txn.billMonth,
+        txn.key,
+      ]
+        .map(csvCell)
+        .join(","),
+    );
+  return `${[header.join(","), ...rows].join("\n")}\n`;
+}
 
 function totals(rows: readonly Txn[], keyOf: (txn: Txn) => string) {
   const groups = new Map<string, { total: number; count: number }>();
@@ -120,7 +218,8 @@ export function spendSummary(txns: readonly Txn[], from: string, to: string) {
     to,
     spent: round(-spending.reduce((sum, txn) => sum + txn.value, 0)),
     income: round(income.reduce((sum, txn) => sum + txn.value, 0)),
-    topMerchants: totals(spending, (txn) => txn.merchant).slice(0, 10),
+    byCategory: totals(spending, (txn) => txn.category ?? "Sem categoria"),
+    topMerchants: totals(spending, (txn) => txn.counterparty ?? txn.merchant).slice(0, 10),
   };
 }
 

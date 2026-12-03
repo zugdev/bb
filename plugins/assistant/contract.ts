@@ -2,6 +2,25 @@ import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { dollarSchema, financeHomeSchema, habitProgressSchema, homeEventSchema, reminderSchema, todoSchema } from "./home.js";
 
+const totalRowSchema = z.object({ name: z.string(), total: z.number(), count: z.number() }).strict();
+
+export const financeDashboardSchema = z
+  .object({
+    from: z.string(),
+    to: z.string(),
+    spent: z.number(),
+    income: z.number(),
+    byCategory: z.array(totalRowSchema),
+    topMerchants: z.array(totalRowSchema),
+    months: z.array(z.object({ month: z.string(), spent: z.number(), income: z.number() }).strict()),
+    uncategorized: z.array(totalRowSchema.extend({ example: z.string() })),
+    accounts: z.array(z.object({ label: z.string(), balance: z.number().nullable(), balanceDay: z.string().nullable() }).strict()),
+    newestDay: z.string().nullable(),
+    ledgerPath: z.string(),
+  })
+  .strict();
+export type FinanceDashboard = z.infer<typeof financeDashboardSchema>;
+
 export const assistantRpcContract = defineRpcContract({
   "assistant.thread": {
     input: z.object({}).strict(),
@@ -41,6 +60,19 @@ export const assistantRpcContract = defineRpcContract({
   },
   "assistant.reminderDone": {
     input: z.object({ id: z.string() }).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
+  },
+  "assistant.finance": {
+    tags: () => ["finance"],
+    input: z.object({ months: z.number().int().min(1).max(24) }).strict(),
+    output: financeDashboardSchema,
+  },
+  "assistant.financeCsv": {
+    input: z.object({}).strict(),
+    output: z.object({ csv: z.string(), fileName: z.string() }).strict(),
+  },
+  "assistant.financeAsk": {
+    input: z.object({}).strict(),
     output: z.object({ ok: z.literal(true) }).strict(),
   },
   "assistant.check": {

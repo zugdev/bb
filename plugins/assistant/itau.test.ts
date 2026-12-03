@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import { categorize, ledgerCsv } from "./finance.js";
+import { parseItauFatura, parseItauStatement } from "./itau.js";
+import { nubankCounterparty } from "./statements.js";
+
+const pad = (left: string, right = "") => `${left.padEnd(60)}${right}`;
+
+const FATURA = [
+  "                                        L Lançamentos atuais          1.259,90",
+  "  Postagem: 04/01/2027",
+  "  Vencimento: 10/01/2027                  = Total desta fatura          1.259,90",
+  "  Titular     ANA EXEMPLO SILVA",
+  "  Cartão      1234.XXXX.XXXX.5678 MASTERCARD BLACK",
+  pad("  Pagamentos efetuados", "Lançamentos: compras e saques"),
+  pad("  03/12   Pagamento via conta      -900,00", "BRUNO E SILVA (final 4321)"),
+  pad("", "20/12   LOJA EXEMPLO 02/05          100,00"),
+  pad("  Lançamentos: compras e saques", "        outros SAO PAULO"),
+  pad("  ANA E SILVA (final 5678)", "21/12   CANCELAMENTO           -20,00"),
+  pad("  28/12   PADARIA BOA              50,00", "        outros SAO PAULO"),
+  pad("          restaurante SAO PAULO", "Lançamentos internacionais"),
+  pad("  30/12   MERCADO CENTRAL       1.100,00", "02/01   SERVICO ONLINE         27,90"),
+  pad("          supermercado RIO", "        SAN FRANCISCO 5,00    USD   5,00"),
+  pad("  Compras parceladas - próximas faturas", "Repasse de IOF em R$            2,00"),
+  pad("  15/12 LOJA EXEMPLO 03/05      100,00"),
+].join("\n");
+
+const RAW = "30/12 MERCADO CENTRAL 1.100,00\n28/12 PADARIA BOA 50,00";
+
+describe("parseItauFatura", () => {
+  it("reads both columns, skips payments and future parcelas, and matches the printed total", () => {
+    const fatura = parseItauFatura(FATURA, RAW)!;
+    expect(fatura.fatura).toEqual({ card: "Itaú 5678", total: 1259.9, dueDate: "2027-01-10", closingDate: "2027-01-04" });
+    expect(fatura.parsed).toBe(fatura.expected);
+    expect(fatura.txns.map((txn) => [txn.account, txn.holder, txn.day, txn.value, txn.category])).toEqual([
+      ["Itaú cartão 5678", "ANA E SILVA", "2026-12-28", -50, "restaurante"],
+      ["Itaú cartão 5678", "ANA E SILVA", "2026-12-30", -1100, "supermercado"],
+      ["Itaú cartão 4321", "BRUNO E SILVA", "2027-01-04", -100, "outros"],
+      ["Itaú cartão 4321", "BRUNO E SILVA", "2026-12-21", 20, "outros"],
+      ["Itaú cartão 4321", "BRUNO E SILVA", "2027-01-02", -27.9, null],
+      ["Itaú cartão 4321", "BRUNO E SILVA", "2027-01-04", -2, "impostos"],
+    ]);
+  });
+
+  it("repairs numbers and dates that the PDF split with spaces", () => {
+    const broken = FATURA.replace("1.100,00", "1.10 0,00").replace("30/12", "3 0/12").replace("1.259,90", "1.25 9,90");
+    const fatura = parseItauFatura(broken, RAW)!;
+    expect(fatura.parsed).toBe(1259.9);
+    expect(fatura.txns[1]!.description).toBe("MERCADO CENTRAL");
+  });
+});
+
+const STATEMENT = [
+  "                                         ANA EXEMPLO SILVA",
+  "                        CPF: 000.000.000-00 agência: 1000 conta: 12345-6",
+  "Saldo em conta",
+  "R$ 250,00",
+  "Extrato conta corrente",
+  "Período de visualização: 01/01/2027 até 31/01/2027          Emitido em: 31/01/2027 10:00:00",
+  "Data          Lançamentos             Descrição                 Valor (R$)   Saldo (R$)",
+  "20/01/2027 PIX ENVIADO             CARLOS DE                  -150,00",
+  "                                   OLIVEIRA",
+  "20/01/2027                                                                   250,00",
+  "10/01/2027 PAGAMENTO DE FATURA     FATURA PAGA                -900,00",
+  "05/01/2027 PIX RECEBIDO            EMPRESA EXEMPLO LTDA     1.300,00",
+].join("\n");
+
+describe("parseItauStatement", () => {
+  it("joins wrapped descriptions, skips balance lines and reads the balance", () => {
+    const statement = parseItauStatement(STATEMENT)!;
+    expect(statement.account).toEqual({ label: "Itaú conta 3456", card: false, balance: 250, balanceDay: "2027-01-31" });
+    expect(statement.txns.map((txn) => [txn.day, txn.value, txn.counterparty, categorize(txn, [])])).toEqual([
+      ["2027-01-20", -150, "CARLOS DE OLIVEIRA", null],
+      ["2027-01-10", -900, "FATURA PAGA", "Interno"],
+      ["2027-01-05", 1300, "EMPRESA EXEMPLO LTDA", null],
+    ]);
+  });
+});
+
+describe("categories", () => {
+  it("prefers the user's rules over Itaú's labels and matches whole words", () => {
+    const [restaurant] = parseItauFatura(FATURA, RAW)!.txns;
+    expect(categorize(restaurant!, [])).toBe("Restaurantes");
+    expect(categorize(restaurant!, [{ match: "padaria boa", category: "Café" }])).toBe("Café");
+    expect(categorize(restaurant!, [{ match: "padar", category: "Café" }])).toBe("Restaurantes");
+  });
+
+  it("reads the Pix counterparty from Nubank descriptions", () => {
+    expect(nubankCounterparty("Transferência enviada pelo Pix - Carlos de Oliveira - •••.000.000-•• - BANCO")).toBe("Carlos de Oliveira");
+    expect(nubankCounterparty("Transferência enviada pelo Pix via Open Banking - Iniciada por: Itaú - ANA SILVA - •••.000.000-••")).toBe("ANA SILVA");
+  });
+
+  it("quotes ledger cells that hold commas", () => {
+    const [restaurant] = parseItauFatura(FATURA, RAW)!.txns;
+    const csv = ledgerCsv([{ ...restaurant!, description: "PADARIA, BOA" }]);
+    expect(csv.split("\n")[1]).toContain('"PADARIA, BOA"');
+  });
+});

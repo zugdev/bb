@@ -19,6 +19,7 @@ function txn(overrides: Partial<Txn>): Txn {
     billMonth: null,
     method: null,
     counterparty: null,
+    holder: null,
     ...overrides,
   };
 }

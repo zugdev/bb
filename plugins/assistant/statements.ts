@@ -1,7 +1,10 @@
+import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { makeTxn, type Txn } from "./finance.js";
+import { promisify } from "node:util";
+import { makeTxn, type Fatura, type Txn } from "./finance.js";
+import { parseItauFatura, parseItauStatement } from "./itau.js";
 
 export interface StatementAccount {
   label: string;
@@ -13,6 +16,43 @@ export interface StatementAccount {
 export interface Statement {
   account: StatementAccount;
   txns: Txn[];
+}
+
+export interface FileReport {
+  name: string;
+  account: string;
+  txns: number;
+  problem: string | null;
+}
+
+const execFileAsync = promisify(execFile);
+const PDFTOTEXT = ["pdftotext", "/opt/homebrew/bin/pdftotext", "/usr/local/bin/pdftotext"];
+
+async function pdfText(path: string, mode: "-layout" | "-raw"): Promise<string> {
+  for (const binary of PDFTOTEXT) {
+    try {
+      return (await execFileAsync(binary, [mode, "-enc", "UTF-8", path, "-"], { maxBuffer: 50_000_000 })).stdout;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+  }
+  throw new Error("pdftotext is missing. Install it with brew install poppler.");
+}
+
+async function readPdf(path: string): Promise<{ statement: Statement; fatura: Fatura | null; problem: string | null } | null> {
+  const layout = await pdfText(path, "-layout");
+  const fatura = parseItauFatura(layout, await pdfText(path, "-raw"));
+  if (fatura !== null) {
+    const problem = Math.abs(fatura.parsed - fatura.expected) > 0.005 ? `read R$ ${fatura.parsed.toFixed(2)} of charges but the fatura lists R$ ${fatura.expected.toFixed(2)}` : null;
+    return { statement: fatura, fatura: fatura.fatura, problem };
+  }
+  const statement = parseItauStatement(layout);
+  return statement === null ? null : { statement, fatura: null, problem: null };
+}
+
+export function nubankCounterparty(description: string): string | null {
+  const parts = description.split(" - ").filter((part) => !/^Iniciada por:/i.test(part.trim()));
+  return parts.length >= 2 ? parts[1]!.trim() : null;
 }
 
 const BANKS: Record<string, string> = { "260": "Nubank", "341": "Itaú" };
@@ -123,20 +163,18 @@ export function parseNubankCsv(text: string, fileName: string): Statement | null
       account: { label, card: false, balance: null, balanceDay: null },
       txns: rows.map((row) => {
         const [day, month, year] = row[0]!.split("/");
-        return makeTxn({
-          key: `${label}|${row[id]}`,
-          account: label,
-          card: false,
-          day: `${year}-${month}-${day}`,
-          description: row[description] ?? "",
-          value: Number(row[value]),
-          billMonth: null,
-        });
+        const text = row[description] ?? "";
+        return {
+          ...makeTxn({ key: `${label}|${row[id]}`, account: label, card: false, day: `${year}-${month}-${day}`, description: text, value: Number(row[value]), billMonth: null }),
+          counterparty: nubankCounterparty(text),
+        };
       }),
     };
   }
   return null;
 }
+
+export const LEDGER_FILE = "ledger.csv";
 
 export function expandHome(path: string): string {
   return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
@@ -147,25 +185,41 @@ export async function loadStatements(folder: string, warn: (message: string) => 
     if (error.code === "ENOENT") return [];
     throw error;
   });
-  const names = entries.filter((name) => /\.(ofx|csv)$/i.test(name)).sort();
+  const names = entries.filter((name) => /\.(ofx|csv|pdf)$/i.test(name) && name !== LEDGER_FILE).sort();
   const accounts = new Map<string, StatementAccount>();
   const txns = new Map<string, Txn>();
+  const faturas: Fatura[] = [];
+  const files: FileReport[] = [];
   for (const name of names) {
     try {
-      const bytes = await readFile(join(folder, name));
-      const statement = /\.ofx$/i.test(name) ? parseOfx(bytes) : parseNubankCsv(new TextDecoder().decode(bytes), name);
+      const path = join(folder, name);
+      let statement: Statement | null;
+      let problem: string | null = null;
+      if (/\.pdf$/i.test(name)) {
+        const pdf = await readPdf(path);
+        statement = pdf?.statement ?? null;
+        problem = pdf?.problem ?? null;
+        if (pdf?.fatura) faturas.push(pdf.fatura);
+      } else {
+        const bytes = await readFile(path);
+        statement = /\.ofx$/i.test(name) ? parseOfx(bytes) : parseNubankCsv(new TextDecoder().decode(bytes), name);
+      }
       if (statement === null) {
-        warn(`skipped ${name}: not a Nubank CSV export`);
+        files.push({ name, account: "", txns: 0, problem: "not a statement bb can read" });
+        warn(`skipped ${name}: not a statement bb can read`);
         continue;
       }
+      files.push({ name, account: statement.account.label, txns: statement.txns.length, problem });
+      if (problem !== null) warn(`${name}: ${problem}`);
       const known = accounts.get(statement.account.label);
       if (known === undefined || (statement.account.balanceDay ?? "") >= (known.balanceDay ?? "")) {
         accounts.set(statement.account.label, statement.account.balance === null && known !== undefined ? known : statement.account);
       }
       for (const txn of statement.txns) txns.set(txn.key, txn);
     } catch (error) {
+      files.push({ name, account: "", txns: 0, problem: String(error) });
       warn(`could not read ${name}: ${String(error)}`);
     }
   }
-  return { accounts: [...accounts.values()], txns: [...txns.values()].sort((a, b) => b.day.localeCompare(a.day)) };
+  return { accounts: [...accounts.values()], txns: [...txns.values()].sort((a, b) => b.day.localeCompare(a.day)), faturas, files };
 }
