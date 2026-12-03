@@ -229,6 +229,15 @@ function totals(rows: readonly Txn[], keyOf: (txn: Txn) => string) {
     .sort((a, b) => b.total - a.total);
 }
 
+export const SPENDING_GROUPS = {
+  category: (txn: Txn) => txn.category ?? "Sem categoria",
+  counterparty: (txn: Txn) => txn.counterparty ?? txn.merchant,
+};
+
+export function spendingIn(txns: readonly Txn[], from: string, to: string, by: keyof typeof SPENDING_GROUPS, name: string): Txn[] {
+  return txns.filter((txn) => txn.day >= from && txn.day <= to && isSpending(txn) && SPENDING_GROUPS[by](txn) === name);
+}
+
 export function spendSummary(txns: readonly Txn[], from: string, to: string) {
   const inRange = txns.filter((txn) => txn.day >= from && txn.day <= to);
   const spending = inRange.filter(isSpending);
@@ -237,8 +246,8 @@ export function spendSummary(txns: readonly Txn[], from: string, to: string) {
     to,
     spent: round(spending.reduce((sum, txn) => sum - txn.value, 0)),
     income: round(inRange.reduce((sum, txn) => sum + incomeValue(txn), 0)),
-    byCategory: totals(spending, (txn) => txn.category ?? "Sem categoria"),
-    topMerchants: totals(spending, (txn) => txn.counterparty ?? txn.merchant).slice(0, 10),
+    byCategory: totals(spending, SPENDING_GROUPS.category),
+    topMerchants: totals(spending, SPENDING_GROUPS.counterparty).slice(0, 10),
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categorize, ledgerCsv, spendSummary } from "./finance.js";
+import { categorize, ledgerCsv, spendingIn, spendSummary } from "./finance.js";
 import { parseItauFatura, parseItauStatement } from "./itau.js";
 import { nubankCounterparty } from "./statements.js";
 
@@ -109,5 +109,17 @@ describe("income and known merchants", () => {
     const [restaurant] = parseItauFatura(FATURA, RAW)!.txns;
     expect(categorize({ ...restaurant!, description: "ASSAI ATACADISTA LJ150R", category: "outros" }, [])).toBe("Mercado");
     expect(categorize({ ...restaurant!, description: "MERCADO*MERCADOLIV09/10", category: "outros" }, [])).toBe("Compras");
+  });
+});
+
+describe("spendingIn", () => {
+  it("lists the transactions behind each breakdown row, uncategorized included", () => {
+    const txns = parseItauFatura(FATURA, RAW)!.txns.map((txn) => ({ ...txn, category: categorize(txn, []) }));
+    const summary = spendSummary(txns, "2026-12-01", "2027-01-31");
+    for (const row of summary.byCategory) {
+      const rows = spendingIn(txns, summary.from, summary.to, "category", row.name);
+      expect(rows.reduce((sum, txn) => sum - txn.value, 0)).toBeCloseTo(row.total);
+    }
+    expect(spendingIn(txns, summary.from, summary.to, "category", "Sem categoria").map((txn) => txn.description)).toEqual(["LOJA EXEMPLO 02/05", "SERVICO ONLINE"]);
   });
 });
