@@ -361,3 +361,54 @@ export function describeTxn(txn: Txn): string {
   ];
   return parts.filter((part) => part !== null).join(" | ");
 }
+
+export const budgetsSchema = z.record(z.string(), z.number().positive());
+export type Budgets = z.infer<typeof budgetsSchema>;
+
+export function setBudget(budgets: Budgets, category: string, amount: number | null): Budgets {
+  const rest = Object.fromEntries(Object.entries(budgets).filter(([name]) => name !== category));
+  return amount === null ? rest : { ...rest, [category]: amount };
+}
+
+export function budgetUsage(txns: readonly Txn[], month: string, budgets: Budgets) {
+  const spent = new Map(spendSummary(txns, `${month}-01`, `${month}-31`).byCategory.map((row) => [row.name, row.total]));
+  return Object.entries(budgets)
+    .map(([category, budget]) => ({ category, budget, spent: spent.get(category) ?? 0 }))
+    .sort((a, b) => b.spent / b.budget - a.spent / a.budget);
+}
+
+export const BUDGET_LEVELS = [0.8, 1] as const;
+
+export function budgetCrossings(txns: readonly Txn[], month: string, budgets: Budgets, alerted: ReadonlySet<string>) {
+  return budgetUsage(txns, month, budgets).flatMap((usage) => {
+    const level = [...BUDGET_LEVELS].reverse().find((candidate) => usage.spent >= usage.budget * candidate);
+    const key = `${month}|${usage.category}|${level}`;
+    return level === undefined || alerted.has(key) ? [] : [{ ...usage, key, percent: Math.round((usage.spent / usage.budget) * 100) }];
+  });
+}
+
+export function projection(txns: readonly Txn[], ahead: number) {
+  const bills = txns.flatMap((txn) => (txn.card && txn.billMonth !== null ? [txn.billMonth] : []));
+  const anchor = bills.length > 0 ? bills.reduce((a, b) => (a > b ? a : b)) : (txns[0]?.day.slice(0, 7) ?? null);
+  if (anchor === null) return null;
+  const baseMonths = [-3, -2, -1].map((offset) => addMonths(anchor, offset));
+  const base = baseMonths.map((month) => {
+    const rows = txns.filter((txn) => txn.day.startsWith(month));
+    return {
+      usual: rows.filter((txn) => isSpending(txn) && txn.installment === null).reduce((sum, txn) => sum - txn.value, 0),
+      income: rows.reduce((sum, txn) => sum + incomeValue(txn), 0),
+    };
+  });
+  const usual = round(base.reduce((sum, month) => sum + month.usual, 0) / base.length);
+  const income = round(base.reduce((sum, month) => sum + month.income, 0) / base.length);
+  const committed = new Map(committedMonths(txns).map((row) => [row.month, row.total]));
+  return {
+    baseFrom: baseMonths[0]!,
+    baseTo: baseMonths.at(-1)!,
+    months: Array.from({ length: ahead }, (_, index) => {
+      const month = addMonths(anchor, index + 1);
+      const installments = committed.get(month) ?? 0;
+      return { month, income, usual, installments, left: round(income - usual - installments) };
+    }),
+  };
+}

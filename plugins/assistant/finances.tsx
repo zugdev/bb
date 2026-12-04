@@ -110,36 +110,142 @@ function BreakdownTxns({ from, to, by, name }: { from: string; to: string; by: "
   );
 }
 
-function Breakdown({ title, rows, total, by, from, to }: { title: string; rows: FinanceDashboard["byCategory"]; total: number; by: "category" | "counterparty"; from: string; to: string }) {
+function BudgetEditor({ category, budget }: { category: string; budget: number | null }) {
+  const { token } = useContext(FinanceSession);
+  const save = experimental_useRpcMutation({ contract: assistantRpcContract, method: "assistant.financeBudget" });
+  const [value, setValue] = useState(budget === null ? "" : String(budget));
+  const amount = Number(value.replace(",", "."));
+  return (
+    <form
+      className="flex items-center gap-2 py-1 text-xs"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save.mutate({ token, category, amount: value.trim() === "" ? null : amount });
+      }}
+    >
+      <label htmlFor={`budget-${category}`} className="text-muted-foreground">
+        Orçamento por mês
+      </label>
+      <input
+        id={`budget-${category}`}
+        inputMode="decimal"
+        placeholder="sem limite"
+        value={value}
+        className="w-24 rounded border border-border bg-transparent px-2 py-0.5 tabular-nums"
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <button type="submit" disabled={value.trim() !== "" && !(amount > 0)} className="rounded px-2 py-0.5 hover:bg-state-hover disabled:opacity-30">
+        Salvar
+      </button>
+    </form>
+  );
+}
+
+function budgetTone(spent: number, limit: number): string {
+  if (spent > limit) return "bg-diff-removed";
+  if (spent >= limit * 0.8) return "bg-warning";
+  return "bg-diff-added";
+}
+
+function Breakdown({
+  title,
+  rows,
+  total,
+  by,
+  from,
+  to,
+  budgets = null,
+  months = 1,
+}: {
+  title: string;
+  rows: FinanceDashboard["byCategory"];
+  total: number;
+  by: "category" | "counterparty";
+  from: string;
+  to: string;
+  budgets?: FinanceDashboard["budgets"] | null;
+  months?: number;
+}) {
   const [open, setOpen] = useState<string | null>(null);
-  if (rows.length === 0) return null;
-  const max = rows[0]!.total;
+  const unspent = budgets === null ? [] : Object.keys(budgets).filter((name) => !rows.some((row) => row.name === name)).map((name) => ({ name, total: 0, count: 0 }));
+  const all = [...rows, ...unspent];
+  if (all.length === 0) return null;
+  const max = Math.max(1, rows[0]?.total ?? 0);
   return (
     <section className="flex flex-col gap-2">
       <h3 className={SECTION_TITLE}>{title}</h3>
       <ul className="flex flex-col gap-1.5">
-        {rows.map((row) => (
-          <li key={row.name} className="flex flex-col gap-0.5">
-            <button
-              type="button"
-              aria-expanded={open === row.name}
-              title={`${row.count} lançamentos`}
-              className="-mx-1 flex items-baseline gap-2 rounded px-1 text-left text-sm hover:bg-state-hover"
-              onClick={() => setOpen(open === row.name ? null : row.name)}
-            >
-              <span className="min-w-0 truncate">{row.name}</span>
-              <span className="ml-auto tabular-nums">{brl.format(row.total)}</span>
-              <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">
-                {total > 0 ? `${Math.round((row.total / total) * 100)}%` : ""}
-              </span>
-            </button>
-            <div className="h-1 rounded-full bg-muted">
-              <div className="h-1 rounded-full bg-foreground/60" style={{ width: `${(row.total / max) * 100}%` }} />
-            </div>
-            {open === row.name ? <BreakdownTxns from={from} to={to} by={by} name={row.name} /> : null}
-          </li>
-        ))}
+        {all.map((row) => {
+          const budget = budgets?.[row.name] ?? null;
+          const limit = budget === null ? null : budget * months;
+          return (
+            <li key={row.name} className="flex flex-col gap-0.5">
+              <button
+                type="button"
+                aria-expanded={open === row.name}
+                title={`${row.count} lançamentos`}
+                className="-mx-1 flex items-baseline gap-2 rounded px-1 text-left text-sm hover:bg-state-hover"
+                onClick={() => setOpen(open === row.name ? null : row.name)}
+              >
+                <span className="min-w-0 truncate">{row.name}</span>
+                <span className="ml-auto tabular-nums">
+                  {brl.format(row.total)}
+                  {limit === null ? null : <span className="text-muted-foreground"> / {brl.format(limit)}</span>}
+                </span>
+                <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">
+                  {limit !== null ? `${Math.round((row.total / limit) * 100)}%` : total > 0 ? `${Math.round((row.total / total) * 100)}%` : ""}
+                </span>
+              </button>
+              <div className="h-1 rounded-full bg-muted">
+                {limit === null ? (
+                  <div className="h-1 rounded-full bg-foreground/60" style={{ width: `${(row.total / max) * 100}%` }} />
+                ) : (
+                  <div className={cn("h-1 rounded-full", budgetTone(row.total, limit))} style={{ width: `${Math.min(1, row.total / limit) * 100}%` }} />
+                )}
+              </div>
+              {open === row.name ? (
+                <>
+                  {by === "category" ? <BudgetEditor category={row.name} budget={budget} /> : null}
+                  <BreakdownTxns from={from} to={to} by={by} name={row.name} />
+                </>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
+    </section>
+  );
+}
+
+function Projection({ projection }: { projection: NonNullable<FinanceDashboard["projection"]> }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className={SECTION_TITLE}>Próximos meses</h3>
+      <table className="w-full text-sm tabular-nums">
+        <thead>
+          <tr className="text-xs text-muted-foreground">
+            <th className="py-1 text-left font-normal">Mês</th>
+            <th className="py-1 text-right font-normal">Entra</th>
+            <th className="py-1 text-right font-normal">Gasto usual</th>
+            <th className="py-1 text-right font-normal">Parcelas</th>
+            <th className="py-1 text-right font-normal">Sobra</th>
+          </tr>
+        </thead>
+        <tbody>
+          {projection.months.map((month) => (
+            <tr key={month.month} className="border-t border-border">
+              <td className="py-1">{monthLabel(month.month)}</td>
+              <td className="py-1 text-right">{brl.format(month.income)}</td>
+              <td className="py-1 text-right">{brl.format(month.usual)}</td>
+              <td className="py-1 text-right">{brl.format(month.installments)}</td>
+              <td className={cn("py-1 text-right font-medium", month.left < 0 ? "text-destructive-text" : "")}>{brl.format(month.left)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-muted-foreground">
+        Entrada e gasto usual são a média de {longMonth(projection.baseFrom)} a {longMonth(projection.baseTo)}, sem parcelas. Parcelas são as que já estão nas faturas; compras novas parceladas não entram.
+      </p>
     </section>
   );
 }
@@ -211,8 +317,9 @@ function Dashboard({ data, period, setPeriod }: { data: FinanceDashboard; period
         <Stat label="Sobrou" value={data.income - data.spent} />
       </div>
       <MonthlyFlow months={data.months} from={data.from} to={data.to} onSelect={(month) => setPeriod({ months: 1, end: month })} />
-      <Breakdown title="Gastos por categoria" rows={data.byCategory} total={data.spent} by="category" from={data.from} to={data.to} />
+      <Breakdown title="Gastos por categoria" rows={data.byCategory} total={data.spent} by="category" from={data.from} to={data.to} budgets={data.budgets} months={period.months} />
       <Breakdown title="Para quem foi" rows={data.topMerchants} total={data.spent} by="counterparty" from={data.from} to={data.to} />
+      {data.projection === null ? null : <Projection projection={data.projection} />}
       {data.uncategorized.length > 0 ? (
         <section className="flex flex-col gap-2">
           <div className="flex items-center">

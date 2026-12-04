@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categorize, ledgerCsv, spendingIn, spendSummary } from "./finance.js";
+import { budgetCrossings, categorize, ledgerCsv, projection, spendingIn, spendSummary, type Txn } from "./finance.js";
 import { parseItauFatura, parseItauStatement } from "./itau.js";
 import { nubankCounterparty } from "./statements.js";
 
@@ -128,5 +128,54 @@ describe("spendingIn", () => {
       expect(rows.reduce((sum, txn) => sum - txn.value, 0)).toBeCloseTo(row.total);
     }
     expect(spendingIn(txns, summary.from, summary.to, "category", "Sem categoria").map((txn) => txn.description)).toEqual(["LOJA EXEMPLO 02/05", "SERVICO ONLINE"]);
+  });
+});
+
+describe("budgets and projection", () => {
+  const txn = (day: string, value: number, extra: Partial<Txn> = {}): Txn => ({
+    key: `${day}|${value}|${extra.description ?? ""}`,
+    account: "Conta",
+    card: false,
+    day,
+    description: "LOJA",
+    merchant: "LOJA",
+    value,
+    currency: "BRL",
+    category: "Mercado",
+    pending: false,
+    installment: null,
+    billMonth: null,
+    method: null,
+    counterparty: null,
+    holder: null,
+    ...extra,
+  });
+
+  it("alerts once per level when a category crosses 80% and 100% of its budget", () => {
+    const budgets = { Mercado: 1000 };
+    const at85 = [txn("2026-10-02", -850)];
+    const first = budgetCrossings(at85, "2026-10", budgets, new Set());
+    expect(first.map((crossing) => crossing.percent)).toEqual([85]);
+    const alerted = new Set(first.map((crossing) => crossing.key));
+    expect(budgetCrossings(at85, "2026-10", budgets, alerted)).toEqual([]);
+    expect(budgetCrossings([...at85, txn("2026-10-20", -200)], "2026-10", budgets, alerted).map((crossing) => crossing.percent)).toEqual([105]);
+  });
+
+  it("projects usual spending without parcelas and adds the parcelas still owed", () => {
+    const card = { account: "Cartão", card: true, category: "Compras" };
+    const txns = [
+      txn("2026-08-05", -300),
+      txn("2026-09-05", -600),
+      txn("2026-10-05", -900),
+      txn("2026-10-05", 3000, { category: null }),
+      txn("2026-10-10", -100, { ...card, billMonth: "2026-11", description: "TV 02/04", installment: { number: 2, total: 4 } }),
+    ];
+    const result = projection(txns, 3)!;
+    expect([result.baseFrom, result.baseTo]).toEqual(["2026-08", "2026-10"]);
+    expect(result.months).toEqual([
+      { month: "2026-12", income: 1000, usual: 600, installments: 100, left: 300 },
+      { month: "2027-01", income: 1000, usual: 600, installments: 100, left: 300 },
+      { month: "2027-02", income: 1000, usual: 600, installments: 0, left: 400 },
+    ]);
   });
 });
