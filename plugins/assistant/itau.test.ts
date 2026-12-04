@@ -84,6 +84,13 @@ describe("categories", () => {
     expect(categorize(restaurant!, [{ match: "padar", category: "Café" }])).toBe("Restaurantes");
   });
 
+  it("lets a rule target one transaction by its key", () => {
+    const [restaurant, other] = parseItauFatura(FATURA, RAW)!.txns;
+    const rules = [{ match: "padaria boa", category: "Café" }, { match: restaurant!.key, category: "Interno" }];
+    expect(categorize(restaurant!, rules)).toBe("Interno");
+    expect(categorize(other!, [{ match: restaurant!.key, category: "Interno" }])).not.toBe("Interno");
+  });
+
   it("reads the Pix counterparty from Nubank descriptions", () => {
     expect(nubankCounterparty("Transferência enviada pelo Pix - Carlos de Oliveira - •••.000.000-•• - BANCO")).toBe("Carlos de Oliveira");
     expect(nubankCounterparty("Transferência enviada pelo Pix via Open Banking - Iniciada por: Itaú - ANA SILVA - •••.000.000-••")).toBe("ANA SILVA");

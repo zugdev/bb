@@ -1408,7 +1408,7 @@ export default async function plugin(bb: BbPluginApi) {
         categorize: cliCommand({
           summary: "Put every transaction whose counterparty or description contains MATCH in CATEGORY",
           positionals: [
-            { name: "match", description: "Words to look for, such as a person's name", required: true },
+            { name: "match", description: "Words to look for, such as a person's name, or one transaction's exact key from the ledger's last column", required: true },
             { name: "category", description: "Category name, or Interno for transfers between your own accounts", required: true },
           ],
           async run(input) {
