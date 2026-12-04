@@ -170,12 +170,14 @@ describe("budgets and projection", () => {
       txn("2026-10-05", 3000, { category: null }),
       txn("2026-10-10", -100, { ...card, billMonth: "2026-11", description: "TV 02/04", installment: { number: 2, total: 4 } }),
     ];
-    const result = projection(txns, 3)!;
+    const result = projection(txns, 3, null)!;
     expect([result.baseFrom, result.baseTo]).toEqual(["2026-08", "2026-10"]);
     expect(result.months).toEqual([
-      { month: "2026-12", income: 1000, usual: 600, installments: 100, left: 300 },
-      { month: "2027-01", income: 1000, usual: 600, installments: 100, left: 300 },
-      { month: "2027-02", income: 1000, usual: 600, installments: 0, left: 400 },
+      { month: "2026-12", income: 1000, extra: 0, usual: 600, installments: 100, left: 300 },
+      { month: "2027-01", income: 1000, extra: 0, usual: 600, installments: 100, left: 300 },
+      { month: "2027-02", income: 1000, extra: 0, usual: 600, installments: 0, left: 400 },
     ]);
+    const withSalary = projection(txns, 1, 800)!;
+    expect(withSalary.months).toEqual([{ month: "2026-12", income: 800, extra: 200, usual: 600, installments: 100, left: 100 }]);
   });
 });

@@ -236,6 +236,12 @@ export default async function plugin(bb: BbPluginApi) {
       description: "Comma separated account names, such as Itaú conta 1234, that stay in ledger.csv but not in spending totals.",
       default: "",
     },
+    monthlySalaryUsd: {
+      type: "number",
+      label: "Monthly salary in US dollars",
+      description: "Guaranteed monthly income, converted at today's dollar rate. The Finances projection counts only this as income and shows anything above it as extra. 0 uses the average of everything that came in.",
+      default: 0,
+    },
   });
 
   let knownBills = (await settings.get()).knownBills;
@@ -466,10 +472,17 @@ export default async function plugin(bb: BbPluginApi) {
     ];
   }
 
-  function financeDashboard(data: FinanceData, from: string, to: string, budgets: Budgets) {
+  async function salaryInBrl(): Promise<number | null> {
+    const usd = (await settings.get()).monthlySalaryUsd;
+    if (usd <= 0) return null;
+    const dollar = await dollarQuote();
+    return dollar === null ? null : Math.round(usd * dollar.brl * 100) / 100;
+  }
+
+  function financeDashboard(data: FinanceData, from: string, to: string, budgets: Budgets, salary: number | null) {
     return {
       budgets,
-      projection: projection(data.txns, 6),
+      projection: projection(data.txns, 6, salary),
       ...spendSummary(data.txns, from, to),
       months: monthlyFlow(data.txns).slice(-12),
       uncategorized: uncategorized(data.txns.filter((txn) => txn.day >= from && txn.day <= to), 8),
@@ -1166,10 +1179,10 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.agents.registerTool({
     name: "finance_projection",
-    description: "The next 6 faturas' months: average income and usual spending (no parcelas) from the 3 full months before the latest fatura, plus parcelas already committed, and what is left.",
+    description: "The next 6 faturas' months: income (the monthly salary setting at today's dollar rate when set, with extra as the average above it, otherwise average income) and usual spending (no parcelas) from the 3 full months before the latest fatura, plus parcelas already committed, and what is left.",
     parameters: z.object({}),
     async execute() {
-      return JSON.stringify(projection((await financeData()).txns, 6));
+      return JSON.stringify(projection((await financeData()).txns, 6, await salaryInBrl()));
     },
   });
 
@@ -1283,7 +1296,7 @@ export default async function plugin(bb: BbPluginApi) {
       const start = new Date(`${endMonth}-01T00:00:00Z`);
       start.setUTCMonth(start.getUTCMonth() - (months - 1));
       const last = new Date(Date.UTC(Number(endMonth.slice(0, 4)), Number(endMonth.slice(5, 7)), 0));
-      return financeDashboard(data, start.toISOString().slice(0, 10), last.toISOString().slice(0, 10), await readBudgets());
+      return financeDashboard(data, start.toISOString().slice(0, 10), last.toISOString().slice(0, 10), await readBudgets(), await salaryInBrl());
     },
     async "assistant.financeTxns"({ token, from, to, by, name }) {
       financeLock.assertUnlocked(token);
