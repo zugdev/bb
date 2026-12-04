@@ -109,7 +109,7 @@ export function incomeValue(txn: Txn): number {
 const round = (value: number) => Math.round(value * 100) / 100;
 
 export const categoryRuleSchema = z.object({
-  match: z.string().trim().min(2).describe("Words to look for in the counterparty or description, such as a person's or a store's name"),
+  match: z.string().trim().min(2).describe("Words to look for in the counterparty or description, such as a person's or a store's name, or one transaction's exact key from the ledger"),
   category: z.string().trim().min(1),
 });
 export type CategoryRule = z.infer<typeof categoryRuleSchema>;
@@ -156,7 +156,7 @@ export function upsertRule(rules: readonly CategoryRule[], rule: CategoryRule): 
 
 export function categorize(txn: Txn, rules: readonly CategoryRule[]): string | null {
   const haystack = ` ${normalizeText(`${txn.counterparty ?? ""} ${txn.description}`)} `;
-  const rule = rules.find((candidate) => haystack.includes(` ${normalizeText(candidate.match)} `));
+  const rule = rules.find((candidate) => candidate.match === txn.key) ?? rules.find((candidate) => haystack.includes(` ${normalizeText(candidate.match)} `));
   if (rule !== undefined) return rule.category;
   if (isInternal(txn)) return INTERNAL_CATEGORY;
   const known = KNOWN_MERCHANTS.find(([pattern]) => pattern.test(haystack));
