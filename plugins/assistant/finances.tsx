@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import {
   experimental_saveFile,
   experimental_useRpcMutation,
   experimental_useRpcQuery,
   ThreadChat,
 } from "@get-bb/plugin-sdk/app";
-import { assistantRpcContract, type FinanceDashboard } from "./contract.js";
+import { assistantRpcContract, FINANCE_LOCKED, type FinanceDashboard } from "./contract.js";
+
+const TOKEN_KEY = "assistant:financeToken";
+const FinanceSession = createContext<{ token: string; lock: () => void }>({ token: "", lock: () => {} });
 
 const PERIODS = [
   { months: 1, label: "Mês" },
@@ -90,7 +93,8 @@ function MonthlyFlow({ months, from, to, onSelect }: { months: FinanceDashboard[
 }
 
 function BreakdownTxns({ from, to, by, name }: { from: string; to: string; by: "category" | "counterparty"; name: string }) {
-  const { data, error } = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.financeTxns", input: { from, to, by, name } });
+  const { token } = useContext(FinanceSession);
+  const { data, error } = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.financeTxns", input: { token, from, to, by, name } });
   if (error !== null) return <p className="py-1 text-xs text-muted-foreground">{error.message}</p>;
   if (data === undefined) return <p className="py-1 text-xs text-muted-foreground">Carregando…</p>;
   return (
@@ -149,10 +153,11 @@ function Dashboard({ data, period, setPeriod }: { data: FinanceDashboard; period
   const latest = data.months.at(-1)?.month ?? data.to.slice(0, 7);
   const end = data.to.slice(0, 7);
   const start = data.from.slice(0, 7);
+  const { token, lock } = useContext(FinanceSession);
   const exportCsv = experimental_useRpcMutation({ contract: assistantRpcContract, method: "assistant.financeCsv" });
   const ask = experimental_useRpcMutation({ contract: assistantRpcContract, method: "assistant.financeAsk" });
   const download = async () => {
-    const { csv, fileName } = await exportCsv.mutate({});
+    const { csv, fileName } = await exportCsv.mutate({ token });
     await experimental_saveFile({ fileName, blob: new Blob([csv], { type: "text/csv" }) });
   };
   const checking = data.accounts.filter((account) => account.balance !== null);
@@ -195,6 +200,9 @@ function Dashboard({ data, period, setPeriod }: { data: FinanceDashboard; period
         <button type="button" className="ml-auto rounded-md px-2 py-1 text-sm hover:bg-state-hover" onClick={() => void download()}>
           Exportar CSV
         </button>
+        <button type="button" className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-state-hover" onClick={lock}>
+          Bloquear
+        </button>
       </div>
       <p className="text-xs text-muted-foreground">Dados até {data.newestDay === null ? "o extrato mais recente" : dayLabel(data.newestDay)}.</p>
       <div className="grid grid-cols-3 gap-1.5">
@@ -213,7 +221,7 @@ function Dashboard({ data, period, setPeriod }: { data: FinanceDashboard; period
               type="button"
               disabled={ask.isPending}
               className="ml-auto rounded-md px-2 py-1 text-sm hover:bg-state-hover disabled:opacity-50"
-              onClick={() => void ask.mutate({})}
+              onClick={() => void ask.mutate({ token })}
             >
               Categorizar no chat
             </button>
@@ -252,11 +260,93 @@ const VIEWS = [
   { id: "chat", label: "Chat" },
 ] as const;
 
+function PinGate({ onUnlock }: { onUnlock: (token: string) => void }) {
+  const state = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.financeLock", input: {} });
+  const unlock = experimental_useRpcMutation({ contract: assistantRpcContract, method: "assistant.financeUnlock" });
+  const [pin, setPin] = useState("");
+  const [first, setFirst] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  if (state.data === undefined) return null;
+  const creating = !state.data.hasPin;
+  const submit = async (entered: string) => {
+    setPin("");
+    if (creating && first === null) {
+      setFirst(entered);
+      setMessage(null);
+      return;
+    }
+    if (creating && first !== entered) {
+      setFirst(null);
+      setMessage("Os PINs não batem. Tente de novo.");
+      return;
+    }
+    const result = await unlock.mutate({ pin: entered });
+    if (result.token !== null) return onUnlock(result.token);
+    setMessage(
+      result.blockedUntil === null
+        ? "PIN errado."
+        : `Muitas tentativas. Tente de novo às ${new Date(result.blockedUntil).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.`,
+    );
+  };
+  const title = !creating ? "Digite seu PIN" : first === null ? "Crie um PIN de 4 dígitos" : "Confirme o PIN";
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
+      <label htmlFor="finance-pin" className="text-sm font-medium">
+        {title}
+      </label>
+      <input
+        id="finance-pin"
+        type="password"
+        inputMode="numeric"
+        autoComplete="off"
+        autoFocus
+        maxLength={4}
+        value={pin}
+        className="w-32 rounded-md border border-border bg-transparent px-3 py-2 text-center text-base tracking-[0.5em]"
+        onChange={(event) => {
+          const digits = event.target.value.replace(/\D/g, "").slice(0, 4);
+          setPin(digits);
+          if (digits.length === 4) void submit(digits);
+        }}
+      />
+      <p className="h-5 text-sm text-muted-foreground">{message}</p>
+    </div>
+  );
+}
+
 export function FinancesPanel() {
+  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
+  if (token === null) {
+    return (
+      <PinGate
+        onUnlock={(unlocked) => {
+          sessionStorage.setItem(TOKEN_KEY, unlocked);
+          setToken(unlocked);
+        }}
+      />
+    );
+  }
+  const lock = () => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+  };
+  return (
+    <FinanceSession.Provider value={{ token, lock }}>
+      <UnlockedFinances />
+    </FinanceSession.Provider>
+  );
+}
+
+function UnlockedFinances() {
+  const { token, lock } = useContext(FinanceSession);
   const [period, setPeriod] = useState<Period>({ months: 1, end: null });
   const [view, setView] = useState<"dashboard" | "chat">("dashboard");
-  const thread = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.financeThread", input: {} });
-  const finance = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.finance", input: period });
+  const thread = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.financeThread", input: { token } });
+  const finance = experimental_useRpcQuery({ contract: assistantRpcContract, method: "assistant.finance", input: { token, ...period } });
+  const locked = [thread.error, finance.error].some((error) => error?.message.includes(FINANCE_LOCKED) === true);
+  useEffect(() => {
+    if (locked) lock();
+  }, [locked, lock]);
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div role="tablist" className="flex gap-1 border-b border-border p-2 @3xl:hidden">

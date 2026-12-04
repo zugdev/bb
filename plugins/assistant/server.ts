@@ -71,6 +71,7 @@ import {
   type Fatura,
   type Txn,
 } from "./finance.js";
+import { FinanceLock, hashPin, pinSchema } from "./pin.js";
 import { expandHome, LEDGER_FILE, loadStatements, type FileReport, type StatementAccount } from "./statements.js";
 import {
   connectSlack,
@@ -109,6 +110,7 @@ const FINANCE_SEEN_KEY = "finance:seen";
 const FINANCE_TTL_MS = 5 * 60_000;
 const FATURAS_KEY = "finance:faturas";
 const RULES_KEY = "finance:rules";
+const PIN_KEY = "finance:pin";
 const FINANCE_THREAD_KEY = "financeThreadId";
 const STALE_STATEMENT_DAYS = 10;
 const FINANCE_ASK_PROMPT =
@@ -1163,6 +1165,8 @@ export default async function plugin(bb: BbPluginApi) {
     if (thread.id === threadId) bb.rpc.experimental_invalidate(["home"]);
   });
 
+  const financeLock = new FinanceLock();
+
   bb.rpc.register(assistantRpcContract, {
     async "assistant.thread"() {
       return { threadId: await ensureThread() };
@@ -1192,7 +1196,20 @@ export default async function plugin(bb: BbPluginApi) {
       await finishReminder(id);
       return { ok: true as const };
     },
-    async "assistant.finance"({ months, end }) {
+    async "assistant.financeLock"() {
+      return { hasPin: (await bb.storage.kv.get<string>(PIN_KEY)) !== undefined };
+    },
+    async "assistant.financeUnlock"({ pin }) {
+      const valid = pinSchema.parse(pin);
+      const stored = await bb.storage.kv.get<string>(PIN_KEY);
+      if (stored !== undefined) return financeLock.unlock(valid, stored);
+      const created = hashPin(valid);
+      await bb.storage.kv.set(PIN_KEY, created);
+      bb.rpc.experimental_invalidate(["financeLock"]);
+      return financeLock.unlock(valid, created);
+    },
+    async "assistant.finance"({ token, months, end }) {
+      financeLock.assertUnlocked(token);
       const data = await financeData();
       const newest = data.txns[0]?.day ?? localDay(Date.now());
       const endMonth = end ?? (Number(newest.slice(8, 10)) <= 7 ? shiftMonth(newest.slice(0, 7), -1) : newest.slice(0, 7));
@@ -1201,7 +1218,8 @@ export default async function plugin(bb: BbPluginApi) {
       const last = new Date(Date.UTC(Number(endMonth.slice(0, 4)), Number(endMonth.slice(5, 7)), 0));
       return financeDashboard(data, start.toISOString().slice(0, 10), last.toISOString().slice(0, 10));
     },
-    async "assistant.financeTxns"({ from, to, by, name }) {
+    async "assistant.financeTxns"({ token, from, to, by, name }) {
+      financeLock.assertUnlocked(token);
       return spendingIn((await financeData()).txns, from, to, by, name).map((txn) => ({
         key: txn.key,
         day: txn.day,
@@ -1211,13 +1229,16 @@ export default async function plugin(bb: BbPluginApi) {
         category: txn.category,
       }));
     },
-    async "assistant.financeThread"() {
+    async "assistant.financeThread"({ token }) {
+      financeLock.assertUnlocked(token);
       return { threadId: await ensureFinanceThread() };
     },
-    async "assistant.financeCsv"() {
+    async "assistant.financeCsv"({ token }) {
+      financeLock.assertUnlocked(token);
       return { csv: ledgerCsv((await financeData()).allTxns), fileName: `ledger-${localDay(Date.now())}.csv` };
     },
-    async "assistant.financeAsk"() {
+    async "assistant.financeAsk"({ token }) {
+      financeLock.assertUnlocked(token);
       await bb.sdk.threads.send({
         threadId: await ensureFinanceThread(),
         mode: "auto",
@@ -1429,6 +1450,18 @@ export default async function plugin(bb: BbPluginApi) {
             const out = expandHome(input.options.out);
             await copyFile(ledgerPath, out);
             return { exitCode: 0, stdout: out };
+          },
+        }),
+        "finance-pin": cliCommand({
+          summary: "Set the 4 digit PIN that unlocks the Finances page, or clear it so the page asks for a new one, and lock every open session",
+          positionals: [{ name: "pin", description: "4 digits; leave out to clear the PIN" }],
+          async run(input) {
+            const pin = input.positionals.pin;
+            if (pin === undefined) await bb.storage.kv.delete(PIN_KEY);
+            else await bb.storage.kv.set(PIN_KEY, hashPin(pinSchema.parse(pin)));
+            financeLock.lockAll();
+            bb.rpc.experimental_invalidate(["financeLock", "finance"]);
+            return { exitCode: 0, stdout: pin === undefined ? "PIN cleared. The Finances page will ask for a new one." : "PIN updated. Open sessions are locked." };
           },
         }),
         "finance-check": cliCommand({
