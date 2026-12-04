@@ -2,6 +2,8 @@ import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { dollarSchema, financeHomeSchema, habitProgressSchema, homeEventSchema, reminderSchema, todoSchema } from "./home.js";
 
+export const FINANCE_LOCKED = "Finanças bloqueadas";
+
 const totalRowSchema = z.object({ name: z.string(), total: z.number(), count: z.number() }).strict();
 
 export const financeDashboardSchema = z
@@ -64,28 +66,37 @@ export const assistantRpcContract = defineRpcContract({
   },
   "assistant.finance": {
     tags: () => ["finance"],
-    input: z.object({ months: z.number().int().min(1).max(24), end: z.string().regex(/^\d{4}-\d{2}$/).nullable() }).strict(),
+    input: z.object({ token: z.string(), months: z.number().int().min(1).max(24), end: z.string().regex(/^\d{4}-\d{2}$/).nullable() }).strict(),
     output: financeDashboardSchema,
   },
   "assistant.financeTxns": {
     tags: () => ["finance"],
     input: z
-      .object({ from: z.string(), to: z.string(), by: z.enum(["category", "counterparty"]), name: z.string() })
+      .object({ token: z.string(), from: z.string(), to: z.string(), by: z.enum(["category", "counterparty"]), name: z.string() })
       .strict(),
     output: z.array(
       z.object({ key: z.string(), day: z.string(), account: z.string(), description: z.string(), value: z.number(), category: z.string().nullable() }).strict(),
     ),
   },
-  "assistant.financeThread": {
+  "assistant.financeLock": {
+    tags: () => ["financeLock"],
     input: z.object({}).strict(),
+    output: z.object({ hasPin: z.boolean() }).strict(),
+  },
+  "assistant.financeUnlock": {
+    input: z.object({ pin: z.string() }).strict(),
+    output: z.object({ token: z.string().nullable(), blockedUntil: z.number().nullable() }).strict(),
+  },
+  "assistant.financeThread": {
+    input: z.object({ token: z.string() }).strict(),
     output: z.object({ threadId: z.string() }).strict(),
   },
   "assistant.financeCsv": {
-    input: z.object({}).strict(),
+    input: z.object({ token: z.string() }).strict(),
     output: z.object({ csv: z.string(), fileName: z.string() }).strict(),
   },
   "assistant.financeAsk": {
-    input: z.object({}).strict(),
+    input: z.object({ token: z.string() }).strict(),
     output: z.object({ ok: z.literal(true) }).strict(),
   },
   "assistant.check": {
