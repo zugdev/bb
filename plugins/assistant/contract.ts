@@ -24,7 +24,8 @@ export const financeDashboardSchema = z
       .object({
         baseFrom: z.string(),
         baseTo: z.string(),
-        months: z.array(z.object({ month: z.string(), income: z.number(), usual: z.number(), installments: z.number(), left: z.number() }).strict()),
+        salary: z.number().nullable(),
+        months: z.array(z.object({ month: z.string(), income: z.number(), extra: z.number(), usual: z.number(), installments: z.number(), left: z.number() }).strict()),
       })
       .strict()
       .nullable(),

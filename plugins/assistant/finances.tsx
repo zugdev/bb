@@ -225,7 +225,8 @@ function Projection({ projection }: { projection: NonNullable<FinanceDashboard["
         <thead>
           <tr className="text-xs text-muted-foreground">
             <th className="py-1 text-left font-normal">Mês</th>
-            <th className="py-1 text-right font-normal">Entra</th>
+            <th className="py-1 text-right font-normal">{projection.salary === null ? "Entra" : "Salário"}</th>
+            {projection.salary === null ? null : <th className="py-1 text-right font-normal">Extra</th>}
             <th className="py-1 text-right font-normal">Gasto usual</th>
             <th className="py-1 text-right font-normal">Parcelas</th>
             <th className="py-1 text-right font-normal">Sobra</th>
@@ -236,6 +237,7 @@ function Projection({ projection }: { projection: NonNullable<FinanceDashboard["
             <tr key={month.month} className="border-t border-border">
               <td className="py-1">{monthLabel(month.month)}</td>
               <td className="py-1 text-right">{brl.format(month.income)}</td>
+              {projection.salary === null ? null : <td className="py-1 text-right text-muted-foreground">+{brl.format(month.extra)}</td>}
               <td className="py-1 text-right">{brl.format(month.usual)}</td>
               <td className="py-1 text-right">{brl.format(month.installments)}</td>
               <td className={cn("py-1 text-right font-medium", month.left < 0 ? "text-destructive-text" : "")}>{brl.format(month.left)}</td>
@@ -244,7 +246,10 @@ function Projection({ projection }: { projection: NonNullable<FinanceDashboard["
         </tbody>
       </table>
       <p className="text-xs text-muted-foreground">
-        Entrada e gasto usual são a média de {longMonth(projection.baseFrom)} a {longMonth(projection.baseTo)}, sem parcelas. Parcelas são as que já estão nas faturas; compras novas parceladas não entram.
+        {projection.salary === null
+          ? `Entrada e gasto usual são a média de ${longMonth(projection.baseFrom)} a ${longMonth(projection.baseTo)}, sem parcelas.`
+          : `Salário convertido pela cotação de hoje. Extra é a média do que entrou acima dele e gasto usual a média sem parcelas, de ${longMonth(projection.baseFrom)} a ${longMonth(projection.baseTo)}. Sobra não conta o extra.`}{" "}
+        Parcelas são as que já estão nas faturas; compras novas parceladas não entram.
       </p>
     </section>
   );

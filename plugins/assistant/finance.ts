@@ -387,7 +387,7 @@ export function budgetCrossings(txns: readonly Txn[], month: string, budgets: Bu
   });
 }
 
-export function projection(txns: readonly Txn[], ahead: number) {
+export function projection(txns: readonly Txn[], ahead: number, salary: number | null) {
   const bills = txns.flatMap((txn) => (txn.card && txn.billMonth !== null ? [txn.billMonth] : []));
   const anchor = bills.length > 0 ? bills.reduce((a, b) => (a > b ? a : b)) : (txns[0]?.day.slice(0, 7) ?? null);
   if (anchor === null) return null;
@@ -400,15 +400,18 @@ export function projection(txns: readonly Txn[], ahead: number) {
     };
   });
   const usual = round(base.reduce((sum, month) => sum + month.usual, 0) / base.length);
-  const income = round(base.reduce((sum, month) => sum + month.income, 0) / base.length);
+  const averageIncome = round(base.reduce((sum, month) => sum + month.income, 0) / base.length);
+  const income = salary ?? averageIncome;
+  const extra = salary === null ? 0 : round(Math.max(0, averageIncome - salary));
   const committed = new Map(committedMonths(txns).map((row) => [row.month, row.total]));
   return {
     baseFrom: baseMonths[0]!,
     baseTo: baseMonths.at(-1)!,
+    salary,
     months: Array.from({ length: ahead }, (_, index) => {
       const month = addMonths(anchor, index + 1);
       const installments = committed.get(month) ?? 0;
-      return { month, income, usual, installments, left: round(income - usual - installments) };
+      return { month, income, extra, usual, installments, left: round(income - usual - installments) };
     }),
   };
 }
