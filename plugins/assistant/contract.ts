@@ -19,6 +19,15 @@ export const financeDashboardSchema = z
     accounts: z.array(z.object({ label: z.string(), balance: z.number().nullable(), balanceDay: z.string().nullable() }).strict()),
     newestDay: z.string().nullable(),
     ledgerPath: z.string(),
+    budgets: z.record(z.string(), z.number()),
+    projection: z
+      .object({
+        baseFrom: z.string(),
+        baseTo: z.string(),
+        months: z.array(z.object({ month: z.string(), income: z.number(), usual: z.number(), installments: z.number(), left: z.number() }).strict()),
+      })
+      .strict()
+      .nullable(),
   })
   .strict();
 export type FinanceDashboard = z.infer<typeof financeDashboardSchema>;
@@ -86,6 +95,10 @@ export const assistantRpcContract = defineRpcContract({
   "assistant.financeUnlock": {
     input: z.object({ pin: z.string() }).strict(),
     output: z.object({ token: z.string().nullable(), blockedUntil: z.number().nullable() }).strict(),
+  },
+  "assistant.financeBudget": {
+    input: z.object({ token: z.string(), category: z.string().trim().min(1), amount: z.number().positive().nullable() }).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
   },
   "assistant.financeThread": {
     input: z.object({ token: z.string() }).strict(),

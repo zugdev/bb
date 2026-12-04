@@ -70,6 +70,12 @@ import {
   type CategoryRule,
   type Fatura,
   type Txn,
+  budgetCrossings,
+  budgetsSchema,
+  budgetUsage,
+  projection,
+  setBudget,
+  type Budgets,
 } from "./finance.js";
 import { FinanceLock, hashPin, pinSchema } from "./pin.js";
 import { expandHome, LEDGER_FILE, loadStatements, type FileReport, type StatementAccount } from "./statements.js";
@@ -111,6 +117,8 @@ const FINANCE_TTL_MS = 5 * 60_000;
 const FATURAS_KEY = "finance:faturas";
 const RULES_KEY = "finance:rules";
 const PIN_KEY = "finance:pin";
+const BUDGETS_KEY = "finance:budgets";
+const BUDGET_ALERTS_KEY = "finance:budgetAlerts";
 const FINANCE_THREAD_KEY = "financeThreadId";
 const STALE_STATEMENT_DAYS = 10;
 const FINANCE_ASK_PROMPT =
@@ -151,7 +159,7 @@ function financeInstructions(): string {
 function inboxInstructions(knownBills: string): string {
   return `You are the user's silent inbox worker. bb posts new Slack pings, unread emails, new bank charges and the daily money check here. The user never reads this thread, so reply with one short line and act only through tools.
 1. Bills. Any bill, boleto, fatura or payment due is the priority.${knownBills.trim() === "" ? "" : ` The user's known bills, one per line as "issuer: what it is":\n${knownBills.trim()}\nWhen a line says two issuers are the same bill, never add a second to-do for it.`} Read the email with email_read to find the amount and due date, check todo_list, then call todo_add with a title like "Pagar luz R$ 182,40" and dueAt set to 9am on the due date. Nubank's "Buscador de Boletos" notices ("Novo boleto emitido no seu CPF" or CNPJ) name the issuer but never the amount or due date: email_search the issuer's name for its own boleto email and take them from there; only if there is none, add "Pagar <issuer> (valor no app Nubank)" without dueAt. For a Nubank or Itaú credit card fatura email, also call fatura_record with the card, total, due date and closing date. bb pushes a reminder on the morning a to-do is due. Notify with assistant_notify only when the bill is due within 2 days or overdue.
-2. Notify. Call assistant_notify for anything that needs the user soon: a direct question or DM, a deadline today, someone blocked on them, a likely duplicate, large or unexpected charge, a new subscription or a price increase. For the daily money check, follow its instructions.
+2. Notify. Call assistant_notify for anything that needs the user soon: a direct question or DM, a deadline today, someone blocked on them, a likely duplicate, large or unexpected charge, a new subscription, a price increase or a category over its budget. For the daily money check, follow its instructions.
 3. Ignore everything else: newsletters, marketing, promotions, automated alerts, job spam and FYI. Do nothing for them.
 4. Use slack_search, slack_thread, email_search, email_read and the finance tools for context. Amounts are in reais. Write to-do titles and notifications in Portuguese.`;
 }
@@ -436,8 +444,32 @@ export default async function plugin(bb: BbPluginApi) {
     return date.toISOString().slice(0, 7);
   }
 
-  function financeDashboard(data: FinanceData, from: string, to: string) {
+  async function readBudgets(): Promise<Budgets> {
+    const parsed = budgetsSchema.safeParse(await bb.storage.kv.get<unknown>(BUDGETS_KEY));
+    return parsed.success ? parsed.data : {};
+  }
+
+  async function saveBudget(category: string, amount: number | null): Promise<void> {
+    await bb.storage.kv.set(BUDGETS_KEY, setBudget(await readBudgets(), category, amount));
+    bb.rpc.experimental_invalidate(["finance"]);
+  }
+
+  async function budgetAlertLines(txns: readonly Txn[], months: readonly string[]): Promise<string[]> {
+    const budgets = await readBudgets();
+    const alerted = new Set((await bb.storage.kv.get<string[]>(BUDGET_ALERTS_KEY)) ?? []);
+    const crossings = months.flatMap((month) => budgetCrossings(txns, month, budgets, alerted));
+    if (crossings.length === 0) return [];
+    await bb.storage.kv.set(BUDGET_ALERTS_KEY, [...alerted, ...crossings.map((crossing) => crossing.key)].slice(-200));
+    return [
+      "Budgets crossed, notify the user once:",
+      ...crossings.map((crossing) => `- ${crossing.category}: R$ ${crossing.spent.toFixed(2)} of R$ ${crossing.budget.toFixed(2)} (${crossing.percent}%) in ${crossing.key.slice(0, 7)}`),
+    ];
+  }
+
+  function financeDashboard(data: FinanceData, from: string, to: string, budgets: Budgets) {
     return {
+      budgets,
+      projection: projection(data.txns, 6),
       ...spendSummary(data.txns, from, to),
       months: monthlyFlow(data.txns).slice(-12),
       uncategorized: uncategorized(data.txns.filter((txn) => txn.day >= from && txn.day <= to), 8),
@@ -492,8 +524,13 @@ export default async function plugin(bb: BbPluginApi) {
       return flags.length === 0 ? [] : [`- ${describeTxn(txn)} [${flags.join("; ")}]`];
     });
     const accounts = [...new Set(fresh.map((txn) => txn.account))].join(", ");
+    const budgetLines = await budgetAlertLines(txns, [...new Set(fresh.map((txn) => txn.day.slice(0, 7)))]);
     await sendToInbox(
-      [`Imported ${fresh.length} new charges from statements (${accounts}).`, ...(flagged.length === 0 ? ["None flagged."] : ["Flagged:", ...flagged])].join("\n"),
+      [
+        `Imported ${fresh.length} new charges from statements (${accounts}).`,
+        ...(flagged.length === 0 ? ["None flagged."] : ["Flagged:", ...flagged]),
+        ...budgetLines,
+      ].join("\n"),
     );
     return fresh.length;
   }
@@ -1107,6 +1144,36 @@ export default async function plugin(bb: BbPluginApi) {
   });
 
   bb.agents.registerTool({
+    name: "finance_budget",
+    description: "Set a monthly spending limit in BRL for a category, or clear it with amount null. bb tells the inbox worker when imported charges push a category past 80% and 100% of its limit.",
+    parameters: z.object({ category: z.string().trim().min(1), amount: z.number().positive().nullable() }),
+    async execute({ category, amount }) {
+      await saveBudget(category, amount);
+      return amount === null ? `Cleared the ${category} budget.` : `${category}: R$ ${amount.toFixed(2)} per month.`;
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "finance_budgets",
+    description: "Each category's monthly limit and what was spent against it in a month (YYYY-MM, default the newest month with data).",
+    parameters: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).nullable().default(null) }),
+    async execute({ month }) {
+      const { txns } = await financeData();
+      const usage = budgetUsage(txns, month ?? txns[0]?.day.slice(0, 7) ?? localDay(Date.now()).slice(0, 7), await readBudgets());
+      return usage.length === 0 ? "No budgets yet." : JSON.stringify(usage);
+    },
+  });
+
+  bb.agents.registerTool({
+    name: "finance_projection",
+    description: "The next 6 faturas' months: average income and usual spending (no parcelas) from the 3 full months before the latest fatura, plus parcelas already committed, and what is left.",
+    parameters: z.object({}),
+    async execute() {
+      return JSON.stringify(projection((await financeData()).txns, 6));
+    },
+  });
+
+  bb.agents.registerTool({
     name: "finance_rules",
     description: "List the saved category rules.",
     parameters: z.object({}),
@@ -1140,7 +1207,7 @@ export default async function plugin(bb: BbPluginApi) {
     if (context.pluginMetadata.newsBrief === true) return { tools: ["news_brief_set"], skills: [] };
     if (context.pluginMetadata.finance === true) {
       return {
-        tools: ["assistant_notify", "todo_add", "todo_list", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules"],
+        tools: ["assistant_notify", "todo_add", "todo_list", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules", "finance_budget", "finance_budgets", "finance_projection"],
         skills: [],
         instructions: financeInstructions(),
       };
@@ -1154,7 +1221,7 @@ export default async function plugin(bb: BbPluginApi) {
     }
     return context.thread.id === threadId
       ? {
-          tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "habit_add", "habit_done", "habit_list", "news_brief_set", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", "calendar_list", "calendar_add", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules"],
+          tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "habit_add", "habit_done", "habit_list", "news_brief_set", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", "calendar_list", "calendar_add", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules", "finance_budget", "finance_budgets", "finance_projection"],
           skills: [],
           instructions: assistantInstructions(context.thread.id),
         }
@@ -1216,7 +1283,7 @@ export default async function plugin(bb: BbPluginApi) {
       const start = new Date(`${endMonth}-01T00:00:00Z`);
       start.setUTCMonth(start.getUTCMonth() - (months - 1));
       const last = new Date(Date.UTC(Number(endMonth.slice(0, 4)), Number(endMonth.slice(5, 7)), 0));
-      return financeDashboard(data, start.toISOString().slice(0, 10), last.toISOString().slice(0, 10));
+      return financeDashboard(data, start.toISOString().slice(0, 10), last.toISOString().slice(0, 10), await readBudgets());
     },
     async "assistant.financeTxns"({ token, from, to, by, name }) {
       financeLock.assertUnlocked(token);
@@ -1228,6 +1295,11 @@ export default async function plugin(bb: BbPluginApi) {
         value: txn.value,
         category: txn.category,
       }));
+    },
+    async "assistant.financeBudget"({ token, category, amount }) {
+      financeLock.assertUnlocked(token);
+      await saveBudget(category, amount);
+      return { ok: true as const };
     },
     async "assistant.financeThread"({ token }) {
       financeLock.assertUnlocked(token);
@@ -1450,6 +1522,18 @@ export default async function plugin(bb: BbPluginApi) {
             const out = expandHome(input.options.out);
             await copyFile(ledgerPath, out);
             return { exitCode: 0, stdout: out };
+          },
+        }),
+        budget: cliCommand({
+          summary: "Set a monthly spending limit for CATEGORY in BRL, or clear it by leaving out AMOUNT",
+          positionals: [
+            { name: "category", description: "Category name, as shown on the Finances page", required: true },
+            { name: "amount", description: "Limit per month in BRL; leave out to clear" },
+          ],
+          async run(input) {
+            const amount = input.positionals.amount === undefined ? null : z.coerce.number().positive().parse(input.positionals.amount);
+            await saveBudget(input.positionals.category, amount);
+            return { exitCode: 0, stdout: amount === null ? `Cleared the ${input.positionals.category} budget.` : `${input.positionals.category}: R$ ${amount.toFixed(2)} per month.` };
           },
         }),
         "finance-pin": cliCommand({
