@@ -152,6 +152,31 @@ describe("AppUpdateHost", () => {
     });
   });
 
+  it("acknowledges a failure when its toast is dismissed", async () => {
+    const failed = result({ message: "Download failed", outcome: "failed" });
+    vi.mocked(sdk.system.appUpdate).mockResolvedValue(
+      status({
+        current: { commit: null, version: "1.0.0" },
+        lastResult: failed,
+      }),
+    );
+    vi.mocked(sdk.system.acknowledgeAppUpdate).mockResolvedValue(
+      status({ lastResult: { ...failed, acknowledged: true } }),
+    );
+
+    renderHost();
+
+    await waitFor(() => expect(appToast.error).toHaveBeenCalled());
+    expect(sdk.system.acknowledgeAppUpdate).not.toHaveBeenCalled();
+    act(() => vi.mocked(appToast.error).mock.calls[0]?.[1]?.onDismiss?.({ id: "toast" }));
+
+    await waitFor(() => {
+      expect(sdk.system.acknowledgeAppUpdate).toHaveBeenCalledWith({
+        id: "update-1",
+      });
+    });
+  });
+
   it("covers the app while bb restarts into the new version", async () => {
     vi.mocked(sdk.system.appUpdate).mockResolvedValue(
       status({

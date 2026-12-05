@@ -87,6 +87,7 @@ export function AppUpdateHost({
       return;
     }
     appToast.error(presentation.title, {
+      onDismiss: () => acknowledgeResult({ id: pendingResult.id }),
       ...(presentation.description === null
         ? {}
         : { description: presentation.description }),
