@@ -40,8 +40,6 @@ import {
   RIGHT_PANEL_TOGGLE_SHORTCUT_HINT_CLASS,
 } from "@/components/secondary-panel/panelToggleControlState";
 import {
-  getPanelCollapseTransitionStyle,
-  PANEL_COLLAPSE_TRANSITION_CLASS,
   PANEL_RESIZE_HANDLE_LAYER_CLASS,
   PANEL_RESIZE_HIT_TARGET_CLASS,
 } from "@/components/secondary-panel/panelTransitionTokens";
@@ -208,7 +206,6 @@ export function SplitWorkspaceSecondaryPanelHost({
       <div
         ref={sizingRef}
         className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
-        style={getPanelCollapseTransitionStyle(model?.transitionsReady ?? true)}
       >
         <div
           data-testid="split-workspace-panel-toggle"
@@ -265,8 +262,7 @@ export function SplitWorkspaceSecondaryPanelHost({
             order={1}
             style={{ overflow: "clip" }}
             className={cn(
-              "min-w-0 transition-[flex-grow,flex-basis]",
-              PANEL_COLLAPSE_TRANSITION_CLASS,
+              "min-w-0",
             )}
           >
             <div className="relative flex h-full min-h-0 min-w-0">
@@ -283,10 +279,9 @@ export function SplitWorkspaceSecondaryPanelHost({
                   hitAreaMargins={{ coarse: 0, fine: 0 }}
                   tabIndex={-1}
                   className={cn(
-                    "relative shrink-0 overflow-visible transition-[width,opacity,background-color] hover:bg-ring/40 data-[dragging=true]:bg-ring/40",
+                    "relative shrink-0 overflow-visible transition-colors hover:bg-ring/40 data-[dragging=true]:bg-ring/40",
                     isSidebarFramed ? "bg-border" : "bg-border-seam",
                     PANEL_RESIZE_HANDLE_LAYER_CLASS,
-                    PANEL_COLLAPSE_TRANSITION_CLASS,
                     isOpen
                       ? "w-px cursor-col-resize opacity-100"
                       : "pointer-events-none w-0 opacity-0",
@@ -312,8 +307,7 @@ export function SplitWorkspaceSecondaryPanelHost({
                   order={2}
                   style={{ overflow: "clip" }}
                   className={cn(
-                    "min-w-0 transition-[flex-grow,flex-basis]",
-                    PANEL_COLLAPSE_TRANSITION_CLASS,
+                    "min-w-0",
                   )}
                 >
                   <div

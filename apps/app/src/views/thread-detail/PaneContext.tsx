@@ -38,7 +38,6 @@ export interface PaneSecondaryPanelViewModel {
   isOpen: boolean;
   panel: ReactNode;
   onToggle: () => void;
-  transitionsReady: boolean;
   widthPercentAtom: SecondaryPanelWidthPercentAtom;
 }
 

@@ -27,11 +27,6 @@ import {
   type PaneSecondaryPanelViewModel,
 } from "@/views/thread-detail/PaneContext";
 import {
-  getPanelCollapseTransitionStyle,
-  PANEL_COLLAPSE_TRANSITION_CLASS,
-  usePanelCollapseTransitionsReady,
-} from "./panelTransitionTokens";
-import {
   SecondaryPanelWidthPercentAtomContext,
   type SecondaryPanelWidthPercentAtom,
 } from "./threadSecondaryPanelAtoms";
@@ -123,10 +118,6 @@ export function SecondaryPanelLayout({
     if (!renderAsDrawer || !open || !sidebarOpened) return;
     onClose();
   }, [onClose, open, renderAsDrawer, sidebarDrawerShowing]);
-  const transitionsReady = usePanelCollapseTransitionsReady(
-    resetKey,
-    !renderAsDrawer,
-  );
   const persistedSecondaryWidthPercent = useAtomValue(widthPercentAtom);
   const isMainCollapsed = open && !renderAsDrawer && collapse?.active === true;
 
@@ -296,7 +287,6 @@ export function SecondaryPanelLayout({
       isOpen: open,
       panel: renderHostedPanel?.(inlinePanel) ?? inlinePanel,
       onToggle,
-      transitionsReady,
       widthPercentAtom,
     }),
     [
@@ -307,7 +297,6 @@ export function SecondaryPanelLayout({
       onToggle,
       open,
       renderHostedPanel,
-      transitionsReady,
       widthPercentAtom,
     ],
   );
@@ -320,9 +309,8 @@ export function SecondaryPanelLayout({
       }
       inert={isMainCollapsed}
       className={cn(
-        "flex min-h-0 min-w-0 flex-1 flex-col transition-opacity",
+        "flex min-h-0 min-w-0 flex-1 flex-col",
         secondaryPanelHost === null && "h-full",
-        PANEL_COLLAPSE_TRANSITION_CLASS,
         isMainCollapsed && "opacity-0",
       )}
     >
@@ -351,7 +339,6 @@ export function SecondaryPanelLayout({
           className="@container h-full min-w-0 flex-1"
           style={{
             overflow: "clip",
-            ...getPanelCollapseTransitionStyle(transitionsReady),
           }}
         >
           <Panel
@@ -370,8 +357,7 @@ export function SecondaryPanelLayout({
             order={1}
             style={{ overflow: "clip" }}
             className={cn(
-              "min-w-0 transition-[flex-grow,flex-basis]",
-              PANEL_COLLAPSE_TRANSITION_CLASS,
+              "min-w-0",
             )}
           >
             {mainContent}
