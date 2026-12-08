@@ -24,7 +24,6 @@ import { CHROME_SUBTLE_ICON_BUTTON_FOREGROUND_CLASS } from "@bb/shared-ui/chrome
 import { COARSE_POINTER_COMPACT_ICON_BUTTON_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
 import { cn } from "@bb/shared-ui/lib/utils";
 import {
-  PANEL_COLLAPSE_TRANSITION_CLASS,
   PANEL_RESIZE_HANDLE_LAYER_CLASS,
   PANEL_RESIZE_HIT_TARGET_CLASS,
 } from "./panelTransitionTokens";
@@ -769,7 +768,6 @@ function ThreadSecondaryPanelContent({
               className={cn(
                 "flex min-w-0 flex-1 items-center gap-1",
                 renderAsDrawer && "gap-0",
-                `transition-[padding] ${PANEL_COLLAPSE_TRANSITION_CLASS}`,
                 reserveLeadingChrome &&
                   collapsedPanelTrafficLightReserveClassName,
               )}
@@ -1064,7 +1062,7 @@ function ThreadSecondaryPanelContent({
         style={SECONDARY_RESIZABLE_PANEL_STYLE}
         className={cn(
           "min-w-0",
-          `relative transition-[flex-grow,flex-basis] ${PANEL_COLLAPSE_TRANSITION_CLASS}`,
+          "relative",
         )}
       >
         {asideMarkup}
@@ -1185,9 +1183,8 @@ function SecondaryPanelResizeHandle({
       hitAreaMargins={{ coarse: 0, fine: 0 }}
       tabIndex={-1}
       className={cn(
-        "group relative shrink-0 overflow-visible transition-[width,opacity,background-color]",
+        "group relative shrink-0 overflow-visible transition-colors",
         PANEL_RESIZE_HANDLE_LAYER_CLASS,
-        PANEL_COLLAPSE_TRANSITION_CLASS,
         isConversationCollapsed ? "cursor-default" : "cursor-col-resize",
         matchesSplitDividers
           ? [

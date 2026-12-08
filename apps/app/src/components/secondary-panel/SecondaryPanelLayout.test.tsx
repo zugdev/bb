@@ -303,7 +303,6 @@ describe("SecondaryPanelLayout", () => {
   });
 
   it("preserves routed main content when the panel state identity changes", () => {
-    const frames = installAnimationFrameQueue();
     const view = renderLayout({
       isCompactViewport: false,
       open: true,
@@ -312,52 +311,13 @@ describe("SecondaryPanelLayout", () => {
       resetKey: "plugin-page-a",
     });
 
-    act(() => {
-      frames.flushAll();
-      frames.flushAll();
-    });
     const panelGroup = screen.getByTestId("panel-group");
     const mainContent = screen.getByTestId("main-content");
-    expect(panelGroup.style.getPropertyValue("--panel-collapse-duration")).toBe(
-      "220ms",
-    );
-    expect(mainContent.parentElement?.className).toContain(
-      "motion-reduce:transition-none",
-    );
 
     view.rerenderWith({ resetKey: "plugin-page-b" });
 
     expect(screen.getByTestId("panel-group")).toBe(panelGroup);
     expect(screen.getByTestId("main-content")).toBe(mainContent);
-    expect(panelGroup.style.getPropertyValue("--panel-collapse-duration")).toBe(
-      "0ms",
-    );
-  });
-
-  it("settles mount-time panel state before enabling layout transitions", () => {
-    const frames = installAnimationFrameQueue();
-    const view = renderLayout({
-      isCompactViewport: false,
-      open: true,
-      renderPanel: createPanelRenderer(),
-      resetKey: "plugin-page",
-    });
-
-    const panelGroup = screen.getByTestId("panel-group");
-    expect(panelGroup.style.getPropertyValue("--panel-collapse-duration")).toBe(
-      "0ms",
-    );
-
-    view.rerenderWith({ open: false });
-    act(() => frames.flushAll());
-    expect(panelGroup.style.getPropertyValue("--panel-collapse-duration")).toBe(
-      "0ms",
-    );
-
-    act(() => frames.flushAll());
-    expect(panelGroup.style.getPropertyValue("--panel-collapse-duration")).toBe(
-      "220ms",
-    );
   });
 
   it("waits for a secondary panel before applying a two-panel layout", () => {
@@ -517,7 +477,7 @@ describe("SecondaryPanelLayout", () => {
   });
 
   it("publishes one hosted panel model and gates native content on pane focus", () => {
-    const frames = installAnimationFrameQueue();
+    installAnimationFrameQueue();
     const renderPanel = createPanelRenderer();
     const view = renderLayout({
       collapseActive: true,
@@ -533,7 +493,6 @@ describe("SecondaryPanelLayout", () => {
       contentKey: "thread-1",
       isMainCollapsed: true,
       isOpen: true,
-      transitionsReady: false,
       widthPercentAtom: secondaryPanelWidthPercentAtom,
     });
     expect(renderPanel).toHaveBeenLastCalledWith(
@@ -545,12 +504,6 @@ describe("SecondaryPanelLayout", () => {
       }),
     );
     expect(publishedHostedPanel?.onToggle).toBe(noop);
-
-    act(() => {
-      frames.flushAll();
-      frames.flushAll();
-    });
-    expect(publishedHostedPanel?.transitionsReady).toBe(true);
 
     view.rerenderWith({ isFocusedHosted: false });
     expect(renderPanel).toHaveBeenLastCalledWith(

@@ -57,9 +57,9 @@ const SIDEBAR_FRAMED_INSET_EDGE_CLASS =
 const SIDEBAR_FRAMED_EXPANDED_INSET_CLASS =
   "after:pointer-events-none after:absolute after:top-0 after:left-0 after:h-(--bb-window-title-bar-height) after:w-px after:bg-border";
 const SIDEBAR_FRAMED_COLLAPSED_INSET_CLASS =
-  "[mask-image:var(--bb-window-card-mask)] before:rounded-tl-(--bb-frame-card-radius) before:[transition:border-top-left-radius_0s_linear_200ms]";
+  "[mask-image:var(--bb-window-card-mask)] before:rounded-tl-(--bb-frame-card-radius)";
 const SIDEBAR_FRAMED_COLLAPSED_INSET_EDGE_CLASS =
-  "rounded-tl-(--bb-frame-card-radius) [transition:border-top-left-radius_0s_linear_200ms]";
+  "rounded-tl-(--bb-frame-card-radius)";
 
 type SidebarMobileWidthStyle = React.CSSProperties & {
   "--sidebar-width-mobile": string;
@@ -802,7 +802,7 @@ const Sidebar = React.forwardRef<HTMLDivElement, React.ComponentProps<"div">>(
           data-sidebar="gap"
           style={widthStyle}
           className={cn(
-            "relative hidden h-full w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear md:block",
+            "relative hidden h-full w-(--sidebar-width) bg-transparent md:block",
             "group-data-[collapsible=offcanvas]:w-0",
             "group-data-[collapsible=rail]:w-(--sidebar-rail-width)",
           )}
@@ -810,8 +810,8 @@ const Sidebar = React.forwardRef<HTMLDivElement, React.ComponentProps<"div">>(
         <div
           data-sidebar="panel"
           className={cn(
-            "fixed inset-y-0 z-10 flex h-(--bb-shell-height) w-(--sidebar-width) select-none flex-col bg-sidebar text-sidebar-foreground [transition:left_200ms_linear,right_200ms_linear,width_200ms_linear,visibility_0s_linear_0s]",
-            "group-data-[collapsible=offcanvas]:invisible group-data-[collapsible=offcanvas]:[transition:left_200ms_linear,right_200ms_linear,width_200ms_linear,visibility_0s_linear_200ms]",
+            "fixed inset-y-0 z-10 flex h-(--bb-shell-height) w-(--sidebar-width) select-none flex-col bg-sidebar text-sidebar-foreground",
+            "group-data-[collapsible=offcanvas]:invisible",
             "left-(--bb-window-frame-leading-lip) group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]",
             "group-data-[collapsible=rail]:w-(--sidebar-rail-width)",
             "border-border-seam group-data-[side=left]:border-r",
@@ -848,8 +848,8 @@ const SidebarCollapsibleBody = React.forwardRef<
       data-sidebar="collapsible-body"
       inert={collapsedRailWidth !== null && !open ? true : undefined}
       className={cn(
-        "relative min-w-0 flex-1 [transition:visibility_0s_linear_0s]",
-        "group-data-[collapsible=rail]:invisible group-data-[collapsible=rail]:[transition:visibility_0s_linear_200ms]",
+        "relative min-w-0 flex-1",
+        "group-data-[collapsible=rail]:invisible",
         isFramed
           ? [
               "bg-sidebar [clip-path:inset(0_-6px_0_0)]",

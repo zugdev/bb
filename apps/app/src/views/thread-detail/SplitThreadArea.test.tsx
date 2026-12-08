@@ -200,7 +200,6 @@ function RootComposeFixture() {
       isOpen: isPanelOpen,
       panel: <div data-testid="hosted-new-thread-panel" />,
       onToggle: () => setIsPanelOpen((open) => !open),
-      transitionsReady: true,
       widthPercentAtom: secondaryPanelWidthPercentAtom,
     }),
     [isPanelOpen],
@@ -371,7 +370,6 @@ vi.mock("@/components/plugin/PluginPanelRightPanelHost", () => ({
           </div>
         ),
         onToggle: () => setIsPanelOpen((open) => !open),
-        transitionsReady: true,
         widthPercentAtom: getPluginPageSecondaryPanelWidthPercentAtom({
           panelPath,
           pluginId,
@@ -475,7 +473,6 @@ function ThreadPaneFixture({
         </div>
       ),
       onToggle: () => setIsPanelOpen((open) => !open),
-      transitionsReady: true,
       widthPercentAtom: secondaryPanelWidthPercentAtom,
     }),
     [composerHost, isPanelOpen, threadId],
