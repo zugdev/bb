@@ -23,10 +23,23 @@ panel's file search, and `bb thread open`.
   path, expand and collapse directories, and jump to another file. It opens
   with the current file revealed. Right-click any row to copy its absolute
   path, relative path, or filename.
-- **Editor tab.** Every thread with an environment gets an **Editor** tab in
+- **Code tab.** Every thread with an environment gets a **Code** tab in
   the right panel. The file tree stays docked on its left, rooted at the
-  thread's workspace, and clicking a file opens it in the same tab. The tab
-  reopens the file you last had open in that thread.
+  thread's workspace, and clicking a file opens it in the same tab. A
+  **Changes** list above the tree shows the files the thread changed against
+  its merge base, or its uncommitted changes without one. Clicking a change
+  opens it as an inline diff you can still edit, and the file bar toggles a
+  changed file between its diff and the plain file. The tab reopens the file
+  you last had open in that thread.
+- **Navigation history.** Opening a file, jumping to a definition, or
+  switching between diff and file adds a history entry. Go back with
+  <kbd>⌃-</kbd>, the back arrow in the file bar, or the mouse back button, and
+  forward with <kbd>⌃⇧-</kbd>.
+- **Go to file.** <kbd>⌘P</kbd> (*Go to file* in the command palette) opens a
+  fuzzy file picker inside the Code tab. bb's own *Quick open file* also
+  defaults to <kbd>⌘P</kbd> and wins the conflict, so give the Code tab the
+  key with `bb settings keyboard set file.quickOpen disabled`. Inside the
+  editor <kbd>⌘P</kbd> always opens the Code tab picker.
 - **Go to definition and hover** for TypeScript and JavaScript. Press
   <kbd>F12</kbd> or <kbd>⌘</kbd>-click a symbol to jump to its definition,
   including in another file, and use Peek Definition from the context menu.

@@ -9,7 +9,10 @@ import {
 import {
   definePluginApp,
   experimental_useCodeTheme,
+  experimental_useFixedTabTarget,
   useRpc,
+  type ExperimentalFixedTabTargetContract,
+  type JsonValue,
   type ExperimentalThreadTabProps,
   type PluginFileOpenerProps,
   type PluginFileOpenerSource,
@@ -27,6 +30,12 @@ import { applyCodeTheme, editorBackground } from "./lib/monaco-theme.js";
 import { cn } from "@/lib/utils";
 import { FileToolbar, type SaveIndicator } from "./components/FileToolbar.js";
 import { FileTreePanel } from "./components/FileTreePanel.js";
+import { QuickOpen } from "./components/QuickOpen.js";
+import {
+  useBaseContent,
+  useWorkspaceChanges,
+  type WorkspaceChanges,
+} from "./lib/git-changes.js";
 import type { FlatEntry } from "./lib/file-tree.js";
 import { bindEditor, createFileModel } from "./lib/navigation.js";
 import {
@@ -75,7 +84,37 @@ type FileSource = PluginFileOpenerSource;
 interface ActiveFile {
   path: string;
   source: FileSource;
+  mode: "file" | "diff";
 }
+
+interface HistoryEntry {
+  file: ActiveFile;
+  range: MonacoNs.IRange | null;
+}
+
+const HISTORY_LIMIT = 50;
+
+let diffBaseCounter = 0;
+
+type EditorTabTarget = { kind: "quickOpen" };
+
+const editorTabTarget: ExperimentalFixedTabTargetContract<EditorTabTarget> = {
+  validate(value: JsonValue): value is EditorTabTarget {
+    return (
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value) &&
+      value.kind === "quickOpen"
+    );
+  },
+};
+
+const EDITOR_TAB_REFERENCE = {
+  id: "editor",
+  context: { kind: "thread" },
+  availability: "fixed",
+  experimental_target: editorTabTarget,
+} as const;
 
 type LineRange = PluginFileOpenerProps["experimental_lineRange"];
 
@@ -88,7 +127,7 @@ function rangeToLineRange(range: MonacoNs.IRange | null): LineRange {
 }
 
 function revealSelection(
-  editor: MonacoNs.editor.IStandaloneCodeEditor,
+  editor: MonacoNs.editor.ICodeEditor,
   range: MonacoNs.IRange,
 ) {
   editor.setSelection(range);
@@ -112,6 +151,9 @@ function MonacoFileOpener({
       lineRange={experimental_lineRange}
       Original={Original}
       docked={false}
+      environmentId={null}
+      changes={null}
+      quickOpenSequence={null}
     />
   );
 }
@@ -144,6 +186,14 @@ function EditorTab({ threadId, environment }: ExperimentalThreadTabProps) {
     (file: ActiveFile) => storeLastFile(threadId, file),
     [threadId],
   );
+  const changes = useWorkspaceChanges(environmentId);
+  const tabTarget = experimental_useFixedTabTarget(EDITOR_TAB_REFERENCE);
+  const clearTabTarget = tabTarget?.clear;
+  const quickOpenSequence =
+    tabTarget?.target.kind === "quickOpen" ? tabTarget.sequence : null;
+  useEffect(() => {
+    if (quickOpenSequence !== null) clearTabTarget?.();
+  }, [clearTabTarget, quickOpenSequence]);
   return (
     <WorkspaceEditor
       key={`${threadId}:${environmentId ?? ""}`}
@@ -151,6 +201,9 @@ function EditorTab({ threadId, environment }: ExperimentalThreadTabProps) {
       source={source}
       docked
       onActiveFileChange={onActiveFileChange}
+      environmentId={environmentId}
+      changes={changes}
+      quickOpenSequence={quickOpenSequence}
     />
   );
 }
@@ -162,6 +215,9 @@ function WorkspaceEditor({
   lineRange,
   docked,
   onActiveFileChange,
+  environmentId,
+  changes,
+  quickOpenSequence,
 }: {
   path: string | null;
   source: FileSource;
@@ -169,6 +225,9 @@ function WorkspaceEditor({
   lineRange?: LineRange;
   docked: boolean;
   onActiveFileChange?: (file: ActiveFile) => void;
+  environmentId: string | null;
+  changes: WorkspaceChanges | null;
+  quickOpenSequence: number | null;
 }) {
   const rpc = useRpc<typeof rpcContract>();
   const codeTheme = experimental_useCodeTheme();
@@ -178,6 +237,9 @@ function WorkspaceEditor({
   const conflictNoticeRef = useRef<HTMLDivElement | null>(null);
   const monacoRef = useRef<typeof MonacoNs | null>(null);
   const editorRef = useRef<MonacoNs.editor.IStandaloneCodeEditor | null>(null);
+  const diffEditorRef = useRef<MonacoNs.editor.IStandaloneDiffEditor | null>(
+    null,
+  );
 
   const navigationRef = useRef({ path, lineRange });
   const pendingRevealRef = useRef<{
@@ -186,7 +248,7 @@ function WorkspaceEditor({
   } | null>(null);
 
   const [activeFile, setActiveFile] = useState<ActiveFile | null>(
-    path === null ? null : { path, source },
+    path === null ? null : { path, source, mode: "file" },
   );
   useEffect(
     () =>
@@ -195,10 +257,55 @@ function WorkspaceEditor({
           ? current
           : path === null
             ? null
-            : { path, source },
+            : { path, source, mode: "file" },
       ),
     [path, source],
   );
+  const baseContent = useBaseContent(
+    environmentId,
+    changes,
+    activeFile?.mode === "diff" ? activeFile.path : null,
+  );
+  const diffBase =
+    activeFile?.mode !== "diff"
+      ? null
+      : baseContent.kind === "ready"
+        ? baseContent.content
+        : undefined;
+  const changedPaths = useMemo(
+    () => new Set(changes?.files.map((file) => file.path) ?? []),
+    [changes],
+  );
+
+  const [history, setHistory] = useState<{
+    back: readonly HistoryEntry[];
+    forward: readonly HistoryEntry[];
+  }>({ back: [], forward: [] });
+  const selectionRef = useRef<MonacoNs.IRange | null>(null);
+  const historyMoveRef = useRef(false);
+  const previousFileRef = useRef<ActiveFile | null>(activeFile);
+  const pushHistory = useCallback((entry: HistoryEntry) => {
+    setHistory((current) => ({
+      back: [...current.back, entry].slice(-HISTORY_LIMIT),
+      forward: [],
+    }));
+  }, []);
+  useEffect(() => {
+    const previous = previousFileRef.current;
+    previousFileRef.current = activeFile;
+    if (previous === null || activeFile === null || previous === activeFile) {
+      return;
+    }
+    if (historyMoveRef.current) {
+      historyMoveRef.current = false;
+      return;
+    }
+    pushHistory({ file: previous, range: selectionRef.current });
+  }, [activeFile, pushHistory]);
+  const [isQuickOpen, setIsQuickOpen] = useState(false);
+  useEffect(() => {
+    if (quickOpenSequence !== null) setIsQuickOpen(true);
+  }, [quickOpenSequence]);
   useEffect(() => {
     if (activeFile !== null) onActiveFileChange?.(activeFile);
   }, [activeFile, onActiveFileChange]);
@@ -284,7 +391,10 @@ function WorkspaceEditor({
     if (!editor || activeFile === null) return;
     setIsRefreshing(true);
     try {
-      const file = await rpc.call("read", activeFile);
+      const file = await rpc.call("read", {
+        path: activeFile.path,
+        source: activeFile.source,
+      });
       if (file.kind !== "text" || editorRef.current !== editor) return;
       const discardedContent =
         saveStateRef.current.kind === "conflict" ? editor.getValue() : null;
@@ -323,15 +433,18 @@ function WorkspaceEditor({
   }, [saveState.kind]);
 
   const treeRequestedRef = useRef(false);
+  const needsTree = isFilesOpen || isQuickOpen;
   useEffect(() => {
-    if (!isFilesOpen || treeRequestedRef.current) return;
+    if (!needsTree || treeRequestedRef.current) return;
     treeRequestedRef.current = true;
     let cancelled = false;
+    let loaded = false;
     setTree((current) => ({ ...current, isLoading: true, error: null }));
     void rpc
       .call("tree", { source })
       .then((result) => {
         if (cancelled) return;
+        loaded = true;
         setTree({
           entries: result.entries,
           root: result.root,
@@ -354,20 +467,24 @@ function WorkspaceEditor({
       });
     return () => {
       cancelled = true;
+      if (!loaded) treeRequestedRef.current = false;
     };
-  }, [isFilesOpen, rpc, source]);
+  }, [needsTree, rpc, source]);
 
   const requestOpen = useCallback(
     (next: ActiveFile) => {
       if (
         activeFile !== null &&
         next.path === activeFile.path &&
-        next.source.kind === activeFile.source.kind
+        next.source.kind === activeFile.source.kind &&
+        next.mode === activeFile.mode
       ) {
         const pending = pendingRevealRef.current;
         const editor = editorRef.current;
         if (pending !== null && editor !== null) {
           pendingRevealRef.current = null;
+          if (historyMoveRef.current) historyMoveRef.current = false;
+          else pushHistory({ file: activeFile, range: selectionRef.current });
           revealSelection(editor, pending.range);
         }
         return;
@@ -381,16 +498,45 @@ function WorkspaceEditor({
       }
       setActiveFile(next);
     },
-    [activeFile],
+    [activeFile, pushHistory],
   );
 
   const openFromTree = useCallback(
     (next: string) => {
       pendingRevealRef.current = null;
-      requestOpen({ path: next, source });
+      requestOpen({ path: next, source, mode: "file" });
     },
     [requestOpen, source],
   );
+
+  const openChange = useCallback(
+    (next: string) => {
+      pendingRevealRef.current = null;
+      requestOpen({ path: next, source, mode: "diff" });
+    },
+    [requestOpen, source],
+  );
+
+  const moveInHistory = useCallback(
+    (direction: "back" | "forward") => {
+      const from = direction === "back" ? history.back : history.forward;
+      const entry = from.at(-1);
+      if (entry === undefined || activeFile === null) return;
+      const current = { file: activeFile, range: selectionRef.current };
+      setHistory((state) =>
+        direction === "back"
+          ? { back: state.back.slice(0, -1), forward: [...state.forward, current] }
+          : { back: [...state.back, current], forward: state.forward.slice(0, -1) },
+      );
+      historyMoveRef.current = true;
+      pendingRevealRef.current =
+        entry.range === null ? null : { file: entry.file, range: entry.range };
+      requestOpen(entry.file);
+    },
+    [activeFile, history, requestOpen],
+  );
+  const moveInHistoryRef = useRef(moveInHistory);
+  moveInHistoryRef.current = moveInHistory;
 
   const openLocationRef = useRef<
     (absolutePath: string, relativePath: string | null, range: MonacoNs.IRange | null) => void
@@ -399,8 +545,17 @@ function WorkspaceEditor({
     const workspaceSource = workspaceSourceOf(source);
     const next: ActiveFile =
       relativePath === null
-        ? { path: absolutePath, source: { ...workspaceSource, kind: "host" } }
-        : { path: relativePath, source: workspaceSource };
+        ? {
+            path: absolutePath,
+            source: { ...workspaceSource, kind: "host" },
+            mode: "file",
+          }
+        : {
+            path: relativePath,
+            source: workspaceSource,
+            mode:
+              activeFile?.path === relativePath ? activeFile.mode : "file",
+          };
     pendingRevealRef.current = range === null ? null : { file: next, range };
     requestOpen(next);
   };
@@ -420,7 +575,7 @@ function WorkspaceEditor({
   }, [writeEditorContent]);
 
   useEffect(() => {
-    if (activeFile === null) return;
+    if (activeFile === null || diffBase === undefined) return;
     let disposed = false;
     let unbind: (() => void) | null = null;
     setStatus({ kind: "loading" });
@@ -433,7 +588,7 @@ function WorkspaceEditor({
       try {
         const [{ baseUrl }, file] = await Promise.all([
           rpc.call("assets"),
-          rpc.call("read", activeFile),
+          rpc.call("read", { path: activeFile.path, source: activeFile.source }),
         ]);
         if (disposed) return;
         if (file.kind === "unsupported") {
@@ -451,11 +606,9 @@ function WorkspaceEditor({
         const applied = applyCodeTheme(monaco, codeThemeRef.current);
         setOverflowWidgetsTheme(applied.base);
         const model = createFileModel(monaco, file.absolutePath, file.content);
-        const editor = monaco.editor.create(container, {
-          model,
+        const options: MonacoNs.editor.IStandaloneEditorConstructionOptions = {
           automaticLayout: true,
           lineNumbers: "on",
-          theme: applied.name,
           minimap: { enabled: false },
           scrollBeyondLastLine: false,
           fontSize: 12,
@@ -466,12 +619,45 @@ function WorkspaceEditor({
             ) || undefined,
           fixedOverflowWidgets: true,
           overflowWidgetsDomNode: overflowWidgetsNode(),
-        });
+        };
+        let editor: MonacoNs.editor.IStandaloneCodeEditor;
+        if (diffBase === null) {
+          editor = monaco.editor.create(container, {
+            ...options,
+            model,
+            theme: applied.name,
+          });
+        } else {
+          const diffEditor = monaco.editor.createDiffEditor(container, {
+            ...options,
+            theme: applied.name,
+            renderSideBySide: false,
+            originalEditable: false,
+          });
+          diffEditor.setModel({
+            original: monaco.editor.createModel(
+              diffBase,
+              languageForPath(file.absolutePath),
+              monaco.Uri.from({
+                scheme: "git-base",
+                path: file.absolutePath,
+                query: String(++diffBaseCounter),
+              }),
+            ),
+            modified: model,
+          });
+          diffEditorRef.current = diffEditor;
+          editor = diffEditor.getModifiedEditor();
+        }
         editorRef.current = editor;
+        editor.onDidChangeCursorSelection((event) => {
+          selectionRef.current = event.selection;
+        });
         const workspaceSource = workspaceSourceOf(activeFile.source);
         const relativeByAbsolute = new Map<string, string | null>();
         const position = (content: string, at: MonacoNs.IPosition) => ({
-          ...activeFile,
+          path: activeFile.path,
+          source: activeFile.source,
           content,
           line: at.lineNumber,
           column: at.column,
@@ -536,6 +722,18 @@ function WorkspaceEditor({
           monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS,
           () => void saveRef.current(),
         );
+        editor.addCommand(monaco.KeyMod.WinCtrl | monaco.KeyCode.Minus, () =>
+          moveInHistoryRef.current("back"),
+        );
+        editor.addCommand(
+          monaco.KeyMod.WinCtrl | monaco.KeyMod.Shift | monaco.KeyCode.Minus,
+          () => moveInHistoryRef.current("forward"),
+        );
+        if (docked) {
+          editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP, () =>
+            setIsQuickOpen(true),
+          );
+        }
       } catch (error) {
         if (disposed) return;
         setStatus({
@@ -550,11 +748,20 @@ function WorkspaceEditor({
       disposed = true;
       unbind?.();
       if (editorRef.current) forgetEditor(editorRef.current);
-      editorRef.current?.getModel()?.dispose();
-      editorRef.current?.dispose();
+      const diffEditor = diffEditorRef.current;
+      if (diffEditor !== null) {
+        const models = diffEditor.getModel();
+        diffEditor.dispose();
+        models?.original.dispose();
+        models?.modified.dispose();
+        diffEditorRef.current = null;
+      } else {
+        editorRef.current?.getModel()?.dispose();
+        editorRef.current?.dispose();
+      }
       editorRef.current = null;
     };
-  }, [activeFile, rpc, setSaveState]);
+  }, [activeFile, diffBase, docked, rpc, setSaveState]);
 
   useEffect(() => {
     navigationRef.current = { path, lineRange };
@@ -590,11 +797,28 @@ function WorkspaceEditor({
       onClose={() => setIsFilesOpen(false)}
       onOpenFile={openFromTree}
       truncated={tree.truncated}
+      changes={changes?.files ?? []}
+      activeChangePath={activeFile?.mode === "diff" ? activeFile.path : null}
+      onOpenChange={openChange}
     />
   ) : null;
+  const quickOpenPaths = isQuickOpen
+    ? tree.entries.filter((entry) => entry.kind === "file").map((entry) => entry.path)
+    : [];
 
   const editorColumn = (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {isQuickOpen ? (
+        <QuickOpen
+          paths={quickOpenPaths}
+          isLoading={tree.isLoading}
+          onOpen={openFromTree}
+          onClose={() => {
+            setIsQuickOpen(false);
+            editorRef.current?.focus();
+          }}
+        />
+      ) : null}
       {activeFile === null ? (
         <>
           {isFilesOpen ? null : (
@@ -620,6 +844,29 @@ function WorkspaceEditor({
             onRefresh={requestRefresh}
             isFilesOpen={isFilesOpen}
             onToggleFiles={() => setIsFilesOpen((open) => !open)}
+            history={
+              docked
+                ? {
+                    canGoBack: history.back.length > 0,
+                    canGoForward: history.forward.length > 0,
+                    onBack: () => moveInHistory("back"),
+                    onForward: () => moveInHistory("forward"),
+                  }
+                : null
+            }
+            diffToggle={
+              activeFile.source.kind === "workspace" &&
+              changedPaths.has(activeFile.path)
+                ? {
+                    isDiff: activeFile.mode === "diff",
+                    onToggle: () =>
+                      requestOpen({
+                        ...activeFile,
+                        mode: activeFile.mode === "diff" ? "file" : "diff",
+                      }),
+                  }
+                : null
+            }
           />
           <Notice
             conflictNoticeRef={conflictNoticeRef}
@@ -631,6 +878,7 @@ function WorkspaceEditor({
             }}
             onOpenCancel={() => {
               pendingRevealRef.current = null;
+              historyMoveRef.current = false;
               setPendingOpen(null);
             }}
             onOpenConfirm={() => {
@@ -671,7 +919,13 @@ function WorkspaceEditor({
 
   if (docked) {
     return (
-      <div className="flex min-h-0 flex-1 flex-row">
+      <div
+        className="flex min-h-0 flex-1 flex-row"
+        onMouseUp={(event) => {
+          if (event.button === 3) moveInHistory("back");
+          else if (event.button === 4) moveInHistory("forward");
+        }}
+      >
         {fileTree}
         {editorColumn}
       </div>
@@ -898,14 +1152,25 @@ export default definePluginApp((app) => {
   });
 
   app.slots.experimental_tab({
-    context: { kind: "thread" },
-    availability: "fixed",
-    id: "editor",
-    title: "Editor",
+    ...EDITOR_TAB_REFERENCE,
+    title: "Code",
     icon: "Code",
     layout: "flush",
     component: EditorTab,
     useVisible: ({ environment }) => environment !== null,
+  });
+
+  app.commands.register({
+    id: "go-to-file",
+    title: "Go to file",
+    defaultShortcut: { key: "p", mod: true },
+    isAvailable: (context) => context.threadId !== null,
+    run(context) {
+      context.experimental_panel.openTab({
+        tab: EDITOR_TAB_REFERENCE,
+        target: { kind: "quickOpen" },
+      });
+    },
   });
 
   for (const command of EDITOR_COMMANDS) {
