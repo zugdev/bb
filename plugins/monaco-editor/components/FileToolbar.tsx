@@ -15,6 +15,13 @@ export interface FileToolbarProps {
   onRefresh: () => void;
   isFilesOpen: boolean;
   onToggleFiles: () => void;
+  history: {
+    canGoBack: boolean;
+    canGoForward: boolean;
+    onBack: () => void;
+    onForward: () => void;
+  } | null;
+  diffToggle: { isDiff: boolean; onToggle: () => void } | null;
 }
 
 export function FileToolbar({
@@ -27,9 +34,29 @@ export function FileToolbar({
   onRefresh,
   isFilesOpen,
   onToggleFiles,
+  history,
+  diffToggle,
 }: FileToolbarProps) {
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 bg-surface-raised px-4">
+      {history === null ? null : (
+        <div className="-ml-2 flex shrink-0 items-center">
+          <ToolbarButton
+            label="Go back (⌃-)"
+            onClick={history.onBack}
+            disabled={!history.canGoBack}
+          >
+            <ArrowIcon direction="back" />
+          </ToolbarButton>
+          <ToolbarButton
+            label="Go forward (⌃⇧-)"
+            onClick={history.onForward}
+            disabled={!history.canGoForward}
+          >
+            <ArrowIcon direction="forward" />
+          </ToolbarButton>
+        </div>
+      )}
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <FileGlyph
           path={path}
@@ -44,6 +71,15 @@ export function FileToolbar({
           <RotateIcon className={cn(isRefreshing && "animate-spin")} />
         </ToolbarButton>
       </div>
+      {diffToggle === null ? null : (
+        <ToolbarButton
+          label={diffToggle.isDiff ? "Show file" : "Show changes"}
+          onClick={diffToggle.onToggle}
+          pressed={diffToggle.isDiff}
+        >
+          <DiffIcon />
+        </ToolbarButton>
+      )}
       <SaveDot indicator={indicator} />
       <ToolbarButton
         label={indicator === "saving" ? "Saving…" : "Save"}
@@ -174,6 +210,34 @@ function ToolbarButton({
     >
       {children}
     </button>
+  );
+}
+
+function ArrowIcon({ direction }: { direction: "back" | "forward" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className="size-3.5" aria-hidden>
+      <path
+        d={direction === "back" ? "M19 12H5M12 19l-7-7 7-7" : "M5 12h14M12 5l7 7-7 7"}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function DiffIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className="size-3.5" aria-hidden>
+      <path
+        d="M12 3v8M8 7h8M8 17h8M5 21h14"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 

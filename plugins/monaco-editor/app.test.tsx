@@ -15,6 +15,7 @@ const editor = vi.hoisted(() => ({
     dispose: vi.fn(),
   })),
   onDidFocusEditorWidget: vi.fn(),
+  onDidChangeCursorSelection: vi.fn(),
   onDidChangeModelContent: vi.fn<(listener: () => void) => void>(),
   getValue: vi.fn(() => "Edited on a phone"),
   setValue: vi.fn<(content: string) => void>(),
@@ -39,8 +40,8 @@ vi.mock("./lib/monaco-loader.js", () => ({
   loadMonaco: async () => ({
     editor: { create, createModel, getModel: () => null },
     Uri: { file: fileUri },
-    KeyMod: { CtrlCmd: 1 },
-    KeyCode: { KeyS: 2 },
+    KeyMod: { CtrlCmd: 1, WinCtrl: 4, Shift: 8 },
+    KeyCode: { KeyS: 2, Minus: 16, KeyP: 32 },
   }),
   overflowWidgetsNode: () => document.body,
   setOverflowWidgetsTheme: vi.fn(),

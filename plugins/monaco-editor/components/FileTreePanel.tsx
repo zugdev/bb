@@ -14,6 +14,7 @@ import {
 } from "../lib/file-tree-height.js";
 import { ContextMenu, type ContextMenuState } from "./ContextMenu.js";
 import { cn } from "@/lib/utils";
+import type { ChangedFile } from "../lib/git-changes.js";
 
 export interface FileTreePanelProps {
   entries: readonly FlatEntry[];
@@ -26,6 +27,9 @@ export interface FileTreePanelProps {
   docked: boolean;
   onOpenFile: (path: string) => void;
   onClose: () => void;
+  changes: readonly ChangedFile[];
+  activeChangePath: string | null;
+  onOpenChange: (path: string) => void;
 }
 
 const INDENT_PER_LEVEL_PX = 12;
@@ -43,6 +47,9 @@ export function FileTreePanel({
   activePath,
   onOpenFile,
   onClose,
+  changes,
+  activeChangePath,
+  onOpenChange,
 }: FileTreePanelProps) {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -206,6 +213,12 @@ export function FileTreePanel({
           </svg>
         </button>
       </div>
+      <ChangesSection
+        activePath={activeChangePath}
+        changes={changes}
+        query={query}
+        onOpen={onOpenChange}
+      />
       <div className="min-h-0 flex-1 overflow-y-auto pb-1">
         {error !== null ? (
           <Message tone="error">{error}</Message>
@@ -386,6 +399,79 @@ function Rows({
         );
       })}
     </>
+  );
+}
+
+function ChangesSection({
+  activePath,
+  changes,
+  query,
+  onOpen,
+}: {
+  activePath: string | null;
+  changes: readonly ChangedFile[];
+  query: string;
+  onOpen: (path: string) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(true);
+  const needle = query.trim().toLowerCase();
+  const visible =
+    needle === ""
+      ? changes
+      : changes.filter((change) => change.path.toLowerCase().includes(needle));
+  if (changes.length === 0) return null;
+  return (
+    <div className="flex max-h-[40%] shrink-0 flex-col border-b border-border">
+      <button
+        type="button"
+        onClick={() => setIsOpen((open) => !open)}
+        aria-expanded={isOpen}
+        className="flex h-7 shrink-0 cursor-pointer items-center gap-1 px-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+      >
+        <span className="flex size-3 items-center justify-center">
+          <Chevron isOpen={isOpen} />
+        </span>
+        Changes
+        <span className="text-subtle-foreground">{changes.length}</span>
+      </button>
+      {isOpen ? (
+        <div className="min-h-0 overflow-y-auto pb-1">
+          {visible.map((change) => {
+            const slash = change.path.lastIndexOf("/");
+            const isActive = change.path === activePath;
+            return (
+              <button
+                key={change.path}
+                type="button"
+                onClick={() => onOpen(change.path)}
+                title={change.path}
+                aria-current={isActive ? "true" : undefined}
+                className={cn(
+                  "flex h-6 w-full cursor-pointer items-center gap-1.5 pr-2 pl-6 text-left text-sm hover:bg-state-hover",
+                  isActive
+                    ? "bg-state-hover font-medium text-file-accent"
+                    : "text-foreground",
+                  change.changeKind === "deleted" && "line-through opacity-70",
+                )}
+              >
+                <span className="min-w-0 truncate">
+                  {change.path.slice(slash + 1)}
+                </span>
+                <span className="min-w-0 flex-1 shrink-[4] truncate text-xs text-subtle-foreground">
+                  {change.path.slice(0, Math.max(slash, 0))}
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-diff-added">
+                  +{change.additions}
+                </span>
+                <span className="shrink-0 text-xs tabular-nums text-diff-removed">
+                  -{change.deletions}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

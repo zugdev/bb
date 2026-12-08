@@ -6,7 +6,10 @@ Edit a file in bb instead of only reading it. It applies to every place where bb
 - Find in file with Cmd+F or Ctrl+F, multiple cursors, block selection, bracket matching, and code folding.
 - Syntax highlighting for about 86 common file types.
 - A file tree that you toggle from the file bar. Filter by path, expand directories, and open another file. Right-click a row to copy its absolute path, relative path, or filename.
-- An **Editor** tab in the right panel of every thread with an environment. The file tree stays open on its left, rooted at the thread's workspace, and the tab reopens the last file you had open in that thread.
+- A **Code** tab in the right panel of every thread with an environment. The file tree stays open on its left, rooted at the thread's workspace, and the tab reopens the last file you had open in that thread.
+- A **Changes** list above the tree with the thread's changed files. A change opens as an editable inline diff, and the file bar toggles between the diff and the plain file.
+- Back and forward through opened files and definition jumps with Ctrl+- and Ctrl+Shift+-, the file bar arrows, or the mouse buttons.
+- Go to file with Cmd+P opens a fuzzy file picker inside the Code tab. bb's Quick open file also defaults to Cmd+P, so run `bb settings keyboard set file.quickOpen disabled` to hand the key to the Code tab.
 - Go to definition with F12 or Cmd+click, Peek Definition, and hover info for TypeScript and JavaScript, across files. These use the `typescript` package installed in the workspace.
 - Command palette actions for fold, unfold, sort selected lines, and copy the path of the current file.
 - Colors that follow your bb theme, including light and dark switches and custom palettes.

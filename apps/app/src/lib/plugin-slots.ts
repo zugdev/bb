@@ -443,9 +443,6 @@ function collectKind<K extends SlotKind>(
   pluginIds: readonly string[],
 ): PluginSlotSnapshot[K][number][] {
   const collected: PluginSlotSnapshot[K][number][] = [];
-  if (kind === "tabs") {
-    for (const slot of coreTabs) collected.push(slot);
-  }
   if (kind === "messageMetadata") {
     for (const slot of coreMessageMetadata) collected.push(slot);
   }
@@ -453,6 +450,9 @@ function collectKind<K extends SlotKind>(
     const flattened = flattenedByPluginId.get(pluginId);
     if (flattened === undefined) continue;
     for (const slot of flattened[kind]) collected.push(slot);
+  }
+  if (kind === "tabs") {
+    for (const slot of coreTabs) collected.push(slot);
   }
   return collected;
 }
