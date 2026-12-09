@@ -54,6 +54,7 @@ export const todoSchema = z.object({
   title: z.string(),
   dueAt: z.number().nullable(),
   doneAt: z.number().nullable(),
+  notes: z.string().default(""),
 });
 export type Todo = z.infer<typeof todoSchema>;
 
@@ -61,6 +62,11 @@ export function openTodos(todos: readonly Todo[]): Todo[] {
   return todos
     .filter((todo) => todo.doneAt === null)
     .sort((a, b) => (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity));
+}
+
+export function updateTodo(todos: readonly Todo[], id: string, change: Pick<Todo, "title" | "dueAt" | "notes">): Todo[] {
+  if (!todos.some((todo) => todo.id === id)) throw new Error(`No to-do with id ${id}.`);
+  return todos.map((todo) => (todo.id === id ? { ...todo, ...change } : todo));
 }
 
 export function completeTodo(todos: readonly Todo[], id: string, at: number): Todo[] {
@@ -145,6 +151,7 @@ export const habitProgressSchema = z.object({
   last30: z.number(),
   recent: z.array(z.boolean()),
   total: z.number(),
+  days: z.array(z.string()),
 });
 export type HabitProgress = z.infer<typeof habitProgressSchema>;
 
@@ -169,6 +176,7 @@ export function habitProgress(habit: Habit, now: number): HabitProgress {
     last30: habit.days.filter((day) => day >= since).length,
     recent,
     total: done.size,
+    days: habit.days,
   };
 }
 
