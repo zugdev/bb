@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   definePluginApp,
   experimental_Icon as Icon,
@@ -9,7 +9,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { assistantRpcContract } from "./contract.js";
 import { FinancesPanel } from "./finances.js";
-import { formatDay, formatUpcoming, type Dollar, type FinanceHome, type HabitProgress } from "./home.js";
+import { formatDay, formatUpcoming, localDay, type Dollar, type FinanceHome, type HabitProgress, type Todo } from "./home.js";
 
 function useAssistantBadge(): ExperimentalBadge | null {
   const { data } = experimental_useRpcQuery({
@@ -55,6 +55,7 @@ type AgendaItem = {
   at: number | null;
   allDay: boolean;
   done: (() => Promise<unknown>) | "event" | null;
+  todo: Todo | null;
 };
 
 const ROW_CLASS =
@@ -92,20 +93,99 @@ const dueFormat = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "sho
 const formatDueDay = (day: string) => dueFormat.format(new Date(`${day}T00:00:00Z`));
 
 function FinanceLine({ finance }: { finance: FinanceHome }) {
-  const parts = [
-    finance.checking === null ? null : `Conta ${brlFormat.format(finance.checking)}${finance.checkingDay === null ? "" : ` em ${formatDueDay(finance.checkingDay)}`}`,
-    finance.bill === null ? null : `fatura ${finance.bill.account} ${brlFormat.format(finance.bill.total)} vence ${formatDueDay(finance.bill.dueDate)}`,
-  ];
+  const { bill } = finance;
   return (
-    <li className="flex gap-2 tabular-nums" title="Saldo do último extrato e a próxima fatura">
+    <li className="flex gap-2 tabular-nums" title="Próxima fatura">
       <span aria-hidden className="flex shrink-0 justify-center font-medium">R$</span>
-      <span className="min-w-0">{parts.filter((part) => part !== null).join(" · ")}</span>
+      <span className="min-w-0">
+        Fatura {bill.account} {brlFormat.format(bill.total)} vence {formatDueDay(bill.dueDate)}
+      </span>
     </li>
   );
 }
 
-function AgendaRow({ item, onOpen }: { item: AgendaItem; onOpen: () => void }) {
-  const [checked, setChecked] = useState(false);
+function Checkbox({ checked, label, onChange }: { checked: boolean; label: string; onChange: () => void }) {
+  return (
+    <label className="-m-2 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+      <span className="relative flex size-4 items-center justify-center">
+        <input type="checkbox" aria-label={label} checked={checked} onChange={onChange} className={CHECKBOX_CLASS} />
+        <Icon
+          name="Check"
+          aria-hidden
+          className="pointer-events-none absolute size-2.5 text-background opacity-0 transition-opacity peer-checked:opacity-100"
+        />
+      </span>
+    </label>
+  );
+}
+
+const FIELD_CLASS =
+  "w-full min-w-0 rounded-md border border-border-hairline bg-background px-2 py-1.5 text-base text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
+
+function toDateTimeInput(at: number): string {
+  return new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+type TodoChange = Pick<Todo, "title" | "dueAt" | "notes">;
+
+function TodoEditor({ todo, onSave, onDelete }: { todo: Todo; onSave: (change: TodoChange) => void; onDelete: () => void }) {
+  const [title, setTitle] = useState(todo.title);
+  const [notes, setNotes] = useState(todo.notes);
+  const save = (change: Partial<TodoChange>) => {
+    const next = { title: title.trim() || todo.title, dueAt: todo.dueAt, notes, ...change };
+    if (next.title !== todo.title || next.dueAt !== todo.dueAt || next.notes !== todo.notes) onSave(next);
+  };
+  return (
+    <div className="mb-2 flex flex-col gap-2 pl-6.5">
+      <input className={FIELD_CLASS} value={title} onChange={(event) => setTitle(event.target.value)} onBlur={() => save({})} />
+      <textarea
+        className={`${FIELD_CLASS} min-h-20 resize-y`}
+        placeholder="Notas e contexto"
+        value={notes}
+        onChange={(event) => setNotes(event.target.value)}
+        onBlur={() => save({})}
+      />
+      <div className="flex items-center gap-2">
+        <input
+          type="datetime-local"
+          aria-label="Vencimento"
+          className={`${FIELD_CLASS} flex-1`}
+          value={todo.dueAt === null ? "" : toDateTimeInput(todo.dueAt)}
+          onChange={(event) => save({ dueAt: event.target.value === "" ? null : new Date(event.target.value).getTime() })}
+        />
+        <button
+          type="button"
+          aria-label="Remover"
+          title="Remover"
+          onClick={onDelete}
+          className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-state-hover hover:text-destructive-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Icon name="X" aria-hidden className="size-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AgendaRow({
+  item,
+  checked,
+  expanded,
+  onToggle,
+  onExpand,
+  onOpen,
+  onSave,
+  onDelete,
+}: {
+  item: AgendaItem;
+  checked: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  onExpand: () => void;
+  onOpen: () => void;
+  onSave: (change: TodoChange) => void;
+  onDelete: () => void;
+}) {
   const title = (
     <span className={`min-w-0 flex-1 truncate transition-colors ${checked ? "text-muted-foreground line-through" : ""}`}>
       {item.title}
@@ -124,28 +204,26 @@ function AgendaRow({ item, onOpen }: { item: AgendaItem; onOpen: () => void }) {
       </button>
     );
   }
+  const todo = item.todo;
   return (
-    <label className={`${ROW_CLASS} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring`}>
-      <span className="relative flex size-4 shrink-0 items-center justify-center">
-        <input
-          type="checkbox"
-          checked={checked}
-          disabled={checked}
-          onChange={() => {
-            setChecked(true);
-            done().catch(() => setChecked(false));
-          }}
-          className={CHECKBOX_CLASS}
-        />
-        <Icon
-          name="Check"
-          aria-hidden
-          className="pointer-events-none absolute size-2.5 text-background opacity-0 transition-opacity peer-checked:opacity-100"
-        />
-      </span>
-      {title}
-      <When at={item.at} done={checked} />
-    </label>
+    <div className="flex flex-col">
+      <div className={ROW_CLASS}>
+        <Checkbox checked={checked} label={item.title} onChange={onToggle} />
+        <button
+          type="button"
+          aria-expanded={todo === null ? undefined : expanded}
+          className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none"
+          onClick={todo === null ? onOpen : onExpand}
+        >
+          {title}
+          {todo !== null && todo.notes !== "" && !expanded ? (
+            <Icon name="Note" aria-label="Tem notas" className="size-3 shrink-0 text-muted-foreground" />
+          ) : null}
+          <When at={item.at} done={checked} />
+        </button>
+      </div>
+      {expanded && todo !== null ? <TodoEditor todo={todo} onSave={onSave} onDelete={onDelete} /> : null}
+    </div>
   );
 }
 
@@ -175,30 +253,101 @@ function HabitDays({ habit, today }: { habit: HabitProgress; today: boolean }) {
   );
 }
 
-function HabitRow({ habit, onToggle }: { habit: HabitProgress; onToggle: () => Promise<unknown> }) {
+const monthFormat = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" });
+const WEEKDAYS = ["S", "T", "Q", "Q", "S", "S", "D"];
+
+function HabitCalendar({ habit, onToggleDay }: { habit: HabitProgress; onToggleDay: (day: string) => Promise<unknown> }) {
+  const [month, setMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => setToggled(new Set()), [habit.days]);
+  const done = new Set(habit.days);
+  const today = localDay(Date.now());
+  const leading = (month.getDay() + 6) % 7;
+  const length = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const days = Array.from({ length }, (_, index) => localDay(new Date(month.getFullYear(), month.getMonth(), index + 1).getTime()));
+  const shift = (by: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
+  const flip = (day: string) => {
+    setToggled((current) => {
+      const next = new Set(current);
+      if (!next.delete(day)) next.add(day);
+      return next;
+    });
+    onToggleDay(day).catch(() => setToggled(new Set()));
+  };
+  const navClass =
+    "flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30";
+  return (
+    <div className="mb-2 flex max-w-80 flex-col gap-1 pl-6.5">
+      <div className="flex items-center justify-between">
+        <button type="button" aria-label="Mês anterior" className={navClass} onClick={() => shift(-1)}>
+          <Icon name="ChevronLeft" aria-hidden className="size-4" />
+        </button>
+        <span className="text-xs font-medium capitalize">{monthFormat.format(month)}</span>
+        <button type="button" aria-label="Próximo mês" className={navClass} disabled={days.at(-1)! >= today} onClick={() => shift(1)}>
+          <Icon name="ChevronRight" aria-hidden className="size-4" />
+        </button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center text-xs">
+        {WEEKDAYS.map((weekday, index) => (
+          <span key={index} className="text-muted-foreground">
+            {weekday}
+          </span>
+        ))}
+        {Array.from({ length: leading }, (_, index) => (
+          <span key={`blank-${index}`} />
+        ))}
+        {days.map((day) => {
+          const filled = done.has(day) !== toggled.has(day);
+          return (
+            <button
+              key={day}
+              type="button"
+              aria-pressed={filled}
+              disabled={day > today}
+              onClick={() => flip(day)}
+              className={`aspect-square rounded-md tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30 ${
+                filled ? "bg-success text-background" : "bg-foreground/5 hover:bg-state-hover"
+              } ${day === today ? "font-semibold ring-1 ring-foreground/40" : ""}`}
+            >
+              {Number(day.slice(8))}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function HabitRow({ habit, onToggleDay }: { habit: HabitProgress; onToggleDay: (day: string) => Promise<unknown> }) {
   const [pending, setPending] = useState<{ checked: boolean; from: boolean } | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const checked = pending !== null && pending.from === habit.doneToday ? pending.checked : habit.doneToday;
   return (
-    <label className={`${ROW_CLASS} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring`}>
-      <span className="relative flex size-4 shrink-0 items-center justify-center">
-        <input
-          type="checkbox"
+    <div className="flex flex-col">
+      <div className={ROW_CLASS}>
+        <Checkbox
           checked={checked}
+          label={habit.title}
           onChange={() => {
             setPending({ checked: !checked, from: habit.doneToday });
-            onToggle().catch(() => setPending(null));
+            onToggleDay(localDay(Date.now())).catch(() => setPending(null));
           }}
-          className={CHECKBOX_CLASS}
         />
-        <Icon
-          name="Check"
-          aria-hidden
-          className="pointer-events-none absolute size-2.5 text-background opacity-0 transition-opacity peer-checked:opacity-100"
-        />
-      </span>
-      <span className="min-w-0 flex-1 truncate">{habit.title}</span>
-      <HabitDays habit={habit} today={checked} />
-    </label>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="flex h-full min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none"
+          onClick={() => setExpanded(!expanded)}
+        >
+          <span className="min-w-0 flex-1 truncate">{habit.title}</span>
+          <HabitDays habit={habit} today={checked} />
+        </button>
+      </div>
+      {expanded ? <HabitCalendar habit={habit} onToggleDay={onToggleDay} /> : null}
+    </div>
   );
 }
 
@@ -217,11 +366,41 @@ function AssistantHomeSection() {
     contract: assistantRpcContract,
     method: "assistant.habitToggle",
   });
+  const todoUpdate = experimental_useRpcMutation({
+    contract: assistantRpcContract,
+    method: "assistant.todoUpdate",
+  });
+  const todoDelete = experimental_useRpcMutation({
+    contract: assistantRpcContract,
+    method: "assistant.todoDelete",
+  });
+  const newsRefresh = experimental_useRpcMutation({
+    contract: assistantRpcContract,
+    method: "assistant.newsRefresh",
+  });
+  const [expanded, setExpanded] = useState<string | null>(null);
   const reminderDone = experimental_useRpcMutation({
     contract: assistantRpcContract,
     method: "assistant.reminderDone",
   });
   const openAssistant = () => navigate.toPluginPanel("assistant");
+  const [checked, setChecked] = useState<ReadonlyMap<string, AgendaItem>>(new Map());
+  const checkedRef = useRef(checked);
+  checkedRef.current = checked;
+  useEffect(
+    () => () => {
+      for (const item of checkedRef.current.values()) {
+        if (typeof item.done === "function") void item.done();
+      }
+    },
+    [],
+  );
+  const toggle = (item: AgendaItem) =>
+    setChecked((current) => {
+      const next = new Map(current);
+      if (!next.delete(item.key)) next.set(item.key, item);
+      return next;
+    });
   const items: AgendaItem[] = [
     ...(data?.todos ?? []).map((todo) => ({
       key: `todo:${todo.id}`,
@@ -229,6 +408,7 @@ function AssistantHomeSection() {
       at: todo.dueAt,
       allDay: false,
       done: () => todoDone.mutate({ id: todo.id }),
+      todo,
     })),
     ...(data?.reminders ?? []).map((reminder) => ({
       key: `reminder:${reminder.id}`,
@@ -236,6 +416,7 @@ function AssistantHomeSection() {
       at: reminder.nextRunAt,
       allDay: false,
       done: reminder.repeats ? null : () => reminderDone.mutate({ id: reminder.id }),
+      todo: null,
     })),
     ...(data?.events ?? []).map((event) => ({
       key: `event:${event.at}:${event.title}`,
@@ -243,17 +424,34 @@ function AssistantHomeSection() {
       at: event.at,
       allDay: event.allDay,
       done: "event" as const,
+      todo: null,
     })),
   ].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
   return (
     <section className="flex flex-col rounded-xl bg-surface-recessed px-4 py-2">
       {data?.habits.map((habit) => (
-        <HabitRow key={habit.id} habit={habit} onToggle={() => habitToggle.mutate({ id: habit.id })} />
+        <HabitRow key={habit.id} habit={habit} onToggleDay={(day) => habitToggle.mutate({ id: habit.id, day })} />
       ))}
       {data === undefined ? null : items.length === 0 ? (
         <p className="flex h-8 items-center text-sm text-muted-foreground">Nothing due today or tomorrow.</p>
       ) : (
-        items.map((item) => <AgendaRow key={item.key} item={item} onOpen={openAssistant} />)
+        items.map((item) => (
+          <AgendaRow
+            key={item.key}
+            item={item}
+            checked={checked.has(item.key)}
+            expanded={expanded === item.key}
+            onToggle={() => toggle(item)}
+            onExpand={() => setExpanded(expanded === item.key ? null : item.key)}
+            onOpen={openAssistant}
+            onSave={(change) => {
+              if (item.todo !== null) void todoUpdate.mutate({ id: item.todo.id, ...change });
+            }}
+            onDelete={() => {
+              if (item.todo !== null) void todoDelete.mutate({ id: item.todo.id });
+            }}
+          />
+        ))
       )}
       <button type="button" className={`${ROW_CLASS} text-muted-foreground hover:text-foreground`} onClick={openAssistant}>
         <span className="flex size-4 shrink-0 items-center justify-center">
@@ -268,9 +466,20 @@ function AssistantHomeSection() {
           {data.news.map((line) => (
             <li key={line} className="flex gap-2">
               <Icon name="News01" aria-hidden className="mt-px size-3.5 shrink-0" />
-              <span className="min-w-0">{line}</span>
+              <span className="min-w-0 flex-1 break-words">{line}</span>
             </li>
           ))}
+          <li>
+            <button
+              type="button"
+              disabled={newsRefresh.isPending}
+              onClick={() => void newsRefresh.mutate({})}
+              className="-mx-1 flex items-center gap-2 rounded-md px-1 py-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <Icon name="Refresh" aria-hidden className="size-3.5 shrink-0" />
+              {newsRefresh.isPending ? "Pedindo novas notícias…" : "Trocar notícias"}
+            </button>
+          </li>
         </ul>
       ) : null}
     </section>

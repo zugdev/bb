@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   completeTodo,
+  todoSchema,
   formatUpcoming,
   habitProgress,
   homeEvents,
@@ -55,9 +56,9 @@ describe("formatUpcoming", () => {
 describe("to-dos", () => {
   const day = 86_400_000;
   const todos = [
-    { id: "someday", title: "Read the RFC", dueAt: null, doneAt: null },
-    { id: "rent", title: "Pay rent", dueAt: 20 * day, doneAt: null },
-    { id: "old", title: "Renew passport", dueAt: null, doneAt: 1 },
+    { id: "someday", title: "Read the RFC", dueAt: null, doneAt: null, notes: "" },
+    { id: "rent", title: "Pay rent", dueAt: 20 * day, doneAt: null, notes: "" },
+    { id: "old", title: "Renew passport", dueAt: null, doneAt: 1, notes: "" },
   ];
 
   it("lists open to-dos with a due date first, soonest first", () => {
@@ -71,6 +72,10 @@ describe("to-dos", () => {
       ["rent", 10 * day],
     ]);
     expect(() => completeTodo(todos, "missing", 0)).toThrow("missing");
+  });
+
+  it("reads to-dos stored before notes existed with empty notes", () => {
+    expect(todoSchema.parse({ id: "a", title: "Vacinar", dueAt: null, doneAt: null }).notes).toBe("");
   });
 });
 
