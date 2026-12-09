@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   definePluginApp,
   experimental_Icon as Icon,
@@ -104,8 +104,17 @@ function FinanceLine({ finance }: { finance: FinanceHome }) {
   );
 }
 
-function AgendaRow({ item, onOpen }: { item: AgendaItem; onOpen: () => void }) {
-  const [checked, setChecked] = useState(false);
+function AgendaRow({
+  item,
+  checked,
+  onToggle,
+  onOpen,
+}: {
+  item: AgendaItem;
+  checked: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+}) {
   const title = (
     <span className={`min-w-0 flex-1 truncate transition-colors ${checked ? "text-muted-foreground line-through" : ""}`}>
       {item.title}
@@ -130,11 +139,7 @@ function AgendaRow({ item, onOpen }: { item: AgendaItem; onOpen: () => void }) {
         <input
           type="checkbox"
           checked={checked}
-          disabled={checked}
-          onChange={() => {
-            setChecked(true);
-            done().catch(() => setChecked(false));
-          }}
+          onChange={onToggle}
           className={CHECKBOX_CLASS}
         />
         <Icon
@@ -222,6 +227,23 @@ function AssistantHomeSection() {
     method: "assistant.reminderDone",
   });
   const openAssistant = () => navigate.toPluginPanel("assistant");
+  const [checked, setChecked] = useState<ReadonlyMap<string, AgendaItem>>(new Map());
+  const checkedRef = useRef(checked);
+  checkedRef.current = checked;
+  useEffect(
+    () => () => {
+      for (const item of checkedRef.current.values()) {
+        if (typeof item.done === "function") void item.done();
+      }
+    },
+    [],
+  );
+  const toggle = (item: AgendaItem) =>
+    setChecked((current) => {
+      const next = new Map(current);
+      if (!next.delete(item.key)) next.set(item.key, item);
+      return next;
+    });
   const items: AgendaItem[] = [
     ...(data?.todos ?? []).map((todo) => ({
       key: `todo:${todo.id}`,
@@ -253,7 +275,15 @@ function AssistantHomeSection() {
       {data === undefined ? null : items.length === 0 ? (
         <p className="flex h-8 items-center text-sm text-muted-foreground">Nothing due today or tomorrow.</p>
       ) : (
-        items.map((item) => <AgendaRow key={item.key} item={item} onOpen={openAssistant} />)
+        items.map((item) => (
+          <AgendaRow
+            key={item.key}
+            item={item}
+            checked={checked.has(item.key)}
+            onToggle={() => toggle(item)}
+            onOpen={openAssistant}
+          />
+        ))
       )}
       <button type="button" className={`${ROW_CLASS} text-muted-foreground hover:text-foreground`} onClick={openAssistant}>
         <span className="flex size-4 shrink-0 items-center justify-center">
