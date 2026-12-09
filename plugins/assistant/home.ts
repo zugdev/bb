@@ -89,9 +89,7 @@ export function parseDollarQuote(body: unknown): Dollar {
 }
 
 export const financeHomeSchema = z.object({
-  checking: z.number().nullable(),
-  checkingDay: z.string().nullable(),
-  bill: z.object({ account: z.string(), total: z.number(), dueDate: z.string() }).nullable(),
+  bill: z.object({ account: z.string(), total: z.number(), dueDate: z.string() }),
 });
 export type FinanceHome = z.infer<typeof financeHomeSchema>;
 

@@ -507,16 +507,9 @@ export default async function plugin(bb: BbPluginApi) {
 
   async function financeHome() {
     try {
-      const [{ accounts }, faturas] = await Promise.all([financeData(), readFaturas()]);
       const today = localDay(Date.now());
-      const checking = accounts.filter((account) => !account.card && account.balance !== null);
-      const bill = faturas.filter((fatura) => fatura.dueDate >= today).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0] ?? null;
-      if (checking.length === 0 && bill === null) return null;
-      return {
-        checking: checking.length === 0 ? null : checking.reduce((sum, account) => sum + account.balance!, 0),
-        checkingDay: checking.map((account) => account.balanceDay ?? "").sort()[0] || null,
-        bill: bill === null ? null : { account: bill.card, total: bill.total, dueDate: bill.dueDate },
-      };
+      const bill = (await readFaturas()).filter((fatura) => fatura.dueDate >= today).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+      return bill === undefined ? null : { bill: { account: bill.card, total: bill.total, dueDate: bill.dueDate } };
     } catch (error) {
       bb.log.warn(`could not load finance for the home card: ${String(error)}`);
       return null;
@@ -551,7 +544,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   function financeCheckPrompt(now: Date): string {
     const parts = [
-      "Daily money check. Call finance_accounts. Notify the user if an upcoming fatura is due within 3 days and finance_transactions shows no payment for it, or if a checking balance is below a fatura due in the next 5 days. Otherwise reply with one line and no notification.",
+      "Daily money check. Call finance_accounts. Notify the user if an upcoming fatura is due within 3 days and finance_transactions shows no payment for it. Ignore checking balances, since the user keeps their money in a CDB. Otherwise reply with one line and no notification.",
     ];
     if (now.getDay() === 1) {
       parts.push(
