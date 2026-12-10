@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   definePluginApp,
   experimental_Icon as Icon,
@@ -17,6 +17,7 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "@bb/shared-ui/button";
 import { Textarea } from "@bb/shared-ui/textarea";
+import { cn } from "@bb/shared-ui/lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,6 +25,12 @@ import {
   DropdownMenuTrigger,
 } from "@bb/shared-ui/dropdown-menu";
 import { digestOutput } from "./digest";
+import {
+  groupByProject,
+  URGENCY_LABELS,
+  urgencyOf,
+  type Urgency,
+} from "./priority";
 
 const MANAGER_PANEL_PATH = "manager";
 
@@ -56,14 +63,22 @@ const QUICK_REPLIES = [
   },
 ];
 
-function needsYou(thread: PluginSidebarThread, now: number): boolean {
+interface WaitingThread {
+  thread: PluginSidebarThread;
+  indicator: string;
+}
+
+function waitingIndicator(
+  thread: PluginSidebarThread,
+  now: number,
+): string | null {
   if (
     thread.parentThreadId !== null ||
     thread.archivedAt !== null ||
     thread.isHidden ||
     (thread.experimental_snoozedUntil ?? 0) > now
   ) {
-    return false;
+    return null;
   }
   const status = experimental_resolveThreadStatus({
     thread,
@@ -71,31 +86,58 @@ function needsYou(thread: PluginSidebarThread, now: number): boolean {
     hasUnsubmittedDraft: false,
     rowStatus: null,
   });
-  return !status.isWorking;
+  if (status.indicator === "waiting-for-input") return status.indicator;
+  return status.isWorking ? null : status.indicator;
 }
 
 function useWaitingThreads() {
   const { threads, projects } = experimental_useSidebarThreads();
   const [now] = useState(Date.now);
-  const waiting = useMemo(() => {
-    return threads
-      .filter((thread) => needsYou(thread, now))
-      .sort((a, b) => b.latestAttentionAt - a.latestAttentionAt);
-  }, [now, threads]);
+  const waiting = useMemo(
+    () =>
+      threads.flatMap((thread): WaitingThread[] => {
+        const indicator = waitingIndicator(thread, now);
+        return indicator === null ? [] : [{ thread, indicator }];
+      }),
+    [now, threads],
+  );
   return { waiting, projects };
 }
 
-function useDigest(sdk: PluginBrowserBbSdk, thread: PluginSidebarThread) {
-  const [output, setOutput] = useState<string | null | undefined>(undefined);
+function outputKey(thread: PluginSidebarThread): string {
+  return `${thread.id}:${thread.latestAttentionAt}`;
+}
+
+function useOutputs(
+  sdk: PluginBrowserBbSdk,
+  threads: readonly PluginSidebarThread[],
+): ReadonlyMap<string, string | null> {
+  const [outputs, setOutputs] = useState<ReadonlyMap<string, string | null>>(
+    new Map(),
+  );
+  const requested = useRef(new Set<string>());
   useEffect(() => {
-    const controller = new AbortController();
-    sdk.threads
-      .output({ threadId: thread.id, signal: controller.signal })
-      .then((result) => setOutput(result.output))
-      .catch(() => setOutput(null));
-    return () => controller.abort();
-  }, [sdk, thread.id, thread.latestAttentionAt]);
-  return output;
+    for (const thread of threads) {
+      const key = outputKey(thread);
+      if (requested.current.has(key)) continue;
+      requested.current.add(key);
+      sdk.threads
+        .output({ threadId: thread.id })
+        .then((result) => result.output)
+        .catch(() => null)
+        .then((output) =>
+          setOutputs((current) => new Map(current).set(key, output)),
+        );
+    }
+  }, [sdk, threads]);
+  return outputs;
+}
+
+function outputOf(
+  outputs: ReadonlyMap<string, string | null>,
+  thread: PluginSidebarThread,
+): string | null | undefined {
+  return outputs.get(outputKey(thread));
 }
 
 function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
@@ -181,15 +223,16 @@ function ThreadActions({ thread }: { thread: PluginSidebarThread }) {
 
 function ThreadCard({
   thread,
-  project,
+  output,
+  urgency,
   sdk,
 }: {
   thread: PluginSidebarThread;
-  project: PluginSidebarProject | undefined;
+  output: string | null | undefined;
+  urgency: Urgency;
   sdk: PluginBrowserBbSdk;
 }) {
   const navigate = useBbNavigate();
-  const output = useDigest(sdk, thread);
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -209,7 +252,7 @@ function ThreadCard({
     }
   };
 
-  const digest = output === undefined ? "Loading…" : digestOutput(output);
+  const digest = output === undefined ? "Loading…" : digestOutput(output).text;
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border p-3">
       <div className="flex items-center gap-2">
@@ -218,12 +261,16 @@ function ThreadCard({
           className="flex min-w-0 items-baseline gap-1 text-left text-sm hover:underline"
           onClick={() => navigate.toThread(thread.id)}
         >
-          {project === undefined ? null : (
+          {urgency === 3 ? null : (
             <span
-              className="max-w-40 shrink-0 truncate"
-              style={{ color: project.experimental_color }}
+              className={cn(
+                "shrink-0 rounded-full px-1.5 text-xs",
+                urgency === 1
+                  ? "bg-destructive/15 text-destructive"
+                  : "bg-primary/15 text-primary",
+              )}
             >
-              {project.name} /
+              {URGENCY_LABELS[urgency]}
             </span>
           )}
           <span className="truncate font-medium">{thread.displayTitle}</span>
@@ -290,9 +337,11 @@ function ThreadCard({
 function NudgeAllButton({
   sdk,
   threads,
+  label,
 }: {
   sdk: PluginBrowserBbSdk;
   threads: readonly PluginSidebarThread[];
+  label: string;
 }) {
   const [state, setState] = useState<"idle" | "confirm" | "sending">("idle");
   const [failed, setFailed] = useState(0);
@@ -339,16 +388,53 @@ function NudgeAllButton({
           onClick={() => setState("confirm")}
         >
           <Icon name="Play" className="size-3.5" />
-          {state === "sending" ? "Nudging…" : "Nudge all"}
+          {state === "sending" ? "Nudging…" : label}
         </Button>
       )}
     </span>
   );
 }
 
+function ProjectHeading({
+  project,
+  count,
+  children,
+}: {
+  project: PluginSidebarProject | undefined;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-medium">
+      <span style={{ color: project?.experimental_color }}>
+        {project?.name ?? "Other"}
+      </span>
+      <span className="text-muted-foreground">{count}</span>
+      {children}
+    </h2>
+  );
+}
+
 function ManagerPanel() {
   const sdk = useSdk();
   const { waiting, projects } = useWaitingThreads();
+  const threads = useMemo(() => waiting.map(({ thread }) => thread), [waiting]);
+  const outputs = useOutputs(sdk, threads);
+  const groups = useMemo(
+    () =>
+      groupByProject(
+        waiting.map(({ thread, indicator }) => {
+          const output = outputOf(outputs, thread) ?? null;
+          return {
+            item: thread,
+            projectId: thread.projectId,
+            urgency: urgencyOf(indicator, digestOutput(output).asksQuestion),
+            waitingSince: thread.latestAttentionAt,
+          };
+        }),
+      ),
+    [outputs, waiting],
+  );
   return (
     <div className="mx-auto flex h-full w-full max-w-3xl flex-col gap-3 overflow-y-auto p-4">
       <h1 className="flex items-center gap-2 text-lg font-medium">
@@ -357,21 +443,38 @@ function ManagerPanel() {
         <span className="text-sm text-muted-foreground">
           {waiting.length} waiting on you
         </span>
-        <NudgeAllButton sdk={sdk} threads={waiting} />
+        <NudgeAllButton sdk={sdk} threads={threads} label="Nudge all" />
       </h1>
       {waiting.length === 0 ? (
         <p className="text-sm text-muted-foreground">All caught up.</p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {waiting.map((thread) => (
-            <ThreadCard
-              key={thread.id}
-              thread={thread}
-              project={projects.find((p) => p.id === thread.projectId)}
-              sdk={sdk}
-            />
-          ))}
-        </ul>
+        groups.map((group) => (
+          <section key={group.projectId} className="flex flex-col gap-2">
+            <ProjectHeading
+              project={projects.find(
+                (project) => project.id === group.projectId,
+              )}
+              count={group.entries.length}
+            >
+              <NudgeAllButton
+                sdk={sdk}
+                threads={group.entries.map((entry) => entry.item)}
+                label="Nudge project"
+              />
+            </ProjectHeading>
+            <ul className="flex flex-col gap-3">
+              {group.entries.map(({ item: thread, urgency }) => (
+                <ThreadCard
+                  key={thread.id}
+                  thread={thread}
+                  output={outputOf(outputs, thread)}
+                  urgency={urgency}
+                  sdk={sdk}
+                />
+              ))}
+            </ul>
+          </section>
+        ))
       )}
     </div>
   );
