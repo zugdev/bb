@@ -27,7 +27,19 @@ import { digestOutput } from "./digest";
 
 const MANAGER_PANEL_PATH = "manager";
 
+const NUDGE_TEXT =
+  "I'm not around, so keep this moving without me. If you asked me something, pick the option you'd recommend and go. If that choice is destructive, outward facing or really mine to make, leave it and work on what doesn't depend on it: research the open questions, verify what you built, review your diff, add tests or tighten the plan. Only stop when nothing useful is left, and then tell me the blocker in one line.";
+
+function sendText(sdk: PluginBrowserBbSdk, threadId: string, text: string) {
+  return sdk.threads.send({
+    threadId,
+    input: [{ type: "text", text, mentions: [] }],
+    mode: "auto",
+  });
+}
+
 const QUICK_REPLIES = [
+  { label: "Nudge", text: NUDGE_TEXT },
   { label: "Ready?", text: "Is this ready, or is there more to do?" },
   { label: "Keep going", text: "Keep going." },
   {
@@ -188,11 +200,7 @@ function ThreadCard({
     setSending(true);
     setError(null);
     try {
-      await sdk.threads.send({
-        threadId: thread.id,
-        input: [{ type: "text", text, mentions: [] }],
-        mode: "auto",
-      });
+      await sendText(sdk, thread.id, text);
       setDraft("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -279,6 +287,65 @@ function ThreadCard({
   );
 }
 
+function NudgeAllButton({
+  sdk,
+  threads,
+}: {
+  sdk: PluginBrowserBbSdk;
+  threads: readonly PluginSidebarThread[];
+}) {
+  const [state, setState] = useState<"idle" | "confirm" | "sending">("idle");
+  const [failed, setFailed] = useState(0);
+  const nudgeAll = async () => {
+    setState("sending");
+    const results = await Promise.allSettled(
+      threads.map((thread) => sendText(sdk, thread.id, NUDGE_TEXT)),
+    );
+    setFailed(results.filter((result) => result.status === "rejected").length);
+    setState("idle");
+  };
+  return (
+    <span className="ml-auto flex items-center gap-2 text-xs font-normal">
+      {failed === 0 ? null : (
+        <span className="text-destructive">{failed} failed</span>
+      )}
+      {state === "confirm" ? (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            onClick={() => setState("idle")}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            onClick={() => void nudgeAll()}
+          >
+            Nudge {threads.length} threads
+          </Button>
+        </>
+      ) : (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1.5 px-2 text-xs"
+          disabled={state === "sending" || threads.length === 0}
+          onClick={() => setState("confirm")}
+        >
+          <Icon name="Play" className="size-3.5" />
+          {state === "sending" ? "Nudging…" : "Nudge all"}
+        </Button>
+      )}
+    </span>
+  );
+}
+
 function ManagerPanel() {
   const sdk = useSdk();
   const { waiting, projects } = useWaitingThreads();
@@ -290,6 +357,7 @@ function ManagerPanel() {
         <span className="text-sm text-muted-foreground">
           {waiting.length} waiting on you
         </span>
+        <NudgeAllButton sdk={sdk} threads={waiting} />
       </h1>
       {waiting.length === 0 ? (
         <p className="text-sm text-muted-foreground">All caught up.</p>
