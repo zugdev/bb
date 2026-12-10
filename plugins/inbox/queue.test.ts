@@ -27,6 +27,24 @@ const ids = (threads: readonly { id: string }[]) =>
   threads.map((thread) => thread.id);
 
 describe("inboxSections", () => {
+  it("groups each section by project, ordering projects by their first thread", () => {
+    const sections = inboxSections(
+      [
+        idle("bb-new", 40, { projectId: "bb" }),
+        idle("haven-old", 10, { projectId: "haven" }),
+        idle("bb-old", 20, { projectId: "bb" }),
+        idle("haven-new", 30, { projectId: "haven" }),
+      ],
+      NOW,
+    );
+    expect(ids(sections.needsYou)).toEqual([
+      "haven-old",
+      "haven-new",
+      "bb-old",
+      "bb-new",
+    ]);
+  });
+
   it("lists every idle top-level thread as waiting, oldest first", () => {
     const sections = inboxSections(
       [
