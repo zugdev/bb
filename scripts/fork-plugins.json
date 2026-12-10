@@ -12,6 +12,7 @@
     "plugins/keep-awake-toggle",
     "plugins/focus-mode",
     "plugins/thread-finder",
-    "plugins/btw"
+    "plugins/btw",
+    "plugins/haven-dev-perf"
   ]
 }
