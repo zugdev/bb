@@ -1,0 +1,37 @@
+{
+  "name": "bb-plugin-haven-dev-perf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Collects haven dev server timings from .devlogs and reports regressions daily.",
+  "engines": {
+    "bb": ">=0.0",
+    "bbPluginSdk": ">=0.6.88"
+  },
+  "bb": {
+    "name": "Haven dev perf",
+    "description": "Collects haven dev server timings from .devlogs and reports regressions daily.",
+    "branding": {
+      "icon": "ChartColumn"
+    },
+    "server": "./server.ts",
+    "host": "./host.ts"
+  },
+  "scripts": {
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsrs --noEmit",
+    "lint": "oxlint --ignore-pattern node_modules --ignore-pattern dist ."
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "workspace:*",
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.0.0",
+    "better-sqlite3": "12.10.0",
+    "tsrs": "0.18.0-ts7.1.0-dev.20260929",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^4.1.1"
+  }
+}
