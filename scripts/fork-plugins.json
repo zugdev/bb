@@ -14,6 +14,7 @@
     "plugins/thread-finder",
     "plugins/btw",
     "plugins/haven-cleanup",
-    "plugins/haven-dev-perf"
+    "plugins/haven-dev-perf",
+    "plugins/manager"
   ]
 }
