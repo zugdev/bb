@@ -13,6 +13,7 @@
     "plugins/focus-mode",
     "plugins/thread-finder",
     "plugins/btw",
+    "plugins/haven-cleanup",
     "plugins/haven-dev-perf"
   ]
 }
