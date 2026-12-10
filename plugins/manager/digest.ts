@@ -15,8 +15,13 @@ function clip(text: string): string {
     : `${flat.slice(0, MAX_DIGEST_CHARS - 1).trimEnd()}…`;
 }
 
-export function digestOutput(output: string | null): string {
-  if (output === null) return "";
+export interface Digest {
+  text: string;
+  asksQuestion: boolean;
+}
+
+export function digestOutput(output: string | null): Digest {
+  if (output === null) return { text: "", asksQuestion: false };
   const paragraphs = plainText(output)
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
@@ -25,5 +30,10 @@ export function digestOutput(output: string | null): string {
   const questionIndex = tail.findLastIndex((paragraph) =>
     paragraph.includes("?"),
   );
-  return clip(tail.slice(questionIndex === -1 ? -1 : questionIndex).join(" · "));
+  return {
+    text: clip(
+      tail.slice(questionIndex === -1 ? -1 : questionIndex).join(" · "),
+    ),
+    asksQuestion: questionIndex !== -1,
+  };
 }
