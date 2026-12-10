@@ -6,13 +6,21 @@ import {
   experimental_useSidebarThreads,
   useBbNavigate,
   useSdk,
+  experimental_useThreadActions,
   type ExperimentalBadge,
+  type PluginThreadActionTarget,
   type PluginBrowserBbSdk,
   type PluginSidebarProject,
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "@bb/shared-ui/button";
 import { Textarea } from "@bb/shared-ui/textarea";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@bb/shared-ui/dropdown-menu";
 import { digestOutput } from "./digest";
 
 const QUICK_REPLIES = [
@@ -22,8 +30,14 @@ const QUICK_REPLIES = [
     label: "Review & prep",
     text: "Do a round of review on your changes, fix what you find, and prep it to land.",
   },
-  { label: "/simplify", text: "/simplify" },
-  { label: "/code-review", text: "/code-review" },
+  {
+    label: "Simplify",
+    text: "Look over your diff for anything you can delete or simplify, and apply it.",
+  },
+  {
+    label: "Wrap up",
+    text: "Wrap up: commit, push and open the PR, then tell me what's left for me.",
+  },
 ];
 
 function needsYou(thread: PluginSidebarThread, now: number): boolean {
@@ -68,6 +82,76 @@ function useDigest(sdk: PluginBrowserBbSdk, thread: PluginSidebarThread) {
   return output;
 }
 
+function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
+  return {
+    id: thread.id,
+    projectId: thread.projectId,
+    parentThreadId: thread.parentThreadId,
+    parentNotifications: thread.parentNotifications,
+    archivedAt: thread.archivedAt,
+    pinnedAt: thread.pinnedAt,
+    sectionId: thread.sectionId,
+    isUnread: thread.isUnread,
+    status: thread.status,
+    environment:
+      thread.environment?.id == null
+        ? null
+        : { id: thread.environment.id, path: thread.environment.path },
+  };
+}
+
+const ACTION_BUTTON_CLASS = "h-7 gap-1.5 px-2 text-xs";
+
+function ThreadActions({ thread }: { thread: PluginSidebarThread }) {
+  const target = useMemo(() => actionTarget(thread), [thread]);
+  const [snooze, archive] = experimental_useThreadActions(target, {
+    keys: ["bb--core/snooze", "bb--core/archive"],
+  });
+  const choices = snooze?.action.choices;
+  return (
+    <div className="ml-auto flex shrink-0 gap-1">
+      {snooze === undefined || choices === undefined ? null : (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={ACTION_BUTTON_CLASS}
+            >
+              <Icon name="AlarmClock" className="size-3.5" />
+              Snooze
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {choices.items.map((choice) => (
+              <DropdownMenuItem
+                key={choice.id}
+                onSelect={() => void snooze.action.run(choice.id)}
+              >
+                {choice.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {archive === undefined ? null : (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={ACTION_BUTTON_CLASS}
+          disabled={archive.action.disabled}
+          onClick={() => void archive.action.run()}
+        >
+          <Icon name="Archive" className="size-3.5" />
+          Archive
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function ThreadCard({
   thread,
   project,
@@ -105,21 +189,24 @@ function ThreadCard({
   const digest = output === undefined ? "Loading…" : digestOutput(output);
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border p-3">
-      <button
-        type="button"
-        className="flex min-w-0 items-baseline gap-1 text-left text-sm"
-        onClick={() => navigate.toThread(thread.id)}
-      >
-        {project === undefined ? null : (
-          <span
-            className="max-w-40 shrink-0 truncate"
-            style={{ color: project.experimental_color }}
-          >
-            {project.name} /
-          </span>
-        )}
-        <span className="truncate font-medium">{thread.displayTitle}</span>
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="flex min-w-0 items-baseline gap-1 text-left text-sm"
+          onClick={() => navigate.toThread(thread.id)}
+        >
+          {project === undefined ? null : (
+            <span
+              className="max-w-40 shrink-0 truncate"
+              style={{ color: project.experimental_color }}
+            >
+              {project.name} /
+            </span>
+          )}
+          <span className="truncate font-medium">{thread.displayTitle}</span>
+        </button>
+        <ThreadActions thread={thread} />
+      </div>
       <button
         type="button"
         className="whitespace-pre-wrap text-left text-sm text-muted-foreground"
