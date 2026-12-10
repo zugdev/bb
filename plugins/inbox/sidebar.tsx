@@ -450,7 +450,7 @@ function InboxRow({
         data-thread-id={thread.id}
         aria-current={isCurrent ? "true" : undefined}
         className={cn(
-          "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-sm transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex w-full min-w-0 items-center gap-2 min-h-8 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           isCurrent && "bg-sidebar-accent",
         )}
         onClick={onOpen}
