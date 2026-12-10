@@ -28,6 +28,7 @@ import {
 import {
   arrivedAt,
   formatSnoozeWake,
+  groupByProject,
   liveThreadDescendants,
   threadDot,
   type InboxSections,
@@ -155,30 +156,45 @@ export function InboxSidebarList({
               />
             </button>
             {isCollapsed ? null : (
-              <ul className="flex flex-col">
-                {sectionThreads.map((thread) => (
-                  <InboxRow
-                    key={thread.id}
-                    thread={thread}
-                    projects={projects}
-                    isCurrent={thread.id === activeThreadId}
-                    trailing={
-                      spec.key === "snoozed" &&
-                      thread.experimental_snoozedUntil !== null
-                        ? formatSnoozeWake(
-                            thread.experimental_snoozedUntil,
-                            now,
-                          )
-                        : formatCompactRelativeTime({
-                            timestamp: arrivedAt(thread),
-                            now,
-                          })
-                    }
-                    dot={threadDot(thread, descendants)}
-                    onOpen={(event) => open(thread, event)}
-                  />
+              <div className="flex flex-col gap-1">
+                {groupByProject(sectionThreads).map((group) => (
+                  <div key={group.projectId}>
+                    <div className="flex items-center gap-1.5 px-2 pt-1 text-2xs">
+                      <InboxProjectLabel
+                        projectId={group.projectId}
+                        projects={projects}
+                      />
+                      <span className="tabular-nums text-muted-foreground">
+                        {group.threads.length}
+                      </span>
+                    </div>
+                    <ul className="flex flex-col">
+                      {group.threads.map((thread) => (
+                        <InboxRow
+                          key={thread.id}
+                          thread={thread}
+                          projects={null}
+                          isCurrent={thread.id === activeThreadId}
+                          trailing={
+                            spec.key === "snoozed" &&
+                            thread.experimental_snoozedUntil !== null
+                              ? formatSnoozeWake(
+                                  thread.experimental_snoozedUntil,
+                                  now,
+                                )
+                              : formatCompactRelativeTime({
+                                  timestamp: arrivedAt(thread),
+                                  now,
+                                })
+                          }
+                          dot={threadDot(thread, descendants)}
+                          onOpen={(event) => open(thread, event)}
+                        />
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
             )}
           </section>
         );
@@ -198,18 +214,30 @@ const TOOL_PANEL_IDS = ["assistant/finances"];
 const TOOLS_OPEN_STORAGE_KEY = "bb.inbox.toolsOpen";
 
 function ToolsGroup() {
-  const [open, setOpen] = useState(() => localStorage.getItem(TOOLS_OPEN_STORAGE_KEY) === "true");
+  const [open, setOpen] = useState(
+    () => localStorage.getItem(TOOLS_OPEN_STORAGE_KEY) === "true",
+  );
   const navigation = experimental_useSidebarNavigation();
-  const panels = navigation.items.filter((item) => TOOL_PANEL_IDS.includes(item.id));
+  const panels = navigation.items.filter((item) =>
+    TOOL_PANEL_IDS.includes(item.id),
+  );
   const toggle = () => {
     localStorage.setItem(TOOLS_OPEN_STORAGE_KEY, String(!open));
     setOpen(!open);
   };
   return (
     <section aria-label="Tools">
-      <button type="button" aria-expanded={open} className={SECTION_BUTTON_CLASS} onClick={toggle}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className={SECTION_BUTTON_CLASS}
+        onClick={toggle}
+      >
         <span className="truncate">Tools</span>
-        <Icon name={open ? "ChevronDown" : "ChevronRight"} className="ml-auto size-3.5" />
+        <Icon
+          name={open ? "ChevronDown" : "ChevronRight"}
+          className="ml-auto size-3.5"
+        />
       </button>
       {open ? (
         <div className="flex flex-col">
@@ -218,11 +246,25 @@ function ToolsGroup() {
             <button
               key={item.id}
               type="button"
-              aria-current={navigation.activeItemId === item.id ? "page" : undefined}
-              className={cn(SECTION_BUTTON_CLASS, "aria-[current=page]:bg-state-active")}
-              onClick={() => navigation.actions.activate(item.id, { target: "current" })}
+              aria-current={
+                navigation.activeItemId === item.id ? "page" : undefined
+              }
+              className={cn(
+                SECTION_BUTTON_CLASS,
+                "aria-[current=page]:bg-state-active",
+              )}
+              onClick={() =>
+                navigation.actions.activate(item.id, { target: "current" })
+              }
             >
-              <Icon name={item.icon.kind === "plugin" && item.icon.icon !== null ? item.icon.icon : "Inbox"} className="size-3.5 text-muted-foreground" />
+              <Icon
+                name={
+                  item.icon.kind === "plugin" && item.icon.icon !== null
+                    ? item.icon.icon
+                    : "Inbox"
+                }
+                className="size-3.5 text-muted-foreground"
+              />
               <span className="truncate">{item.label}</span>
             </button>
           ))}
@@ -288,7 +330,7 @@ function ArchivedThreads({
             thread.parentThreadId === null &&
             !thread.isHidden,
         )
-        .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0)),
+        .sort((a, b) => b.updatedAt - a.updatedAt),
     [threads],
   );
   const [visibleCount, setVisibleCount] = useState(ARCHIVED_INBOX_STEP);
@@ -319,7 +361,7 @@ function ArchivedThreads({
           projects={projects}
           isCurrent={thread.id === activeThreadId}
           trailing={formatCompactRelativeTime({
-            timestamp: thread.archivedAt ?? thread.updatedAt,
+            timestamp: thread.updatedAt,
             now,
           })}
           dot={threadDot(thread, descendants)}
@@ -394,7 +436,7 @@ function InboxRow({
   onOpen,
 }: {
   thread: PluginSidebarThread;
-  projects: readonly PluginSidebarProject[];
+  projects: readonly PluginSidebarProject[] | null;
   isCurrent: boolean;
   trailing: string;
   dot: ThreadDot | null;
@@ -417,11 +459,13 @@ function InboxRow({
           <ThreadStatusDot dot={dot} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <InboxProjectLabel
-            projectId={thread.projectId}
-            projects={projects}
-            className="text-2xs leading-4"
-          />
+          {projects === null ? null : (
+            <InboxProjectLabel
+              projectId={thread.projectId}
+              projects={projects}
+              className="text-2xs leading-4"
+            />
+          )}
           <span className="flex min-w-0 items-center gap-1">
             <span className="truncate">{thread.displayTitle}</span>
             {thread.experimental_incognito ? (
