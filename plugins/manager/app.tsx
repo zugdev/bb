@@ -5,8 +5,10 @@ import {
   experimental_resolveThreadStatus,
   experimental_useSidebarThreads,
   useBbNavigate,
+  type BbNavigate,
   useSdk,
   experimental_useThreadActions,
+  Markdown,
   type ExperimentalBadge,
   type PluginThreadActionTarget,
   type PluginBrowserBbSdk,
@@ -22,6 +24,8 @@ import {
   DropdownMenuTrigger,
 } from "@bb/shared-ui/dropdown-menu";
 import { digestOutput } from "./digest";
+
+const MANAGER_PANEL_PATH = "manager";
 
 const QUICK_REPLIES = [
   { label: "Ready?", text: "Is this ready, or is there more to do?" },
@@ -103,6 +107,7 @@ function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
 const ACTION_BUTTON_CLASS = "h-7 gap-1.5 px-2 text-xs";
 
 function ThreadActions({ thread }: { thread: PluginSidebarThread }) {
+  const navigate = useBbNavigate();
   const target = useMemo(() => actionTarget(thread), [thread]);
   const [snooze, archive] = experimental_useThreadActions(target, {
     keys: ["bb--core/snooze", "bb--core/archive"],
@@ -110,6 +115,16 @@ function ThreadActions({ thread }: { thread: PluginSidebarThread }) {
   const choices = snooze?.action.choices;
   return (
     <div className="ml-auto flex shrink-0 gap-1">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={ACTION_BUTTON_CLASS}
+        onClick={() => navigate.toThread(thread.id)}
+      >
+        <Icon name="ArrowUpRight" className="size-3.5" />
+        Open
+      </Button>
       {snooze === undefined || choices === undefined ? null : (
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
@@ -192,7 +207,7 @@ function ThreadCard({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          className="flex min-w-0 items-baseline gap-1 text-left text-sm"
+          className="flex min-w-0 items-baseline gap-1 text-left text-sm hover:underline"
           onClick={() => navigate.toThread(thread.id)}
         >
           {project === undefined ? null : (
@@ -207,13 +222,28 @@ function ThreadCard({
         </button>
         <ThreadActions thread={thread} />
       </div>
-      <button
-        type="button"
-        className="whitespace-pre-wrap text-left text-sm text-muted-foreground"
-        onClick={() => setExpanded(!expanded)}
-      >
-        {expanded && output ? output : digest || "No reply yet."}
-      </button>
+      {expanded && output ? (
+        <div className="max-h-96 overflow-y-auto rounded-md bg-muted/40 p-2">
+          <Markdown content={output} className="text-sm" />
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {digest || "No reply yet."}
+        </p>
+      )}
+      {output ? (
+        <button
+          type="button"
+          className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          onClick={() => setExpanded(!expanded)}
+        >
+          <Icon
+            name={expanded ? "ChevronUp" : "ChevronDown"}
+            className="size-3.5"
+          />
+          {expanded ? "Collapse" : "Full reply"}
+        </button>
+      ) : null}
       <div className="flex flex-wrap gap-1">
         {QUICK_REPLIES.map((reply) => (
           <Button
@@ -233,7 +263,7 @@ function ThreadCard({
         rows={1}
         className="min-h-9 resize-none"
         value={draft}
-        placeholder="Reply… (Enter to send)"
+        placeholder="Reply…"
         disabled={sending}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
@@ -284,13 +314,36 @@ function useManagerBadge(): ExperimentalBadge | null {
   return count === 0 ? null : { count, label: `${count} waiting on you` };
 }
 
+let navigateFromApp: BbNavigate | null = null;
+
+function NavigateCapture() {
+  const navigate = useBbNavigate();
+  useEffect(() => {
+    navigateFromApp = navigate;
+    return () => {
+      navigateFromApp = null;
+    };
+  }, [navigate]);
+  return null;
+}
+
 export default definePluginApp((app) => {
   app.slots.navPanel({
     id: "manager",
     title: "Manager",
     icon: "LayoutList",
-    path: "manager",
+    path: MANAGER_PANEL_PATH,
     component: ManagerPanel,
     experimental_useBadge: useManagerBadge,
+  });
+  app.slots.experimental_appOverlay({
+    id: "manager-navigate",
+    component: NavigateCapture,
+  });
+  app.commands.register({
+    id: "open",
+    title: "Open Manager",
+    defaultShortcut: { key: "j", mod: true },
+    run: () => navigateFromApp?.toPluginPanel(MANAGER_PANEL_PATH),
   });
 });
