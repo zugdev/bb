@@ -113,13 +113,48 @@ export function inboxSections(
     else if (dot === "working") sections.working.push(thread);
     else idle.push(thread);
   }
-  sections.needsYou = [...needsAnswer.sort(byArrival), ...idle.sort(byArrival)];
-  sections.working.sort((a, b) => b.updatedAt - a.updatedAt);
-  sections.snoozed.sort(
-    (a, b) =>
-      (a.experimental_snoozedUntil ?? 0) - (b.experimental_snoozedUntil ?? 0),
-  );
-  return sections;
+  return {
+    needsYou: projectOrdered([
+      ...needsAnswer.sort(byArrival),
+      ...idle.sort(byArrival),
+    ]),
+    working: projectOrdered(
+      sections.working.sort((a, b) => b.updatedAt - a.updatedAt),
+    ),
+    snoozed: projectOrdered(
+      sections.snoozed.sort(
+        (a, b) =>
+          (a.experimental_snoozedUntil ?? 0) -
+          (b.experimental_snoozedUntil ?? 0),
+      ),
+    ),
+  };
+}
+
+export interface ProjectGroup {
+  projectId: string;
+  threads: PluginSidebarThread[];
+}
+
+export function groupByProject(
+  threads: readonly PluginSidebarThread[],
+): ProjectGroup[] {
+  const groups = new Map<string, PluginSidebarThread[]>();
+  for (const thread of threads) {
+    const group = groups.get(thread.projectId);
+    if (group === undefined) groups.set(thread.projectId, [thread]);
+    else group.push(thread);
+  }
+  return [...groups].map(([projectId, grouped]) => ({
+    projectId,
+    threads: grouped,
+  }));
+}
+
+function projectOrdered(
+  threads: readonly PluginSidebarThread[],
+): PluginSidebarThread[] {
+  return groupByProject(threads).flatMap((group) => group.threads);
 }
 
 export function inboxQueue(sections: InboxSections): PluginSidebarThread[] {
