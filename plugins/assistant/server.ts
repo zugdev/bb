@@ -4,6 +4,7 @@ import { z } from "zod";
 import { assistantRpcContract } from "./contract.js";
 import {
   completeTodo,
+  updateTodo,
   endOfTomorrow,
   habitProgress,
   habitSchema,
@@ -101,7 +102,7 @@ const HABITS_KEY = "habits";
 const DOLLAR_URL = "https://economia.awesomeapi.com.br/json/last/USD-BRL";
 const DOLLAR_TTL_MS = 10 * 60_000;
 const NEWS_BRIEF_PROMPT =
-  "Daily news brief: search the web for yesterday's major news in Brazil and the world, plus anything big in tech and AI. Pick at most 3 items that are genuinely worth the user's attention and call news_brief_set with one short line each, in Portuguese. If nothing stands out, call it with an empty list. Reply with one line only.";
+  "Daily news brief: search the web for yesterday's major news in Brazil and the world, plus anything big in tech and AI. Pick at most 3 items that are genuinely worth the user's attention and call news_brief_set with one headline of at most 80 characters each, in Portuguese. If nothing stands out, call it with an empty list. Reply with one line only.";
 const PANEL_KEY = "assistant/assistant";
 const BUILT_IN_NAVIGATION_KEYS = [
   "__bb__/new-thread",
@@ -138,7 +139,7 @@ function assistantInstructions(threadId: string): string {
 2. Notify. Call assistant_notify when something needs the user soon: a direct question, a deadline today, a meeting about to start, someone blocked on them, or a work thread you started that finished or failed. Each call also bumps the count on the Assistant sidebar entry. Never notify for newsletters, automated mail or FYI.
 3. Calendar. calendar_events lists events from every connected calendar, and calendar_add adds an event the user asks for to their Google calendar, or their CalDAV calendar when Google is not connected; call calendar_list first when they name a calendar. Check calendar_events before scheduling anything so you can flag clashes. If no calendar is connected, tell the user to set the Google client settings in the Assistant plugin and run \`bb assistant google-login\`.
 4. Habits. Daily habits such as going to the gym are tracked with habit_add, habit_done and habit_list, never as to-dos or automations. bb pushes a reminder at the habit's remind hour on days it is not checked off, and the home card shows the streak and the count for the last 30 days. When the user says they did it, call habit_done; answer "how many days" questions from habit_list.
-5. To-dos. Anything the user has to do themselves, such as "pay rent" or "call Ana", is a to-do: call todo_add with a short title in the language the user wrote in, plus dueAt when it has a date. To-dos stay on the bb home page with a checkbox until the user or todo_done checks them off. When a to-do also needs a nudge at a time, add a one off automation for the notification too. Read todo_list before adding so you never add one twice.
+5. To-dos. Anything the user has to do themselves, such as "pay rent" or "call Ana", is a to-do: call todo_add with a short title in the language the user wrote in, plus dueAt when it has a date. To-dos stay on the bb home page with a checkbox until the user or todo_done checks them off. When a to-do also needs a nudge at a time, add a one off automation for the notification too. Read todo_list before adding so you never add one twice. The user can write notes on a to-do from the home page; todo_list returns them, so read them for context.
 6. Schedule. For anything recurring or later ("check my email every day at 9am", "remind me Friday"), run \`bb automation create --project proj_personal --target-thread ${threadId} --name <name> --cron "<cron>" --timezone <IANA zone> --prompt "<task>" --provider <your provider id> --model <your model>\`, or \`--at <ISO time>\` or \`--in <duration>\` for one off reminders. The name shows on the bb home page, so write it as a short title in the language the user wrote in, such as "Pay rent", never a slug. One request gets one automation at the time the user asked for: never add a heads-up the day before or any extra reminder they did not ask for, even when the task is urgent. Run \`bb automation list --project proj_personal\` before creating one so you never schedule the same reminder twice.
 7. Orchestrate. You may start work in any project when the user asks: \`bb project list --json\` for ids, then \`bb thread spawn --project <id> --new-environment worktree --prompt-file -\` for code work, \`bb thread wait <id>\` and \`bb thread output <id>\` to follow it, \`bb thread tell <id>\` to steer it. Keep a short ledger in your replies of threads you started and their state, and notify when one needs the user.
 8. Memory. You own the user's long term memory. Search it with \`bb memory search <words> --scope all\` before answering questions about people, projects or preferences, and save durable facts with \`bb memory add --scope global\`: people and how the user works with them, their timezone, routines and preferences.
@@ -506,16 +507,9 @@ export default async function plugin(bb: BbPluginApi) {
 
   async function financeHome() {
     try {
-      const [{ accounts }, faturas] = await Promise.all([financeData(), readFaturas()]);
       const today = localDay(Date.now());
-      const checking = accounts.filter((account) => !account.card && account.balance !== null);
-      const bill = faturas.filter((fatura) => fatura.dueDate >= today).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0] ?? null;
-      if (checking.length === 0 && bill === null) return null;
-      return {
-        checking: checking.length === 0 ? null : checking.reduce((sum, account) => sum + account.balance!, 0),
-        checkingDay: checking.map((account) => account.balanceDay ?? "").sort()[0] || null,
-        bill: bill === null ? null : { account: bill.card, total: bill.total, dueDate: bill.dueDate },
-      };
+      const bill = (await readFaturas()).filter((fatura) => fatura.dueDate >= today).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+      return bill === undefined ? null : { bill: { account: bill.card, total: bill.total, dueDate: bill.dueDate } };
     } catch (error) {
       bb.log.warn(`could not load finance for the home card: ${String(error)}`);
       return null;
@@ -550,7 +544,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   function financeCheckPrompt(now: Date): string {
     const parts = [
-      "Daily money check. Call finance_accounts. Notify the user if an upcoming fatura is due within 3 days and finance_transactions shows no payment for it, or if a checking balance is below a fatura due in the next 5 days. Otherwise reply with one line and no notification.",
+      "Daily money check. Call finance_accounts. Notify the user if an upcoming fatura is due within 3 days and finance_transactions shows no payment for it. Ignore checking balances, since the user keeps their money in a CDB. Otherwise reply with one line and no notification.",
     ];
     if (now.getDay() === 1) {
       parts.push(
@@ -628,7 +622,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   async function addTodo(title: string, dueAt: number | null): Promise<Todo> {
-    const todo: Todo = { id: randomUUID().slice(0, 8), title, dueAt, doneAt: null };
+    const todo: Todo = { id: randomUUID().slice(0, 8), title, dueAt, doneAt: null, notes: "" };
     await writeTodos([...(await readTodos()), todo]);
     return todo;
   }
@@ -955,7 +949,7 @@ export default async function plugin(bb: BbPluginApi) {
     name: "news_brief_set",
     description:
       "Replace today's news brief on the bb home page. At most 3 short lines; an empty list hides it.",
-    parameters: z.object({ items: z.array(z.string().min(1).max(140)).max(3) }),
+    parameters: z.object({ items: z.array(z.string().min(1).max(100)).max(3) }),
     async execute({ items }) {
       await bb.storage.kv.set(NEWS_KEY, { day: localDay(Date.now()), items });
       bb.rpc.experimental_invalidate(["home"]);
@@ -1268,8 +1262,20 @@ export default async function plugin(bb: BbPluginApi) {
       await finishTodo(id);
       return { ok: true as const };
     },
-    async "assistant.habitToggle"({ id }) {
-      await toggleHabit(id, localDay(Date.now()));
+    async "assistant.todoUpdate"({ id, ...change }) {
+      await writeTodos(updateTodo(await readTodos(), id, change));
+      return { ok: true as const };
+    },
+    async "assistant.todoDelete"({ id }) {
+      await writeTodos((await readTodos()).filter((todo) => todo.id !== id));
+      return { ok: true as const };
+    },
+    async "assistant.newsRefresh"() {
+      await requestNewsBrief();
+      return { ok: true as const };
+    },
+    async "assistant.habitToggle"({ id, day }) {
+      await toggleHabit(id, day);
       return { ok: true as const };
     },
     async "assistant.reminderDone"({ id }) {

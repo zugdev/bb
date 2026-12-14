@@ -66,8 +66,20 @@ export const assistantRpcContract = defineRpcContract({
     input: z.object({ id: z.string() }).strict(),
     output: z.object({ ok: z.literal(true) }).strict(),
   },
-  "assistant.habitToggle": {
+  "assistant.todoUpdate": {
+    input: z.object({ id: z.string(), title: z.string().min(1), dueAt: z.number().nullable(), notes: z.string() }).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
+  },
+  "assistant.todoDelete": {
     input: z.object({ id: z.string() }).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
+  },
+  "assistant.newsRefresh": {
+    input: z.object({}).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
+  },
+  "assistant.habitToggle": {
+    input: z.object({ id: z.string(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict(),
     output: z.object({ ok: z.literal(true) }).strict(),
   },
   "assistant.reminderDone": {
