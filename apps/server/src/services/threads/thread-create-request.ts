@@ -15,6 +15,7 @@ import type {
 } from "@bb/server-contract";
 
 export interface ThreadCreateServiceRequestInput {
+  createdByUserId: string;
   environment: CreateThreadEnvironmentArgs;
   executionInputSources?: CreateThreadRequest["executionInputSources"];
   /**
@@ -55,7 +56,7 @@ export interface ThreadCreateServiceRequest extends Omit<
   "environment" | "incognito" | "pluginMetadata" | "providerId"
 > {
   incognito: boolean;
-  environment: EnvironmentArgs | ProviderEnvironmentArgs;
+  environment: EnvironmentArgs | ProviderEnvironmentArgs | null;
   pluginMetadata: { pluginId: string; metadata: JsonObject } | null;
   providerId: string;
   parentNotifications: ThreadParentNotifications;

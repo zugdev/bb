@@ -20,7 +20,11 @@ import {
 import type * as MonacoNs from "monaco-editor";
 import { Icon } from "@/components/ui/icon";
 import type { rpcContract } from "./server.js";
-import { CLAIMED_EXTENSIONS, languageForPath } from "./lib/languages.js";
+import {
+  CLAIMED_EXTENSIONS,
+  CLAIMED_FILENAMES,
+  languageForPath,
+} from "./lib/languages.js";
 import {
   loadMonaco,
   overflowWidgetsNode,
@@ -36,7 +40,11 @@ import {
   useWorkspaceChanges,
   type WorkspaceChanges,
 } from "./lib/git-changes.js";
-import type { FlatEntry } from "./lib/file-tree.js";
+import {
+  absoluteTreePath,
+  treeRelativePath,
+  type FlatEntry,
+} from "./lib/file-tree.js";
 import { bindEditor, createFileModel } from "./lib/navigation.js";
 import {
   EDITOR_COMMANDS,
@@ -171,7 +179,10 @@ function readLastFile(threadId: string): string | null {
 function storeLastFile(threadId: string, file: ActiveFile) {
   if (file.source.kind !== "workspace") return;
   try {
-    window.localStorage.setItem(`${LAST_FILE_KEY_PREFIX}${threadId}`, file.path);
+    window.localStorage.setItem(
+      `${LAST_FILE_KEY_PREFIX}${threadId}`,
+      file.path,
+    );
   } catch {}
 }
 
@@ -432,19 +443,20 @@ function WorkspaceEditor({
     if (saveState.kind === "reloaded") conflictNoticeRef.current?.focus();
   }, [saveState.kind]);
 
-  const treeRequestedRef = useRef(false);
+  const treeKey = source.kind === "host" ? (path ?? "") : "";
+  const treeRequestedRef = useRef<string | null>(null);
   const needsTree = isFilesOpen || isQuickOpen;
   useEffect(() => {
-    if (!needsTree || treeRequestedRef.current) return;
-    treeRequestedRef.current = true;
+    if (!needsTree || treeRequestedRef.current === treeKey) return;
+    treeRequestedRef.current = treeKey;
     let cancelled = false;
-    let loaded = false;
+    let settled = false;
     setTree((current) => ({ ...current, isLoading: true, error: null }));
     void rpc
-      .call("tree", { source })
+      .call("tree", { path: path ?? ".", source })
       .then((result) => {
         if (cancelled) return;
-        loaded = true;
+        settled = true;
         setTree({
           entries: result.entries,
           root: result.root,
@@ -455,7 +467,8 @@ function WorkspaceEditor({
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        treeRequestedRef.current = false;
+        settled = true;
+        treeRequestedRef.current = null;
         setTree({
           entries: [],
           root: "",
@@ -467,9 +480,9 @@ function WorkspaceEditor({
       });
     return () => {
       cancelled = true;
-      if (!loaded) treeRequestedRef.current = false;
+      if (!settled) treeRequestedRef.current = null;
     };
-  }, [needsTree, rpc, source]);
+  }, [needsTree, path, rpc, source, treeKey]);
 
   const requestOpen = useCallback(
     (next: ActiveFile) => {
@@ -502,11 +515,16 @@ function WorkspaceEditor({
   );
 
   const openFromTree = useCallback(
-    (next: string) => {
+    (entry: string) => {
       pendingRevealRef.current = null;
-      requestOpen({ path: next, source, mode: "file" });
+      requestOpen({
+        path:
+          source.kind === "host" ? absoluteTreePath(tree.root, entry) : entry,
+        source,
+        mode: "file",
+      });
     },
-    [requestOpen, source],
+    [requestOpen, source, tree.root],
   );
 
   const openChange = useCallback(
@@ -525,8 +543,14 @@ function WorkspaceEditor({
       const current = { file: activeFile, range: selectionRef.current };
       setHistory((state) =>
         direction === "back"
-          ? { back: state.back.slice(0, -1), forward: [...state.forward, current] }
-          : { back: [...state.back, current], forward: state.forward.slice(0, -1) },
+          ? {
+              back: state.back.slice(0, -1),
+              forward: [...state.forward, current],
+            }
+          : {
+              back: [...state.back, current],
+              forward: state.forward.slice(0, -1),
+            },
       );
       historyMoveRef.current = true;
       pendingRevealRef.current =
@@ -539,7 +563,11 @@ function WorkspaceEditor({
   moveInHistoryRef.current = moveInHistory;
 
   const openLocationRef = useRef<
-    (absolutePath: string, relativePath: string | null, range: MonacoNs.IRange | null) => void
+    (
+      absolutePath: string,
+      relativePath: string | null,
+      range: MonacoNs.IRange | null,
+    ) => void
   >(() => {});
   openLocationRef.current = (absolutePath, relativePath, range) => {
     const workspaceSource = workspaceSourceOf(source);
@@ -553,8 +581,7 @@ function WorkspaceEditor({
         : {
             path: relativePath,
             source: workspaceSource,
-            mode:
-              activeFile?.path === relativePath ? activeFile.mode : "file",
+            mode: activeFile?.path === relativePath ? activeFile.mode : "file",
           };
     pendingRevealRef.current = range === null ? null : { file: next, range };
     requestOpen(next);
@@ -588,7 +615,10 @@ function WorkspaceEditor({
       try {
         const [{ baseUrl }, file] = await Promise.all([
           rpc.call("assets"),
-          rpc.call("read", { path: activeFile.path, source: activeFile.source }),
+          rpc.call("read", {
+            path: activeFile.path,
+            source: activeFile.source,
+          }),
         ]);
         if (disposed) return;
         if (file.kind === "unsupported") {
@@ -782,9 +812,11 @@ function WorkspaceEditor({
   if (status.kind === "delegate" && Original !== undefined) return <Original />;
 
   const treeActivePath =
-    activeFile !== null && activeFile.source.kind === source.kind
-      ? activeFile.path
-      : "";
+    activeFile === null || activeFile.source.kind !== source.kind
+      ? ""
+      : source.kind === "host"
+        ? (treeRelativePath(tree.root, activeFile.path) ?? "")
+        : activeFile.path;
   const fileTree = isFilesOpen ? (
     <FileTreePanel
       activePath={treeActivePath}
@@ -803,7 +835,9 @@ function WorkspaceEditor({
     />
   ) : null;
   const quickOpenPaths = isQuickOpen
-    ? tree.entries.filter((entry) => entry.kind === "file").map((entry) => entry.path)
+    ? tree.entries
+        .filter((entry) => entry.kind === "file")
+        .map((entry) => entry.path)
     : [];
 
   const editorColumn = (
@@ -1148,6 +1182,7 @@ export default definePluginApp((app) => {
     id: "monaco",
     title: "File Editor",
     extensions: CLAIMED_EXTENSIONS,
+    experimental_filenames: CLAIMED_FILENAMES,
     component: MonacoFileOpener,
   });
 
@@ -1166,7 +1201,7 @@ export default definePluginApp((app) => {
     defaultShortcut: { key: "p", mod: true },
     isAvailable: (context) => context.threadId !== null,
     run(context) {
-      context.experimental_panel.openTab({
+      context.panel.openTab({
         tab: EDITOR_TAB_REFERENCE,
         target: { kind: "quickOpen" },
       });

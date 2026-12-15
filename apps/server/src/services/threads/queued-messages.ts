@@ -1,4 +1,5 @@
 import {
+  isAppUpdateSendHoldSet,
   claimNextQueuedThreadMessageGroup,
   claimQueuedThreadMessageGroup,
   createQueuedThreadMessageInTransaction,
@@ -60,7 +61,7 @@ import {
 } from "./queue-waits.js";
 import { recordQueuedMessageDrainFailure } from "./queue-drain-failure.js";
 import {
-  captureUserMessageSentTelemetry,
+  countMessageSent,
   ensureThreadQueueIsWritable,
   resolveMessageSenderThreadId,
 } from "./thread-send.js";
@@ -146,6 +147,8 @@ export function createAutomaticQueuedMessageGroupEligibility(
             deps.hub.hasDaemonForHost(host.id)
           );
         }
+        case "app-update":
+          return !isAppUpdateSendHoldSet(deps.db);
         case "provisioning":
         case "interaction":
         case "superseded":
@@ -156,6 +159,7 @@ export function createAutomaticQueuedMessageGroupEligibility(
 
 export interface CreateQueuedMessageForThreadArgs {
   payload: CreateQueuedMessageRequest;
+  senderUserId: string | null;
   thread: Thread;
 }
 
@@ -217,6 +221,7 @@ export async function createQueuedMessageForThread(
           threadId: thread.id,
           content: input,
           senderThreadId,
+          senderUserId: args.senderUserId,
           model: execution.model,
           reasoningLevel: execution.reasoningLevel,
           permissionMode: execution.permissionMode,
@@ -247,7 +252,7 @@ export async function createQueuedMessageForThread(
     );
   deps.hub.notifyThread(thread.id, ["queue-changed"]);
   if (senderThreadId === null && payload.input.length > 0) {
-    captureUserMessageSentTelemetry(deps, {
+    countMessageSent(deps, {
       isChildThread: thread.parentThreadId !== null,
       messageSource: "queued_message",
       providerId: thread.providerId,
@@ -345,8 +350,11 @@ function respectsManualStopPause(
 function sendModeForDeliveryMode(
   group: readonly { deliveryMode: QueuedMessageDeliveryMode }[],
 ): SendMessageRequest["mode"] {
-  return group.some((row) => row.deliveryMode === "queue")
-    ? "queue-if-active"
+  if (group.some((row) => row.deliveryMode === "queue")) {
+    return "queue-if-active";
+  }
+  return group.every((row) => row.deliveryMode === "steer-if-supported")
+    ? "steer-if-supported"
     : "auto";
 }
 
@@ -479,9 +487,9 @@ async function sendClaimedQueuedMessageForThread(
 ): Promise<ThreadQueuedMessage> {
   const queuedMessages = args.queuedMessages.map(toThreadQueuedMessage);
   const queuedMessage = queuedMessages[0]!;
-  const inputGroups = queuedMessages.map(
-    (queuedMessage) => queuedMessage.content,
-  );
+  const inputGroups = queuedMessages
+    .map((queuedMessage) => queuedMessage.content)
+    .filter((group) => group.length > 0);
   const input = flattenPromptInputGroups(inputGroups);
   const lead = args.queuedMessages[0]!;
   const mode =
@@ -489,6 +497,9 @@ async function sendClaimedQueuedMessageForThread(
       ? sendModeForDeliveryMode(args.queuedMessages)
       : args.mode;
   const systemNotice = parseStoredQueuedThreadMessageSystemNotice(lead);
+  const sendAts = queuedMessages.flatMap((row) =>
+    row.sendAt === null || row.waitingOn?.kind === "time" ? [] : [row.sendAt],
+  );
   const outcome = await attemptDispatch(deps, {
     thread: args.thread,
     payload: {
@@ -500,6 +511,10 @@ async function sendClaimedQueuedMessageForThread(
           )
         : { input, mode }),
       ...(inputGroups.length > 1 ? { inputGroups } : {}),
+      ...(sendAts.length === 0 ? {} : { sendAt: Math.max(...sendAts) }),
+      ...(args.queuedMessages.some((row) => row.compactFirst)
+        ? { compactFirst: true }
+        : {}),
     },
     source: {
       kind: "drain",
@@ -520,6 +535,7 @@ async function sendClaimedQueuedMessageForThread(
       : {}),
     origin: lead.origin,
     originPluginId: lead.originPluginId,
+    senderUserId: lead.senderUserId,
     startedOnBehalfOf: storedQueuedThreadMessageRequestedBy(lead),
     trigger: "auto-dispatch",
   });
@@ -551,7 +567,7 @@ async function sendClaimedQueuedMessageForThread(
 function describeCoreWait(waitingOn: QueuedMessageWaitingOn | null): string {
   switch (waitingOn?.kind) {
     case "provisioning":
-      return "the thread's workspace is still being prepared";
+      return "the thread's environment is still being prepared";
     case "host-offline":
       return `the "${waitingOn.hostName}" host is not ready`;
     case "interaction":
@@ -560,6 +576,8 @@ function describeCoreWait(waitingOn: QueuedMessageWaitingOn | null): string {
       return "the current turn is still starting";
     case "stopping":
       return "the thread is still stopping";
+    case "app-update":
+      return "bb is restarting to update";
     case "plugin":
       return `it is waiting on the "${waitingOn.pluginId}" plugin`;
     case "superseded":
@@ -575,7 +593,6 @@ export async function sendQueuedMessage(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: SendQueuedMessageArgs,
 ): Promise<ThreadQueuedMessage> {
-  const sendNow = args.claimPolicy.kind === "explicit-send";
   const queuedMessages = claimQueuedThreadMessageForSend(deps, args);
   if (queuedMessages.length === 0) {
     const existing = getQueuedThreadMessage(deps.db, args.queuedMessageId);
@@ -583,6 +600,24 @@ export async function sendQueuedMessage(
       throw new ApiError(404, "invalid_request", "Queued message not found");
     return toThreadQueuedMessage(existing);
   }
+  try {
+    return await sendClaimedQueuedMessageGroup(deps, args, queuedMessages);
+  } finally {
+    if (getThread(deps.db, args.threadId)?.status === "idle") {
+      requestQueuedMessageDispatch(deps, {
+        kind: "thread-ready",
+        threadId: args.threadId,
+      });
+    }
+  }
+}
+
+async function sendClaimedQueuedMessageGroup(
+  deps: LoggedPendingInteractionWorkSessionDeps,
+  args: SendQueuedMessageArgs,
+  queuedMessages: ClaimedQueuedMessage[],
+): Promise<ThreadQueuedMessage> {
+  const sendNow = args.claimPolicy.kind === "explicit-send";
   const thread = getThread(deps.db, args.threadId);
   if (
     thread &&
@@ -709,7 +744,25 @@ export async function sendNextQueuedMessageIfPresent(
     }
     throw error;
   }
+  if (isHeldByPluginOnIdleThread(deps, nextQueuedMessages[0]!)) {
+    requestQueuedMessageDispatch(deps, {
+      kind: "thread-ready",
+      threadId: args.threadId,
+    });
+  }
   return true;
+}
+
+function isHeldByPluginOnIdleThread(
+  deps: Pick<LoggedPendingInteractionWorkSessionDeps, "db">,
+  lead: ClaimedQueuedMessage,
+): boolean {
+  const row = getQueuedThreadMessage(deps.db, lead.id);
+  return (
+    row !== null &&
+    parseStoredQueuedThreadMessageWaitingOn(row)?.kind === "plugin" &&
+    getThread(deps.db, row.threadId)?.status === "idle"
+  );
 }
 
 export function releaseStaleQueuedMessageDispatchClaims(

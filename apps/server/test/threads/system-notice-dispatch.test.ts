@@ -1,9 +1,9 @@
 import {
   claimQueuedThreadMessageGroup,
-  listEvents,
   listQueuedThreadMessages,
   setThreadExecutionOverride,
   updateQueuedThreadMessage,
+  getOwnerUserId,
 } from "@bb/db";
 import {
   turnRequestEventDataSchema,
@@ -52,6 +52,7 @@ import {
   seedTurnStarted,
 } from "../helpers/seed.js";
 import { withTestHarness, type TestAppHarness } from "../helpers/test-app.js";
+import { listEvents } from "@bb/db/testing";
 
 const WORKSPACE_PATH = "/tmp/system-notice-project";
 
@@ -68,12 +69,14 @@ function installDispatchHook(
     | Promise<{ action: "proceed" }>,
 ): void {
   const registry: HookRegistry = {
+    "thread.delete_finalize": [],
     "message.dispatch": [{ pluginId: "notice-test", handler }],
   };
   setPluginHookProvider({
     listHooks: (hook) => registry[hook],
     invokeHook: (_pluginId, _label, run) => invokePluginInline(run),
     decisionTimeoutMs: 10_000,
+    isLoadingPlugins: () => false,
   });
 }
 
@@ -180,10 +183,11 @@ describe("system notices", () => {
         status: "idle",
       });
       const parent = await createThreadFromRequest(harness.deps, {
+        createdByUserId: getOwnerUserId(harness.db),
         environment: {
           type: "host",
           hostId: host.id,
-          workspace: { type: "unmanaged", path: WORKSPACE_PATH },
+          workspace: { type: "unmanaged", path: `${WORKSPACE_PATH}-parent` },
         },
         input: textInput("Created first"),
         origin: "app",
@@ -433,37 +437,72 @@ describe("notice durability", () => {
 });
 
 describe("coalesced notices", () => {
-  it("start a new row once the earlier window has expired", async () => {
+  it("merge later outcomes into a row still waiting on the parent", async () => {
     await withTestHarness(async (harness) => {
       const { project, thread: parent } = seedRunnableThread(harness, {
-        hostId: "host-expired-window",
-        status: "idle",
+        hostId: "host-waiting-notice",
+        status: "active",
       });
-      const child = seedThread(harness.deps, {
-        parentThreadId: parent.id,
-        projectId: project.id,
-      });
-      const notify = (turnStatus: "completed" | "failed") =>
+      const registered =
+        harness.deps.pendingInteractions.registerPendingInteraction({
+          interaction: {
+            threadId: parent.id,
+            turnId: "turn-host-waiting-notice",
+            providerId: "codex",
+            providerThreadId: "provider-host-waiting-notice",
+            providerRequestId: "request-waiting-notice",
+            payload: createUserQuestionPayload(),
+          },
+        });
+      if (registered.outcome === "rejected") {
+        throw new Error(`Expected registration: ${registered.reason}`);
+      }
+      const [first, second] = ["First", "Second"].map((title) =>
+        seedThread(harness.deps, {
+          parentThreadId: parent.id,
+          projectId: project.id,
+          title,
+        }),
+      );
+      const notify = (
+        childThread: NonNullable<typeof first>,
+        turnStatus: "completed" | "failed",
+      ) =>
         queueChildThreadTurnNotificationBestEffort(harness.deps, {
-          childThread: child,
+          childThread,
           parentThreadId: parent.id,
           turnId: null,
           turnStatus,
         });
-      await notify("completed");
-      harness.db.$client
-        .prepare(
-          "UPDATE queued_thread_messages SET send_at = ? WHERE thread_id = ?",
-        )
-        .run(Date.now() - 1_000, parent.id);
+      await notify(first!, "completed");
+      const [scheduled] = listQueuedThreadMessages(harness.db, parent.id);
+      await runQueuedMessageDispatch(harness.deps, {
+        kind: "time-reached",
+        now: scheduled!.sendAt! + 1,
+      });
+      expect(queuedRows(harness, parent.id)).toEqual([
+        expect.objectContaining({ waitingOn: { kind: "interaction" } }),
+      ]);
 
-      await notify("failed");
+      await notify(first!, "failed");
+      await notify(second!, "completed");
 
-      expect(
-        listQueuedThreadMessages(harness.db, parent.id).map(
-          (row) => JSON.parse(row.systemNotice ?? "null")?.kind,
-        ),
-      ).toEqual(["child-completed", "child-failed"]);
+      const rows = listQueuedThreadMessages(harness.db, parent.id);
+      expect(rows).toHaveLength(1);
+      expect(toThreadQueuedMessage(rows[0]!)).toMatchObject({
+        waitingOn: { kind: "interaction" },
+      });
+      expect(JSON.parse(rows[0]!.systemNotice ?? "null")).toMatchObject({
+        kind: "child-outcome-batch",
+        subject: {
+          count: 2,
+          outcomes: [
+            { threadId: first!.id, status: "failed" },
+            { threadId: second!.id, status: "completed" },
+          ],
+        },
+      });
+      expect(turnSubmitTargets(harness, parent.id)).toEqual([]);
     });
   });
 
@@ -518,6 +557,7 @@ describe("notice recovery", () => {
         status: "active",
       });
       const blocker = await createQueuedMessageForThread(harness.deps, {
+        senderUserId: null,
         thread: parent,
         payload: { input: textInput("Behind the turn") },
       });
@@ -574,7 +614,11 @@ describe("notices to a parent mid-turn", () => {
       );
 
       expect(turnSubmitTargets(harness, parent.id)).toEqual([
-        { mode: "auto", expectedTurnId: "turn-host-steer-running" },
+        {
+          mode: "auto",
+          expectedTurnId: "turn-host-steer-running",
+          interrupt: false,
+        },
       ]);
       expect(queuedRows(harness, parent.id)).toEqual([]);
     });
@@ -598,7 +642,11 @@ describe("notices to a parent mid-turn", () => {
 
       expect(attempts).toEqual(["join-turn"]);
       expect(turnSubmitTargets(harness, parent.id)).toEqual([
-        { mode: "auto", expectedTurnId: "turn-host-steer-at-cap" },
+        {
+          mode: "auto",
+          expectedTurnId: "turn-host-steer-at-cap",
+          interrupt: false,
+        },
       ]);
       expect(queuedRows(harness, parent.id)).toEqual([]);
     });
@@ -617,7 +665,7 @@ describe("notices to a parent mid-turn", () => {
 
       await queueChildCompletedNotice(harness, parent.id);
       expect(listQueuedThreadMessages(harness.db, parent.id)).toEqual([
-        expect.objectContaining({ deliveryMode: "steer" }),
+        expect.objectContaining({ deliveryMode: "steer-if-supported" }),
       ]);
 
       holding = false;
@@ -627,7 +675,11 @@ describe("notices to a parent mid-turn", () => {
       });
 
       expect(turnSubmitTargets(harness, parent.id)).toEqual([
-        { mode: "auto", expectedTurnId: "turn-host-steer-held" },
+        {
+          mode: "auto",
+          expectedTurnId: "turn-host-steer-held",
+          interrupt: false,
+        },
       ]);
       expect(queuedRows(harness, parent.id)).toEqual([]);
     });
@@ -675,7 +727,11 @@ describe("notices to a parent mid-turn", () => {
 
       await vi.waitFor(() => {
         expect(turnSubmitTargets(harness, parent.id)).toEqual([
-          { mode: "auto", expectedTurnId: "turn-host-steer-question" },
+          {
+            mode: "auto",
+            expectedTurnId: "turn-host-steer-question",
+            interrupt: false,
+          },
         ]);
       });
       expect(queuedRows(harness, parent.id)).toEqual([]);
@@ -684,7 +740,11 @@ describe("notices to a parent mid-turn", () => {
 
   it("wait for an offline host, then steer into the same turn", async () => {
     await withTestHarness(async (harness) => {
-      const { host, session, thread: parent } = seedRunnableThread(harness, {
+      const {
+        host,
+        session,
+        thread: parent,
+      } = seedRunnableThread(harness, {
         hostId: "host-steer-offline",
         status: "active",
       });
@@ -693,7 +753,7 @@ describe("notices to a parent mid-turn", () => {
 
       await queueChildCompletedNotice(harness, parent.id);
       expect(listQueuedThreadMessages(harness.db, parent.id)).toEqual([
-        expect.objectContaining({ deliveryMode: "steer" }),
+        expect.objectContaining({ deliveryMode: "steer-if-supported" }),
       ]);
       expect(queuedRows(harness, parent.id)).toEqual([
         expect.objectContaining({
@@ -713,7 +773,11 @@ describe("notices to a parent mid-turn", () => {
 
       await vi.waitFor(() => {
         expect(turnSubmitTargets(harness, parent.id)).toEqual([
-          { mode: "auto", expectedTurnId: "turn-host-steer-offline" },
+          {
+            mode: "auto",
+            expectedTurnId: "turn-host-steer-offline",
+            interrupt: false,
+          },
         ]);
       });
       expect(queuedRows(harness, parent.id)).toEqual([]);

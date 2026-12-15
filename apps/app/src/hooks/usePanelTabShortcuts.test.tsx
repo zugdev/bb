@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AppCommandProvider,
@@ -8,10 +9,11 @@ import {
   useAppCommandRunner,
   type AppCommandRunner,
 } from "@/components/commands/AppCommandProvider";
+import { useAppPanelController } from "@/lib/app-fixed-tab-navigation";
 import {
-  resetFocusedAppPanelControllersForTest,
-  useAppPanelController,
-} from "@/lib/app-fixed-tab-navigation";
+  AppNavigationSurfaceProvider,
+  resetFocusedAppNavigationSurfacesForTest,
+} from "@/lib/app-navigation-host";
 import type { AppPanelTabEntry } from "@/lib/app-panel-tabs";
 import { usePanelTabShortcuts } from "./usePanelTabShortcuts";
 
@@ -55,13 +57,15 @@ function Harness({
   newPanelTab: () => boolean;
   newSplitTab: () => boolean;
 }) {
-  runnerRef.current = useAppCommandRunner();
+  const runner = useAppCommandRunner();
+  useEffect(() => {
+    runnerRef.current = runner;
+  }, [runner]);
   usePanelTabShortcuts();
   const panel = useAppPanelController({
     activeTabId: null,
     close: () => undefined,
     destinations: [],
-    isFocused: true,
   });
   panel.publishTabs({
     open: isOpen,
@@ -73,12 +77,16 @@ function Harness({
   useAppCommandHandler("splitTab.select.2", selectSplitTab);
   useAppCommandHandler("panel.newTab", newPanelTab);
   useAppCommandHandler("splitTab.new", newSplitTab);
-  return null;
+  return (
+    <AppNavigationSurfaceProvider capabilities={{ panel }} isFocused>
+      {null}
+    </AppNavigationSurfaceProvider>
+  );
 }
 
 afterEach(() => {
   cleanup();
-  resetFocusedAppPanelControllersForTest();
+  resetFocusedAppNavigationSurfacesForTest();
 });
 
 describe("usePanelTabShortcuts", () => {
@@ -100,8 +108,7 @@ describe("usePanelTabShortcuts", () => {
     await act(async () => undefined);
     const dispatch = (
       command: "pane.close" | "splitTab.select.2" | "splitTab.new",
-    ) =>
-      runnerRef.current?.dispatch(command, null);
+    ) => runnerRef.current?.dispatch(command, null);
 
     expect(dispatch("splitTab.select.2")).toBe(true);
     expect(dispatch("pane.close")).toBe(true);

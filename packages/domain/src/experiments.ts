@@ -1,19 +1,17 @@
 import { z } from "zod";
 
 export const experimentKeys = [
-  "applicationLinks",
   "compactExpiredCache",
-  "narrowPluginCss",
   "serverMove",
   "performanceDiagnostics",
   "pluginUpdates",
-  "sidebarMultiSelect",
-  "skipFocusedThreadNotifications",
-  "threadContextCard",
-  "threadRowMetadata",
-  "timelinePush",
-  "unreadDividerAtAnswer",
-  "websocketCompression",
+  "serverRoutes",
+  "inlineVisEmbedAssets",
+  "replyToThreads",
+  "bbHarness",
+  "mcpGateway",
+  "sidebarPagination",
+  "reasoningSlider",
 ] as const;
 export const experimentKeySchema = z.enum(experimentKeys);
 export type ExperimentKey = z.infer<typeof experimentKeySchema>;
@@ -28,33 +26,29 @@ export const experimentUpdatesSchema = z.partialRecord(
 export type ExperimentUpdates = z.infer<typeof experimentUpdatesSchema>;
 
 export const defaultExperiments: Experiments = {
-  applicationLinks: false,
   compactExpiredCache: false,
-  narrowPluginCss: false,
   serverMove: false,
   performanceDiagnostics: false,
   pluginUpdates: false,
-  sidebarMultiSelect: false,
-  skipFocusedThreadNotifications: false,
-  threadContextCard: false,
-  threadRowMetadata: false,
-  timelinePush: false,
-  unreadDividerAtAnswer: false,
-  websocketCompression: false,
+  serverRoutes: false,
+  inlineVisEmbedAssets: false,
+  replyToThreads: false,
+  bbHarness: false,
+  mcpGateway: false,
+  sidebarPagination: false,
+  reasoningSlider: false,
 };
 
 export const earlyAdopterExperiments: Experiments = {
-  applicationLinks: true,
   compactExpiredCache: true,
-  narrowPluginCss: false,
   serverMove: false,
   performanceDiagnostics: false,
   pluginUpdates: true,
-  sidebarMultiSelect: true,
-  skipFocusedThreadNotifications: true,
-  threadContextCard: false,
-  threadRowMetadata: true,
-  timelinePush: true,
-  unreadDividerAtAnswer: true,
-  websocketCompression: true,
+  serverRoutes: true,
+  inlineVisEmbedAssets: true,
+  replyToThreads: true,
+  bbHarness: true,
+  mcpGateway: true,
+  sidebarPagination: true,
+  reasoningSlider: false,
 };

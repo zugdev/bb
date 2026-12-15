@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   BbNavigate,
   ExperimentalPanelController,
+  ExperimentalThreadRequests,
   PluginBrowserBbSdk,
   PluginSidebarThread,
   PluginThreadActionTarget,
@@ -45,7 +46,6 @@ function sidebarThread(
       backgroundAgents: 0,
       backgroundCommands: 0,
       planMode: 0,
-      goals: 0,
     },
     indicator: "none",
     indicatorLabel: null,
@@ -63,6 +63,8 @@ function sidebarThread(
     updatedAt: 0,
     lastReadAt: null,
     latestAttentionAt: 0,
+    experimental_statusChangedAt: 0,
+    experimental_workEnvironmentIds: [],
     ...overrides,
   };
 }
@@ -199,6 +201,7 @@ describe("Go to parent header action", () => {
       pinnedAt: null,
       sectionId: null,
       isUnread: false,
+      isHidden: false,
       status: "idle",
       environment: null,
     };
@@ -207,7 +210,9 @@ describe("Go to parent header action", () => {
       data: { threads: [PARENT, CHILD], narrowHeaders },
       sdk: {} as PluginBrowserBbSdk,
       navigate: {} as BbNavigate,
-      experimental_panel: {} as ExperimentalPanelController,
+      panel: {} as ExperimentalPanelController,
+      composer: null,
+      threadRequests: {} as ExperimentalThreadRequests,
     };
   }
 

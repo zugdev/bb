@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e89d92f4-662c-41e6-ae46-54975216ddb8",
+  "id": "cc65d665-e418-46fd-9511-811bbd588edf",
   "prevId": "e2dcfab4-f075-4425-b3c6-259b9a4723d3",
   "tables": {
     "app_settings": {
@@ -4917,6 +4917,14 @@
           "autoincrement": false,
           "default": "'starting'"
         },
+        "status_changed_at": {
+          "name": "status_changed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "startup_context": {
           "name": "startup_context",
           "type": "text",
@@ -5022,13 +5030,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "last_user_message_at": {
-          "name": "last_user_message_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "created_at": {

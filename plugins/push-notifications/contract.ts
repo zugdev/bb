@@ -81,6 +81,28 @@ export const notificationDeviceSchema = z
   .strict();
 export type NotificationDevice = z.infer<typeof notificationDeviceSchema>;
 export type ClientNotification = z.infer<typeof clientNotificationSchema>;
+export const CLIENT_NOTIFICATION_DISMISS_CHANNEL = "notification-dismiss";
+export const clientNotificationDismissalSchema = z
+  .object({ threadId: z.string().min(1) })
+  .strict();
+import { defineService } from "@get-bb/plugin-sdk/next";
+export const notifications = defineService(
+  "push-notifications:delivery",
+  {},
+  {
+    events: {
+      received: clientNotificationSchema,
+      dismissed: clientNotificationDismissalSchema,
+    },
+    channels: {
+      received: CLIENT_NOTIFICATION_CHANNEL,
+      dismissed: CLIENT_NOTIFICATION_DISMISS_CHANNEL,
+    },
+  },
+);
+export type ClientNotificationDismissal = z.infer<
+  typeof clientNotificationDismissalSchema
+>;
 
 export const NOTIFICATION_TITLE_MAX_LENGTH = 80;
 export const NOTIFICATION_BODY_MAX_LENGTH = 180;
@@ -123,6 +145,8 @@ export const sendNotificationRpcContract = defineRpcContract({
 
 export const THREAD_NOTIFICATIONS_LIST_MAX_IDS = 200;
 
+export const PRESENCE_TOUCH_INTERVAL_MS = 30_000;
+
 const emptyInputSchema = z.object({}).strict();
 export const listPushSubscriptionsOutputSchema = z
   .object({ subscriptions: z.array(pushSubscriptionSummarySchema) })
@@ -132,6 +156,14 @@ export const pushNotificationsRpcContract = defineRpcContract({
   "clients.register": {
     input: registerClientInputSchema,
     output: z.object({ clientId: z.string().min(1).nullable() }).strict(),
+  },
+  "notifications.received": {
+    input: z.object({ id: z.string().min(1) }).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
+  },
+  "presence.touch": {
+    input: z.object({ channel: deliveryChannelSchema }).strict(),
+    output: z.object({ ok: z.literal(true) }).strict(),
   },
   "notifications.test": {
     input: z.object({ channel: clientChannelSchema }).strict(),

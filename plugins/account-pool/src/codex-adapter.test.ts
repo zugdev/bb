@@ -8,12 +8,6 @@ const ACCOUNT_ID = "11111111-1111-4111-8111-111111111111";
 function emptyQuota(): AccountQuota {
   return {
     accountId: ACCOUNT_ID,
-    fiveHourUtilization: null,
-    fiveHourResetAt: null,
-    fiveHourStatus: null,
-    sevenDayUtilization: null,
-    sevenDayResetAt: null,
-    sevenDayStatus: null,
     representativeClaim: null,
     familyWeekly: {
       fable: null,
@@ -197,6 +191,46 @@ describe("Codex credit observations", () => {
 });
 
 describe("codexQuotaFromUsage", () => {
+  it("keeps a workspace hard stop over a simultaneous spending cap", () => {
+    const includedPlan = {
+      allowed: true,
+      primary_window: {
+        used_percent: 0,
+        limit_window_seconds: 604_800,
+        reset_at: 4_102_444_800,
+      },
+    };
+    const hardStop = {
+      reason: "workspace_owner_credits_depleted",
+      resetAt: null,
+    };
+    const together = codexQuotaFromUsage(
+      ACCOUNT_ID,
+      {
+        rate_limit: includedPlan,
+        rate_limit_reached_type: { type: "workspace_owner_credits_depleted" },
+        spend_control: { reached: true },
+      },
+      emptyQuota(),
+      1_000,
+    );
+    const afterward = codexQuotaFromUsage(
+      ACCOUNT_ID,
+      {
+        rate_limit: includedPlan,
+        credits: { has_credits: false, unlimited: false },
+        spend_control: { reached: true },
+      },
+      { ...emptyQuota(), usageRestriction: hardStop },
+      1_000,
+    );
+    for (const quota of [together, afterward]) {
+      if (quota === null) throw new Error("Usage payload was rejected.");
+      expect(quota.usageRestriction).toEqual(hardStop);
+      expect(isQuotaExhausted(quota, null, 1_000)).toBe(true);
+    }
+  });
+
   it("keeps a Pro account's single weekly window out of the Claude slots", () => {
     const quota = codexQuotaFromUsage(
       ACCOUNT_ID,
@@ -218,8 +252,6 @@ describe("codexQuotaFromUsage", () => {
       1_000,
     );
     expect(quota).toMatchObject({
-      fiveHourUtilization: null,
-      sevenDayUtilization: null,
       familyWeekly: { fable: null, other: null },
       limitWindows: [
         {
@@ -237,8 +269,6 @@ describe("codexQuotaFromUsage", () => {
   it("clears slots a pre-window adapter wrote for a Codex account", () => {
     const stale: AccountQuota = {
       ...emptyQuota(),
-      fiveHourUtilization: 1,
-      fiveHourStatus: "rejected",
       familyWeekly: {
         ...emptyQuota().familyWeekly,
         other: {
@@ -262,8 +292,6 @@ describe("codexQuotaFromUsage", () => {
       2_000,
     );
     expect(refreshed).toMatchObject({
-      fiveHourUtilization: null,
-      fiveHourStatus: null,
       familyWeekly: { other: null },
     });
     if (refreshed === null) throw new Error("Expected a quota.");

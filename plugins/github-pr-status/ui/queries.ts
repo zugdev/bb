@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type app from "../app";
+import { usePluginContext, useObserve } from "@get-bb/plugin-sdk/next/react";
 import { toast } from "sonner";
 import {
   githubPrStatusRpcContract,
@@ -47,6 +49,76 @@ export function useEnvironmentPullRequest(
     isLoading: enabled && query.error === null && row === undefined,
     pullRequest: row?.outcome === "available" ? row.pullRequest : null,
   };
+}
+
+export interface EnvironmentPullRequestEntry {
+  environmentId: string;
+  pullRequest: PullRequest;
+}
+
+const NO_ENVIRONMENTS: readonly string[] = [];
+
+function useEnvironmentPullRequests(
+  environmentIds: readonly string[],
+): readonly EnvironmentPullRequestEntry[] {
+  const enabled = environmentIds.length > 0;
+  const query = useRpcKeyedQuery({
+    contract: githubPrStatusRpcContract,
+    method: "pullRequests",
+    keys: [...environmentIds],
+    enabled,
+  });
+  const refresh = useRpcMutation({
+    contract: githubPrStatusRpcContract,
+    method: "refresh",
+  });
+  const rows = query.data;
+  useRefetchOnShowAndFocus({
+    shown: enabled ? environmentIds.join("\n") : null,
+    loaded: environmentIds.every((id) => rows?.[id] !== undefined),
+    refetch: query.refetch,
+    refreshOnShow: () => {
+      for (const environmentId of environmentIds) {
+        refresh.mutate({ environmentId }).catch(() => {});
+      }
+    },
+  });
+  return useMemo(() => {
+    const seen = new Set<string>();
+    return environmentIds.flatMap((environmentId) => {
+      const row = rows?.[environmentId];
+      if (row?.outcome !== "available" || seen.has(row.pullRequest.url)) {
+        return [];
+      }
+      seen.add(row.pullRequest.url);
+      return [{ environmentId, pullRequest: row.pullRequest }];
+    });
+  }, [environmentIds, rows]);
+}
+
+const NO_PULL_REQUESTS: readonly EnvironmentPullRequestEntry[] = [];
+
+export function useThreadPullRequests(
+  thread: { threadId: string; environment: { id: string } | null },
+  options: { enabled?: boolean } = {},
+): readonly EnvironmentPullRequestEntry[] {
+  const enabled = options.enabled ?? true;
+  const ownId = enabled ? (thread.environment?.id ?? null) : null;
+  const own = useEnvironmentPullRequest(ownId).pullRequest;
+  const ctx = usePluginContext<typeof app>();
+  const state = useObserve(
+    enabled && thread.environment === null && thread.threadId
+      ? ctx.threads.byId(thread.threadId).observe()
+      : undefined,
+  );
+  const made = useEnvironmentPullRequests(
+    state?.thread?.workEnvironmentIds ?? NO_ENVIRONMENTS,
+  );
+  return useMemo(() => {
+    if (thread.environment === null) return made;
+    if (ownId === null || own === null) return NO_PULL_REQUESTS;
+    return [{ environmentId: ownId, pullRequest: own }];
+  }, [made, own, ownId, thread.environment]);
 }
 
 const MERGE_METHOD_STORAGE_KEY = "bb.pullRequest.mergeMethod";

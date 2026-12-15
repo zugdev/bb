@@ -1,8 +1,33 @@
 import { cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { orchestratorRpcContract, type OrchestratorScope } from "./contract.js";
-import { ORCHESTRATOR_INSTRUCTIONS, orchestratorPrompt, type ScopedThread } from "./scope.js";
+import {
+  ORCHESTRATOR_INSTRUCTIONS,
+  orchestratorPrompt,
+  type ScopedThread,
+} from "./scope.js";
 
 const PERSONAL_PROJECT_ID = "proj_personal";
+
+const THREAD_PAGE_SIZE = 500;
+
+async function listEveryThread(
+  bb: BbPluginApi,
+  filters: Omit<
+    Parameters<BbPluginApi["sdk"]["threads"]["list"]>[0],
+    "limit" | "offset"
+  >,
+): Promise<Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["list"]>>> {
+  const rows: Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["list"]>> = [];
+  for (let offset = 0; ; offset += THREAD_PAGE_SIZE) {
+    const page = await bb.sdk.threads.list({
+      ...filters,
+      limit: THREAD_PAGE_SIZE,
+      offset,
+    });
+    rows.push(...page);
+    if (page.length < THREAD_PAGE_SIZE) return rows;
+  }
+}
 
 export default function plugin(bb: BbPluginApi) {
   function toScoped(thread: {
@@ -27,22 +52,33 @@ export default function plugin(bb: BbPluginApi) {
     let label: string;
     if (scope.kind === "project") {
       const project = await bb.sdk.projects.get({ projectId: scope.projectId });
-      const listed = await bb.sdk.threads.list({ projectId: scope.projectId, archived: false });
-      threads = listed.filter((thread) => thread.originPluginId !== bb.pluginId).map(toScoped);
+      const listed = await listEveryThread(bb, {
+        projectId: scope.projectId,
+        archived: false,
+      });
+      threads = listed
+        .filter((thread) => thread.originPluginId !== bb.pluginId)
+        .map(toScoped);
       projectId = scope.projectId;
       label = `the ${project.name} project`;
     } else {
       threads = await Promise.all(
-        scope.threadIds.map(async (threadId) => toScoped(await bb.sdk.threads.get({ threadId }))),
+        scope.threadIds.map(async (threadId) =>
+          toScoped(await bb.sdk.threads.get({ threadId })),
+        ),
       );
       const projectIds = new Set(threads.map((thread) => thread.projectId));
-      projectId = projectIds.size === 1 ? [...projectIds][0]! : PERSONAL_PROJECT_ID;
+      projectId =
+        projectIds.size === 1 ? [...projectIds][0]! : PERSONAL_PROJECT_ID;
       label = `the ${threads.length} threads open in one of the user's tabs`;
     }
     const thread = await bb.sdk.threads.spawn({
       projectId,
       environment: { type: "project-default" },
-      title: scope.kind === "project" ? `Orchestrate: ${label.replace(/^the | project$/g, "")}` : "Orchestrate: tab",
+      title:
+        scope.kind === "project"
+          ? `Orchestrate: ${label.replace(/^the | project$/g, "")}`
+          : "Orchestrate: tab",
       prompt: orchestratorPrompt(label, threads),
       pluginMetadata: { orchestrator: true },
     });
@@ -64,20 +100,46 @@ export default function plugin(bb: BbPluginApi) {
   bb.cli.register(
     defineCli({
       name: "orchestrate",
-      summary: "Start an agent that stands in for you over a project or a set of threads",
+      summary:
+        "Start an agent that stands in for you over a project or a set of threads",
       commands: {
         project: cliCommand({
           summary: "Orchestrate every open thread in a project",
-          positionals: [{ name: "projectId", description: "Project id from `bb project list`", required: true }],
+          positionals: [
+            {
+              name: "projectId",
+              description: "Project id from `bb project list`",
+              required: true,
+            },
+          ],
           async run(input) {
-            return { exitCode: 0, stdout: await start({ kind: "project", projectId: input.positionals.projectId }) };
+            return {
+              exitCode: 0,
+              stdout: await start({
+                kind: "project",
+                projectId: input.positionals.projectId,
+              }),
+            };
           },
         }),
         threads: cliCommand({
           summary: "Orchestrate the given threads",
-          positionals: [{ name: "threadIds", description: "Thread ids", required: true, variadic: true }],
+          positionals: [
+            {
+              name: "threadIds",
+              description: "Thread ids",
+              required: true,
+              variadic: true,
+            },
+          ],
           async run(input) {
-            return { exitCode: 0, stdout: await start({ kind: "threads", threadIds: input.positionals.threadIds }) };
+            return {
+              exitCode: 0,
+              stdout: await start({
+                kind: "threads",
+                threadIds: input.positionals.threadIds,
+              }),
+            };
           },
         }),
       },

@@ -103,6 +103,7 @@ interface FakeRuntimeState {
   ranTurnClientRequestId: ClientTurnRequestId | undefined;
   ranTurnInput: PromptInput[] | undefined;
   ranTurnText: string | undefined;
+  ranTurnWriteRoots: readonly string[] | undefined;
   renamedTitle: string | undefined;
   resumedBridgeLaunch: AgentRuntimeBridgeLaunch | undefined;
   resumedEnvironmentId: string | undefined;
@@ -111,6 +112,8 @@ interface FakeRuntimeState {
   runningProviders: string[];
   shutdownCount: number;
   startedDynamicTools: DynamicTool[] | undefined;
+  startedMcpServers: Parameters<AgentRuntime["startThread"]>[0]["mcpServers"];
+  resumedMcpServers: Parameters<AgentRuntime["resumeThread"]>[0]["mcpServers"];
   startedBridgeLaunch: AgentRuntimeBridgeLaunch | undefined;
   startedEnvironmentId: string | undefined;
   startedInput: PromptInput[] | undefined;
@@ -119,6 +122,7 @@ interface FakeRuntimeState {
   steeredClientRequestId: ClientTurnRequestId | undefined;
   steeredTurnId: string | undefined;
   steeredTurnInstructions: string | undefined;
+  steeredTurnWriteRoots: readonly string[] | undefined;
   stoppedThreadId: string | undefined;
   unarchivedBridgeLaunch: AgentRuntimeBridgeLaunch | undefined;
   unarchivedProviderId: string | undefined;
@@ -139,6 +143,7 @@ export function createFakeWorkspace(pathname: string) {
     path: pathname,
     isGitRepo: true,
     isWorktree: false,
+    gitCommonDir: `${pathname}/.git`,
     async getDefaultBranch() {
       return "main";
     },
@@ -152,7 +157,11 @@ export function createFakeWorkspace(pathname: string) {
       return { fingerprint: "local-1", branchName: "main" };
     },
     async getSharedGitRefsSnapshot() {
-      return { fingerprint: "refs-1", defaultBranch: "main" };
+      return {
+        defaultBranch: "main",
+        branchNamesFingerprint: "names-1",
+        fingerprintFor: () => "refs-1",
+      };
     },
     async getAdditionalWorkspaceWriteRoots() {
       return [];
@@ -178,6 +187,7 @@ export function createFakeRuntime() {
     ranTurnClientRequestId: undefined,
     ranTurnInput: undefined,
     ranTurnText: undefined,
+    ranTurnWriteRoots: undefined,
     renamedTitle: undefined,
     resumedBridgeLaunch: undefined,
     resumedEnvironmentId: undefined,
@@ -186,6 +196,8 @@ export function createFakeRuntime() {
     runningProviders: [],
     shutdownCount: 0,
     startedDynamicTools: undefined,
+    startedMcpServers: undefined,
+    resumedMcpServers: undefined,
     startedBridgeLaunch: undefined,
     startedEnvironmentId: undefined,
     startedInput: undefined,
@@ -194,6 +206,7 @@ export function createFakeRuntime() {
     steeredClientRequestId: undefined,
     steeredTurnId: undefined,
     steeredTurnInstructions: undefined,
+    steeredTurnWriteRoots: undefined,
     stoppedThreadId: undefined,
     unarchivedBridgeLaunch: undefined,
     unarchivedProviderId: undefined,
@@ -233,6 +246,7 @@ export function createFakeRuntime() {
       state.startedEnvironmentId = args.environmentId;
       state.startedThreadId = args.threadId;
       state.startedDynamicTools = args.dynamicTools;
+      state.startedMcpServers = args.mcpServers;
       state.startedInput = args.input;
       state.startedInstructions = args.instructions;
       providerSessionsByThreadId.set(args.threadId, {
@@ -255,6 +269,7 @@ export function createFakeRuntime() {
       state.resumedEnvironmentId = args.environmentId;
       state.resumedThreadId = args.threadId;
       state.resumedProviderThreadId = args.providerThreadId;
+      state.resumedMcpServers = args.mcpServers;
       const providerThreadId =
         args.providerThreadId ?? `provider-${args.threadId}`;
       providerSessionsByThreadId.set(args.threadId, {
@@ -269,12 +284,15 @@ export function createFakeRuntime() {
         firstInput?.type === "text" ? firstInput.text : undefined;
       state.ranTurnClientRequestId = args.clientRequestId;
       state.ranTurnInput = args.input;
+      state.ranTurnWriteRoots = args.additionalWorkspaceWriteRoots;
       activeTurnsByThreadId.set(args.threadId, `turn-${nextTurnNumber++}`);
+      return { status: "started" };
     },
     async steerTurn(args) {
       state.steeredTurnId = args.expectedTurnId;
       state.steeredClientRequestId = args.clientRequestId;
       state.steeredTurnInstructions = args.instructions;
+      state.steeredTurnWriteRoots = args.additionalWorkspaceWriteRoots;
       return { status: "steered" };
     },
     async stopThread(args) {
@@ -285,6 +303,9 @@ export function createFakeRuntime() {
     },
     async clearThreadGoal() {
       return { cleared: true };
+    },
+    async stopBackgroundTask() {
+      return { stopped: true };
     },
     async renameThread(args) {
       state.renamedTitle = args.title;
@@ -309,6 +330,9 @@ export function createFakeRuntime() {
     getActiveTurnId(threadId) {
       return activeTurnsByThreadId.get(threadId) ?? null;
     },
+    getActiveTurnRequestIds() {
+      return [];
+    },
     async waitForActiveTurn(threadId) {
       return activeTurnsByThreadId.get(threadId) ?? null;
     },
@@ -329,6 +353,9 @@ export function createFakeRuntime() {
     },
     listOpenBackgroundWork() {
       return [];
+    },
+    async reconfigureSkillRoots() {
+      return { appliedToEveryProvider: false };
     },
     async listModels() {
       return {

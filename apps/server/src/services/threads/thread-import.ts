@@ -13,7 +13,6 @@ import { resolveBridgeLaunchForProviderId } from "../system/provider-bridge-laun
 import { createThreadFromRequest } from "./thread-create.js";
 import { assertProviderSessionUnclaimed } from "./thread-import-history.js";
 
-export const DEFAULT_IMPORT_PROVIDER_ID = "claude-code";
 const SESSION_READ_TIMEOUT_MS = 120_000;
 const IMPORTED_TITLE_MAX_LENGTH = 80;
 
@@ -96,6 +95,7 @@ function importedThreadTitle(prompt: string): string {
 export async function importProviderSession(
   deps: LoggedPendingInteractionWorkSessionDeps,
   args: ProviderSessionTarget & {
+    createdByUserId: string;
     origin: ThreadCreateOrigin;
     sessionId: string;
   },
@@ -134,6 +134,7 @@ export async function importProviderSession(
   return createThreadFromRequest(
     deps,
     {
+      createdByUserId: args.createdByUserId,
       projectId: project.id,
       providerId: args.providerId,
       environment: {

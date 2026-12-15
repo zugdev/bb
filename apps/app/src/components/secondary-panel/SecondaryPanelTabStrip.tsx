@@ -135,7 +135,7 @@ export function SecondaryPanelTabStrip({
   } = useDragClickSuppression();
   const dragDisabled = tabs.length < 2;
   const mouseSensor = useSensor(MouseSensor, {
-    activationConstraint: { distance: PANEL_TAB_DRAG_DISTANCE_PX },
+    activationConstraint: { distance: { x: PANEL_TAB_DRAG_DISTANCE_PX } },
   });
   const touchSensor = useSensor(
     isPanelOpen && !dragDisabled ? TouchSensor : InertTouchSensor,
@@ -171,14 +171,17 @@ export function SecondaryPanelTabStrip({
         : activeTabButton
       )?.focus();
     }
-  }, [overflow.canScrollLeft, overflow.canScrollRight]);
+  }, [activeTabRef, overflow.canScrollLeft, overflow.canScrollRight]);
 
-  const scrollByStep = useCallback((direction: -1 | 1) => {
-    viewportRef.current?.scrollBy({
-      left: direction * CHEVRON_SCROLL_STEP_PX,
-      behavior: "smooth",
-    });
-  }, []);
+  const scrollByStep = useCallback(
+    (direction: -1 | 1) => {
+      viewportRef.current?.scrollBy({
+        left: direction * CHEVRON_SCROLL_STEP_PX,
+        behavior: "smooth",
+      });
+    },
+    [viewportRef],
+  );
 
   const handleDragStart = useCallback(
     (event: DragStartEvent) => {
@@ -294,6 +297,7 @@ export function SecondaryPanelTabStrip({
       handleCloseTabs,
       draggingTab,
       activeTabId,
+      activeTabRef,
     ],
   );
 
@@ -331,7 +335,7 @@ export function SecondaryPanelTabStrip({
           ref={viewportRef}
           onClickCapture={handleClickCapture}
           className={cn(
-            "no-scrollbar min-w-0 overflow-x-auto overflow-y-hidden",
+            "no-scrollbar min-w-0 scroll-px-6 overflow-x-auto overflow-y-hidden",
             usesDesktopChrome && MACOS_APP_REGION_NO_DRAG_CLASS,
           )}
         >

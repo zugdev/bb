@@ -18,10 +18,7 @@ import {
   type HomeThreadFilter,
 } from "./home-overview";
 import { ProjectSection, type HomeThreadOrder } from "./ProjectSection";
-import {
-  ThreadDescendantsContext,
-  type OpenThread,
-} from "./ThreadRow";
+import { ThreadDescendantsContext, type OpenThread } from "./ThreadRow";
 
 export interface NewThreadOverviewProps {
   threads: readonly PluginSidebarThread[];
@@ -205,10 +202,7 @@ export function NewThreadOverview({
   }, [projectThreads, projects, selectedProject, showArchived]);
   return (
     <ThreadDescendantsContext value={descendants}>
-      <div
-        className="flex flex-col gap-6"
-        data-testid="root-compose-overview"
-      >
+      <div className="flex flex-col gap-6" data-testid="root-compose-overview">
         {setFilter === null ? null : (
           <div
             role="group"
@@ -257,7 +251,9 @@ export function NewThreadOverview({
             )}
           </div>
         )}
-        {selectedProject === null || backlog === null ? null : <BacklogSection {...backlog} />}
+        {selectedProject === null || backlog === null ? null : (
+          <BacklogSection {...backlog} />
+        )}
         {projectSections.map(({ project, threads: sectionThreads }) => (
           <ProjectSection
             key={project.id}

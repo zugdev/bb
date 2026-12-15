@@ -35,6 +35,7 @@ vi.mock("@/components/commands/AppCommandProvider", () => ({
     dispatch: () => false,
     isCommandAvailable: () => false,
   }),
+  useIsAppCommandAvailable: () => false,
   useIsAppCommandModifierHeld: () => false,
 }));
 
@@ -49,7 +50,6 @@ vi.mock("@/hooks/queries/system-queries", () => ({
       experiments: {
         serverMove: false,
         performanceDiagnostics: false,
-        timelinePush: false,
       },
     },
   }),
@@ -171,6 +171,7 @@ vi.mock("@/hooks/queries/sidebar-navigation-query", () => ({
 }));
 
 vi.mock("@/hooks/queries/thread-queries", () => ({
+  useChildThreads: () => ({ data: undefined }),
   useArchivedThreads: () => ({ data: undefined }),
   didThreadDetailBootstrapRefreshAfterMount: () => true,
   useThread: (...args: unknown[]) => mockUseThread(...args),

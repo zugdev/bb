@@ -1,9 +1,10 @@
 import type { PluginHomepageSectionProps } from "@get-bb/plugin-sdk/app";
 import {
-  usePluginSlots,
+  usePluginSlotKind,
   type PluginHomepageSectionSlot,
 } from "@/lib/plugin-slots";
 import { getPluginHomepageSectionAnchor } from "@/lib/plugin-homepage-section";
+import { PLUGIN_SLOT_REVEAL, useOrderedReveal } from "@/lib/lazy-parts";
 import { PluginSlotMount } from "./PluginSlotMount";
 
 export type HomepageSectionProject = Pick<
@@ -27,18 +28,29 @@ export function PluginHomepageSections({
 }: {
   project: HomepageSectionProject;
 }) {
-  const { homepageSections } = usePluginSlots();
-  const lead = [
-    ...homepageSections.filter(
-      (section) => section.experimental_placement === "top",
-    ),
-    ...homepageSections.filter(
-      (section) => section.experimental_placement === "lead",
-    ),
-  ];
-  const titled = homepageSections.filter(
-    (section) => !isLeadHomepageSection(section),
+  const homepageSections = usePluginSlotKind("homepageSections");
+  if (homepageSections.length === 0) return null;
+  return (
+    <PluginHomepageSectionList
+      project={project}
+      sections={homepageSections}
+    />
   );
+}
+
+function PluginHomepageSectionList({
+  project,
+  sections,
+}: {
+  project: HomepageSectionProject;
+  sections: readonly PluginHomepageSectionSlot[];
+}) {
+  const revealed = useOrderedReveal(sections, PLUGIN_SLOT_REVEAL);
+  const lead = [
+    ...revealed.filter((section) => section.experimental_placement === "top"),
+    ...revealed.filter((section) => section.experimental_placement === "lead"),
+  ];
+  const titled = revealed.filter((section) => !isLeadHomepageSection(section));
   return (
     <>
       {lead.length === 0 ? null : (

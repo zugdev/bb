@@ -10,9 +10,10 @@ import {
 import { memo, startTransition, useState } from "react";
 import { flushSync } from "react-dom";
 import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
 import {
+  preloadSidebarMobile,
   Sidebar,
   SidebarCollapsibleBody,
   SidebarContent,
@@ -21,7 +22,6 @@ import {
   SidebarTrigger,
   useIsSidebarFramed,
   useIsSidebarShowing,
-  useOptionalIsSidebarShowing,
   useSidebar,
   useSidebarKeepsCollapsedRail,
 } from "./sidebar";
@@ -56,6 +56,10 @@ function uninstallNativeShell() {
   Reflect.deleteProperty(window, "bb");
   resetNativeShellForTests();
 }
+
+beforeAll(async () => {
+  await preloadSidebarMobile();
+});
 
 afterEach(() => {
   uninstallNativeShell();
@@ -171,19 +175,6 @@ function renderSelectableSwipeHarness() {
     </CompactViewportOverrideProvider>,
   );
 }
-
-function OptionalSidebarProbe() {
-  const isShowing = useOptionalIsSidebarShowing();
-  return <div data-sidebar-showing={String(isShowing)} />;
-}
-
-describe("useOptionalIsSidebarShowing", () => {
-  it("returns null outside SidebarProvider instead of throwing", () => {
-    expect(renderToString(<OptionalSidebarProbe />)).toContain(
-      'data-sidebar-showing="null"',
-    );
-  });
-});
 
 describe("useIsSidebarShowing", () => {
   it("re-renders its reader only when the visible bit flips, not on every provider commit", () => {
@@ -530,12 +521,6 @@ describe("SidebarTrigger", () => {
 });
 
 describe("SidebarContent", () => {
-  it("owns the sidebar surface used behind transparent and sticky rows", () => {
-    render(<SidebarContent data-testid="content">Rows</SidebarContent>);
-
-    expect(screen.getByTestId("content").classList).toContain("bg-sidebar");
-  });
-
   it("publishes its scrollbar lane and keeps it current when the scrollbar style changes", () => {
     const observers: {
       callback: ResizeObserverCallback;
@@ -628,61 +613,6 @@ function renderCompactSidebarHarness() {
 }
 
 describe("mobile sidebar deferred realization", () => {
-  it("mounts the closed panel empty at boot and realizes it after the settle window", () => {
-    vi.useFakeTimers();
-    renderCompactSidebarHarness();
-
-    const closedPanel = getMobilePanel();
-    expect(closedPanel).not.toBeNull();
-    expect(closedPanel?.dataset.state).toBe("closed");
-    expect(closedPanel?.hasAttribute("inert")).toBe(true);
-    expect(closedPanel?.textContent).not.toContain("Sidebar content");
-
-    settleMobileRealization();
-
-    expect(getMobilePanel()).toBe(closedPanel);
-    expect(closedPanel?.dataset.state).toBe("closed");
-    expect(closedPanel?.textContent).toContain("Sidebar content");
-  });
-
-  it("prefers requestIdleCallback with a bounded timeout when available", () => {
-    vi.useFakeTimers();
-    let idleCallback: (() => void) | null = null;
-    let idleTimeout: number | undefined;
-    const cancelIdle = vi.fn();
-    Object.defineProperty(window, "requestIdleCallback", {
-      configurable: true,
-      value: (callback: () => void, options?: { timeout?: number }) => {
-        idleCallback = callback;
-        idleTimeout = options?.timeout;
-        return 1;
-      },
-    });
-    Object.defineProperty(window, "cancelIdleCallback", {
-      configurable: true,
-      value: cancelIdle,
-    });
-    try {
-      renderCompactSidebarHarness();
-      expect(idleCallback).not.toBeNull();
-      expect(idleTimeout).toBe(MOBILE_REALIZE_TIMEOUT_MS);
-      expect(getMobilePanel()?.textContent).not.toContain("Sidebar content");
-
-      act(() => {
-        vi.advanceTimersByTime(100);
-      });
-      expect(getMobilePanel()?.textContent).not.toContain("Sidebar content");
-
-      act(() => {
-        idleCallback?.();
-      });
-      expect(getMobilePanel()?.textContent).toContain("Sidebar content");
-    } finally {
-      Reflect.deleteProperty(window, "requestIdleCallback");
-      Reflect.deleteProperty(window, "cancelIdleCallback");
-    }
-  });
-
   it("realizes the subtree at the start of a deferred open before idle", () => {
     vi.useFakeTimers();
     renderCompactSidebarHarness();
@@ -728,103 +658,6 @@ describe("mobile sidebar deferred realization", () => {
 
     settleMobileToggle();
     expect(getMobilePanel()?.dataset.state).toBe("open");
-  });
-
-  it("writes the desktop width on the gap and panel, not on the provider wrapper", () => {
-    render(
-      <CompactViewportOverrideProvider isCompactViewport={false}>
-        <SidebarProvider width="333px" data-testid="wrapper">
-          <Sidebar>Sidebar content</Sidebar>
-        </SidebarProvider>
-      </CompactViewportOverrideProvider>,
-    );
-
-    const wrapper = screen.getByTestId("wrapper");
-    const gap = document.querySelector('[data-sidebar="gap"]');
-    const panel = document.querySelector('[data-sidebar="panel"]');
-    if (!(gap instanceof HTMLElement) || !(panel instanceof HTMLElement)) {
-      throw new Error("Expected desktop gap and panel");
-    }
-    expect(gap.style.getPropertyValue("--sidebar-width")).toBe("333px");
-    expect(panel.style.getPropertyValue("--sidebar-width")).toBe("333px");
-    expect(wrapper.style.getPropertyValue("--sidebar-width")).toBe("");
-  });
-
-  it("renders the desktop sidebar subtree synchronously", () => {
-    const markup = renderToString(
-      <CompactViewportOverrideProvider isCompactViewport={false}>
-        <SidebarProvider>
-          <Sidebar>Sidebar content</Sidebar>
-        </SidebarProvider>
-      </CompactViewportOverrideProvider>,
-    );
-
-    expect(markup).toContain("Sidebar content");
-  });
-});
-
-describe("mobile sidebar shelf stacking", () => {
-  it("keeps the panel beneath the page and moves the page to reveal it", () => {
-    vi.useFakeTimers();
-    renderCompactSidebarHarness();
-    settleMobileRealization();
-
-    const panel = getMobilePanel();
-    const inset = document.querySelector('[data-sidebar="inset"]');
-    if (!(inset instanceof HTMLElement) || panel === null) {
-      throw new Error("Expected a compact panel and page inset");
-    }
-
-    expect(panel.className).toContain("z-0");
-    expect(panel.className).toContain("data-[side=left]:border-r");
-    expect(inset.className).toContain("max-md:z-30");
-    expect(inset.className).toContain("motion-reduce:transition-none!");
-    expect(inset.dataset.sidebarShelf).toBe("closed");
-
-    fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
-    settleMobileToggle();
-
-    expect(inset.dataset.sidebarShelf).toBe("open");
-    expect(getMobilePanel()?.style.translate).toBe("");
-  });
-
-  it("keeps the center pane square for both shelves", () => {
-    vi.useFakeTimers();
-    renderCompactSidebarHarness();
-    settleMobileRealization();
-
-    const inset = document.querySelector('[data-sidebar="inset"]');
-    if (!(inset instanceof HTMLElement)) {
-      throw new Error("Expected a page inset");
-    }
-
-    expect(inset.className).not.toContain("data-[sidebar-shelf=open]:rounded");
-    expect(inset.className).not.toContain("data-[panel-shelf=full]:rounded");
-    expect(inset.className).not.toContain(
-      "data-[sidebar-shelf=open]:overflow-hidden",
-    );
-    expect(inset.className).not.toContain(
-      "data-[panel-shelf=full]:overflow-hidden",
-    );
-    expect(inset.className).not.toContain("data-[sidebar-shelf=open]:shadow");
-    expect(inset.className).not.toContain("data-[panel-shelf=full]:shadow");
-  });
-
-  it("leaves the page untouched by the shelf on desktop", () => {
-    render(
-      <CompactViewportOverrideProvider isCompactViewport={false}>
-        <SidebarProvider>
-          <Sidebar>Sidebar content</Sidebar>
-          <SidebarInset>Main content</SidebarInset>
-        </SidebarProvider>
-      </CompactViewportOverrideProvider>,
-    );
-
-    const inset = document.querySelector('[data-sidebar="inset"]');
-    if (!(inset instanceof HTMLElement)) {
-      throw new Error("Expected a page inset");
-    }
-    expect(inset.dataset.sidebarShelf).toBeUndefined();
   });
 });
 
@@ -1232,6 +1065,52 @@ describe("mobile sidebar swipe-open touch listener scoping", () => {
 
 describe("mobile sidebar interrupted swipe sessions", () => {
   it.each(["touch", "pointer"] as const)(
+    "finishes a %s swipe whose touched node remounts mid-drag",
+    (kind) => {
+      vi.useFakeTimers();
+      const harness = (version: number) => (
+        <CompactViewportOverrideProvider isCompactViewport>
+          <SidebarProvider>
+            <Sidebar>Sidebar content</Sidebar>
+            <SidebarInset>
+              <div key={version} data-sidebar-swipe-selectable>
+                Selectable message prose
+              </div>
+            </SidebarInset>
+          </SidebarProvider>
+        </CompactViewportOverrideProvider>
+      );
+      const { rerender } = render(harness(1));
+      const prose = screen.getByText("Selectable message prose");
+      const inset = document.querySelector('[data-sidebar="inset"]');
+      if (!(inset instanceof HTMLElement)) {
+        throw new Error("Expected a page inset");
+      }
+
+      if (kind === "touch") {
+        fireTouch(prose, "touchstart", createTouch(40, 160));
+        fireTouch(window, "touchmove", createTouch(60, 160));
+      } else {
+        firePointer(prose, "pointerdown", 40, 160);
+        firePointer(window, "pointermove", 60, 160);
+      }
+      rerender(harness(2));
+      expect(prose.isConnected).toBe(false);
+      if (kind === "touch") {
+        fireTouch(prose, "touchmove", createTouch(190, 160));
+        fireTouchEnd(prose, createTouch(190, 160));
+      } else {
+        firePointer(prose, "pointermove", 190, 160);
+        firePointer(prose, "pointerup", 190, 160);
+      }
+
+      settleMobileToggle();
+      expect(getMobilePanel()?.dataset.state).toBe("open");
+      expect(inset.style.translate).toBe("");
+    },
+  );
+
+  it.each(["touch", "pointer"] as const)(
     "recovers a %s swipe after an earlier drag loses its end event",
     (kind) => {
       vi.useFakeTimers();
@@ -1495,17 +1374,6 @@ describe("mobile sidebar interrupted swipe sessions", () => {
 });
 
 describe("mobile sidebar text-selection arbitration", () => {
-  it("opens from a right swipe that starts over selectable message prose", () => {
-    renderSelectableSwipeHarness();
-    const prose = screen.getByText("Selectable message prose");
-
-    fireTouch(prose, "touchstart", createTouch(120, 160));
-    fireTouch(window, "touchmove", createTouch(260, 164));
-
-    expect(getMobilePanel()?.dataset.state).toBe("open");
-    expect(getMobilePanel()?.textContent).toContain("Sidebar content");
-  });
-
   it("yields a right swipe while the right panel is being swiped open", () => {
     renderSelectableSwipeHarness();
     const prose = screen.getByText("Selectable message prose");

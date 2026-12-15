@@ -1,6 +1,14 @@
 import { createContext, useContext, useMemo } from "react";
 import { useAtomValue } from "jotai";
-import { sidebarThreadLifecyclesAtom } from "../preferences/atoms.js";
+import {
+  sidebarThreadLifecyclesAtom,
+  sidebarOrganizationModeAtom,
+  sidebarGroupThreadsByEnvironmentAtom,
+  sidebarGroupByReadStatusAtom,
+  sidebarChronologicalSortAtom,
+  sidebarSortDirectionAtom,
+} from "../preferences/atoms.js";
+import { usePreferencesReady } from "../preferences/PreferencesSync.js";
 import {
   experimental_useSidebarThreads,
   type PluginSidebarProject,
@@ -32,6 +40,12 @@ export interface SidebarData {
   projects: SidebarProject[];
   personalProject: SidebarProject | null;
   hostsById: ReadonlyMap<string, SidebarHost>;
+  projectLabelsById: ReadonlyMap<string, SidebarProjectLabel>;
+}
+
+export interface SidebarProjectLabel {
+  name: string;
+  experimental_color: string;
 }
 
 function sameElements<T>(left: readonly T[], right: readonly T[]): boolean {
@@ -50,6 +64,24 @@ function sameHosts(
   for (const [id, host] of left) {
     const other = right.get(id);
     if (other === undefined || other.name !== host.name) return false;
+  }
+  return true;
+}
+
+function sameProjectLabels(
+  left: ReadonlyMap<string, SidebarProjectLabel>,
+  right: ReadonlyMap<string, SidebarProjectLabel>,
+): boolean {
+  if (left.size !== right.size) return false;
+  for (const [id, label] of left) {
+    const other = right.get(id);
+    if (
+      other === undefined ||
+      other.name !== label.name ||
+      other.experimental_color !== label.experimental_color
+    ) {
+      return false;
+    }
   }
   return true;
 }
@@ -124,6 +156,12 @@ export function buildSidebarData(
     previous !== null && sameElements(previous.projects, groupedProjects)
       ? previous.projects
       : groupedProjects;
+  const projectLabelsById = new Map(
+    projects.map((project) => [
+      project.id,
+      { name: project.name, experimental_color: project.experimental_color },
+    ]),
+  );
   return {
     status,
     sections,
@@ -134,6 +172,11 @@ export function buildSidebarData(
       previous !== null && sameHosts(previous.hostsById, hostsById)
         ? previous.hostsById
         : hostsById,
+    projectLabelsById:
+      previous !== null &&
+      sameProjectLabels(previous.projectLabelsById, projectLabelsById)
+        ? previous.projectLabelsById
+        : projectLabelsById,
   };
 }
 
@@ -184,26 +227,44 @@ export function resetSidebarDataCacheForTest(): void {
   sidebarDataCache = null;
 }
 
-export const SidebarProjectsContext = createContext<
-  readonly PluginSidebarProject[]
->([]);
+export const SidebarProjectLabelsContext = createContext<
+  ReadonlyMap<string, SidebarProjectLabel>
+>(new Map());
 
 export function useSidebarProject(
   projectId: string | null,
-): PluginSidebarProject | undefined {
-  const projects = useContext(SidebarProjectsContext);
-  return projectId === null
-    ? undefined
-    : projects.find((project) => project.id === projectId);
+): SidebarProjectLabel | undefined {
+  const projectLabelsById = useContext(SidebarProjectLabelsContext);
+  return projectId === null ? undefined : projectLabelsById.get(projectId);
 }
 
 export function useSidebarData() {
   const lifecycles = useAtomValue(sidebarThreadLifecyclesAtom);
+  const preferencesReady = usePreferencesReady();
+  const mode = useAtomValue(sidebarOrganizationModeAtom);
+  const groupEnvironments = useAtomValue(sidebarGroupThreadsByEnvironmentAtom);
+  const groupUnread = useAtomValue(sidebarGroupByReadStatusAtom);
+  const sort = useAtomValue(sidebarChronologicalSortAtom);
+  const direction = useAtomValue(sidebarSortDirectionAtom);
+  const paginate =
+    mode === "chronological" &&
+    (sort === "updated" || sort === "none") &&
+    direction !== "ascending" &&
+    !groupEnvironments &&
+    !groupUnread &&
+    lifecycles.length === 1 &&
+    lifecycles[0] === "active";
   const state = experimental_useSidebarThreads({
     experimental_lifecycles: lifecycles,
+    experimental_enabled: preferencesReady,
+    experimental_paginateActive: paginate,
   });
   return useMemo(
-    () => ({ ...getSidebarData(state), archived: state.experimental_archived }),
+    () => ({
+      ...getSidebarData(state),
+      archived: state.experimental_archived,
+      page: state.experimental_page,
+    }),
     [state],
   );
 }

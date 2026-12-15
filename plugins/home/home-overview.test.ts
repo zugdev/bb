@@ -17,13 +17,16 @@ const waiting = { hasPendingInteraction: true } as const;
 describe("homeThreadDot", () => {
   it("maps thread status to the dot colours", () => {
     const dot = (overrides: Partial<PluginSidebarThread>) =>
-      homeThreadDot(makeThread({ id: "t", ...overrides }), NO_THREAD_DESCENDANTS);
+      homeThreadDot(
+        makeThread({ id: "t", ...overrides }),
+        NO_THREAD_DESCENDANTS,
+      );
     expect(dot(waiting)).toBe("waiting");
     expect(dot(working)).toBe("working");
     expect(dot({ isUnread: true })).toBe("done");
-    expect(dot({ status: "error", runtimeStatus: "error", isUnread: true })).toBe(
-      "failed",
-    );
+    expect(
+      dot({ status: "error", runtimeStatus: "error", isUnread: true }),
+    ).toBe("failed");
     expect(dot({})).toBeNull();
   });
 });
@@ -98,17 +101,44 @@ describe("nextCycledProject", () => {
 describe("sortAndFilterHomeThreads", () => {
   it("sorts by the chosen time, filters by title and reverses for oldest first", () => {
     const threads = [
-      makeThread({ id: "old", experimental_lastUserMessageAt: 10, createdAt: 1, latestAttentionAt: 50 }),
+      makeThread({
+        id: "old",
+        experimental_lastUserMessageAt: 10,
+        createdAt: 1,
+        latestAttentionAt: 50,
+      }),
       makeThread({ id: "never", createdAt: 20, latestAttentionAt: 5 }),
-      makeThread({ id: "new", experimental_lastUserMessageAt: 30, createdAt: 2 }),
-      makeThread({ id: "fix", title: "Fix login", displayTitle: "Fix login", createdAt: 3 }),
+      makeThread({
+        id: "new",
+        experimental_lastUserMessageAt: 30,
+        createdAt: 2,
+      }),
+      makeThread({
+        id: "fix",
+        title: "Fix login",
+        displayTitle: "Fix login",
+        createdAt: 3,
+      }),
     ];
     const ids = (list: readonly PluginSidebarThread[]) => list.map((t) => t.id);
-    expect(ids(sortAndFilterHomeThreads(threads, "message", ""))).toEqual(["new", "never", "old", "fix"]);
-    expect(ids(sortAndFilterHomeThreads(threads, "message", "LOGIN"))).toEqual(["fix"]);
-    expect(ids(sortAndFilterHomeThreads(threads, "message", "", true))).toEqual(["fix", "old", "never", "new"]);
-    expect(ids(sortAndFilterHomeThreads(threads, "activity", ""))[0]).toBe("old");
-    expect(ids(sortAndFilterHomeThreads(threads, "created", ""))[0]).toBe("never");
+    expect(ids(sortAndFilterHomeThreads(threads, "message", ""))).toEqual([
+      "new",
+      "never",
+      "old",
+      "fix",
+    ]);
+    expect(ids(sortAndFilterHomeThreads(threads, "message", "LOGIN"))).toEqual([
+      "fix",
+    ]);
+    expect(ids(sortAndFilterHomeThreads(threads, "message", "", true))).toEqual(
+      ["fix", "old", "never", "new"],
+    );
+    expect(ids(sortAndFilterHomeThreads(threads, "activity", ""))[0]).toBe(
+      "old",
+    );
+    expect(ids(sortAndFilterHomeThreads(threads, "created", ""))[0]).toBe(
+      "never",
+    );
   });
 });
 
@@ -121,7 +151,10 @@ describe("filterHomeThreads", () => {
     makeThread({ id: "old", updatedAt: now - 20 * DAY }),
     makeThread({ id: "child", parentThreadId: "old", updatedAt: now }),
   ];
-  const ids = (status: "all" | "running" | "needs-you", olderThanDays: number | null) =>
+  const ids = (
+    status: "all" | "running" | "needs-you",
+    olderThanDays: number | null,
+  ) =>
     filterHomeThreads(threads, { status, olderThanDays }, now).map((t) => t.id);
 
   it("keeps running or waiting top level threads and every child", () => {

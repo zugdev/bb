@@ -18,14 +18,11 @@ import {
   guideMenu,
   type ContentLink,
 } from "./content-links";
-import {
-  DesktopDownloadButton,
-  DiscordLink,
-  DownloadLink,
-  GitHubLink,
-  XLink,
-} from "./cta";
+import { DiscordLink, DownloadLink, GitHubLink, XLink } from "./cta";
+import { MobileAppLink } from "./mobile-app-link";
 import { useDesktopPlatform } from "./desktop-platform";
+import { DOWNLOAD_PAGE_PATH, GITHUB_STARS, formatStarCount } from "./site";
+import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 
 type SiteNavPage = "blog" | "changelog" | "plugins" | "plugin-guide" | "guides";
 
@@ -49,7 +46,7 @@ function NavMenu({
       }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && menu.current?.open) {
+      if (isNonImeKey(event, "Escape") && menu.current?.open) {
         menu.current.removeAttribute("open");
         menu.current.querySelector("summary")?.focus();
       }
@@ -189,6 +186,21 @@ function GuidesMenu({
   );
 }
 
+export function GitHubStarsLink({ stars }: { stars: number }) {
+  return (
+    <GitHubLink
+      placement="nav"
+      className="nav-icon-button nav-github-stars"
+      aria-label={`GitHub, ${stars.toLocaleString("en")} stars`}
+    >
+      <HugeiconsIcon icon={GithubIcon} />
+      <span className="nav-star-count" aria-hidden="true">
+        {formatStarCount(stars)}
+      </span>
+    </GitHubLink>
+  );
+}
+
 export function SiteNav({
   current,
   path,
@@ -196,43 +208,69 @@ export function SiteNav({
   current?: SiteNavPage;
   path?: string;
 }) {
-  const platform = useDesktopPlatform();
+  const publicationLinks = (
+    <>
+      <a href="/blog" aria-current={current === "blog" ? "page" : undefined}>
+        Blog
+      </a>
+      <a
+        href="/changelog"
+        aria-current={current === "changelog" ? "page" : undefined}
+      >
+        Changelog
+      </a>
+    </>
+  );
+
   return (
-    <nav className="nav">
-      {}
+    <nav className="nav nav-sticky">
       <a className="logo" href="/" aria-label="bb">
         <span className="bb-mark logo-mark" />
       </a>
-      <div className="nav-links">
+      <div className="nav-links nav-desktop">
         <PluginsMenu current={current} />
         <GuidesMenu current={current} path={path} />
-        <a
-          className={current === "blog" ? "nav-current" : undefined}
-          href="/blog"
-        >
-          Blog
+        {publicationLinks}
+        <a href={DASHBOARD_PATH} className="nav-sign-in">
+          Sign in
         </a>
+      </div>
+      <div className="nav-actions">
+        <GitHubStarsLink stars={GITHUB_STARS} />
         <a
-          className={
-            current === "changelog" ? "nav-current nav-wide" : "nav-wide"
-          }
-          href="/changelog"
-        >
-          Changelog
-        </a>
-        <a href={DASHBOARD_PATH}>Sign in</a>
-        <GitHubLink
-          placement="nav"
-          className="nav-icon-button"
-          aria-label="GitHub"
-        >
-          <HugeiconsIcon icon={GithubIcon} />
-        </GitHubLink>
-        <DesktopDownloadButton
-          placement="nav"
-          platform={platform}
           className="btn btn-primary btn-sm nav-download"
-        />
+          href={DOWNLOAD_PAGE_PATH}
+        >
+          Download
+        </a>
+      </div>
+      <div className="nav-links nav-mobile">
+        <NavMenu label="Menu" inSection={false}>
+          <a href={DASHBOARD_PATH}>Sign in</a>
+          <a
+            href="/marketplace"
+            aria-current={current === "plugins" ? "page" : undefined}
+          >
+            Plugins
+          </a>
+          <a
+            href="/plugin-guide"
+            aria-current={current === "plugin-guide" ? "page" : undefined}
+          >
+            Building plugins
+          </a>
+          {publicationLinks}
+          <hr />
+          {guideFooterLinks().map(({ href, label }) => (
+            <a
+              key={href}
+              href={href}
+              aria-current={path === href ? "page" : undefined}
+            >
+              {label}
+            </a>
+          ))}
+        </NavMenu>
       </div>
     </nav>
   );
@@ -283,6 +321,16 @@ export function SiteFooter({ current }: { current?: string }) {
           <DownloadLink placement="footer" platform={platform}>
             Download
           </DownloadLink>
+        </li>
+        <li>
+          <MobileAppLink placement="footer" platform="ios">
+            iPhone app
+          </MobileAppLink>
+        </li>
+        <li>
+          <MobileAppLink placement="footer" platform="android">
+            Android app
+          </MobileAppLink>
         </li>
         <li>
           <a href="/marketplace">Plugins</a>

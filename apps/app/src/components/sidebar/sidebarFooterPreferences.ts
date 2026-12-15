@@ -1,7 +1,8 @@
 import { type RefObject, useLayoutEffect } from "react";
 import { atom, useAtom, useAtomValue, useSetAtom } from "jotai";
+import { observeSharedResize } from "@bb/shared-ui/lib/shared-resize-observer";
 import {
-  usePluginSlots,
+  usePluginSlotKind,
   type PluginSidebarFooterItemSlot,
 } from "@/lib/plugin-slots";
 import { createSyncedPreferenceAtom } from "@/lib/ui-preferences/synced-preference-atom";
@@ -29,10 +30,10 @@ export function useMeasureSidebarFooterCapacity(
     const more = moreRef.current;
     if (!row || !more) return;
     const items = () => row.querySelectorAll<HTMLElement>("[data-footer-item]");
-    const measure = () => {
+    const measure = (): number | null => {
       const width = row.getBoundingClientRect().width;
       const controlWidth = more.getBoundingClientRect().width;
-      if (width === 0 || controlWidth === 0) return;
+      if (width === 0 || controlWidth === 0) return null;
       for (const item of items()) {
         const key = item.dataset.footerItem;
         if (key === undefined) continue;
@@ -44,20 +45,19 @@ export function useMeasureSidebarFooterCapacity(
       let extra = 0;
       for (const value of footerItemExtraWidths.values()) extra += value;
       const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
-      setCapacity(
-        Math.max(
-          0,
-          Math.floor((width - extra + gap) / (controlWidth + gap)) - 1,
-        ),
+      return Math.max(
+        0,
+        Math.floor((width - extra + gap) / (controlWidth + gap)) - 1,
       );
     };
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    observer.observe(more);
-    for (const item of items()) observer.observe(item);
-    return () => observer.disconnect();
+    const apply = (capacity: number | null) => {
+      if (capacity !== null) setCapacity(capacity);
+    };
+    apply(measure());
+    return observeSharedResize([row, more, ...items()], {
+      read: measure,
+      write: apply,
+    });
   }, [rowRef, moreRef, setCapacity, visibleKeys]);
 }
 
@@ -82,7 +82,7 @@ export function footerPreferenceKey(item: {
 }
 
 export function useSidebarFooterPreferences() {
-  const { sidebarFooterItems } = usePluginSlots();
+  const sidebarFooterItems = usePluginSlotKind("sidebarFooterItems");
   const [order, setOrder] = useAtom(sidebarFooterOrderAtom);
   const [hidden, setHidden] = useAtom(sidebarFooterHiddenAtom);
   const capacity = useAtomValue(sidebarFooterCapacityAtom);

@@ -1,12 +1,26 @@
 import {
-  definePluginApp,
-  experimental_THREAD_CONTEXT_SEGMENT_GROUPS,
+  defineSlot,
+  command,
+  threadAction,
+  type AppSlots,
+  threadContextItem,
+  threadInfoRow,
+  threadInfoSection,
+  appOverlay,
+  tab,
+} from "@get-bb/plugin-sdk/next/app";
+import { definePlugin, type AppOutlet } from "@get-bb/plugin-sdk/next";
+import { useState } from "react";
+import {
+  experimental_lazy,
   experimental_THREAD_INFO_ROW_GROUPS,
   experimental_THREAD_INFO_SECTION_GROUPS,
 } from "@get-bb/plugin-sdk/app";
 import { GIT_DIFF_TAB_ID } from "./contract.js";
 import { GitChangesContextCardRow } from "./ui/context-card/GitChangesContextCardRow.js";
-import { DiffTab, useDiffTabVisible } from "./ui/diff/DiffTab.js";
+import { WorktreesContextCardSection } from "./ui/context-card/WorktreesContextCardSection.js";
+import { WorktreesInfoSection } from "./ui/info/WorktreesInfoSection.js";
+import { useDiffTabVisible } from "./ui/diff/diff-tab-visible.js";
 import { gitDiffTabTarget } from "./ui/diff-tab-target.js";
 import {
   BranchInfoRow,
@@ -20,18 +34,51 @@ import {
   useChangedFilesSegmentVisible,
 } from "./ui/segment/ChangedFilesSegment.js";
 import { commitThreadAction } from "./ui/commit/commit-action.js";
-import { CommitDialogOverlay } from "./ui/commit/CommitDialog.js";
+import { useCommitDialogTarget } from "./ui/commit/commit-store.js";
+
+const LazyCommitDialogOverlay = experimental_lazy(() =>
+  import("./ui/commit/CommitDialog.js").then((module) => ({
+    default: module.CommitDialogOverlay,
+  })),
+);
+
+function CommitDialogOverlay() {
+  const target = useCommitDialogTarget();
+  const [opened, setOpened] = useState(false);
+  if (target !== null && !opened) setOpened(true);
+  return opened ? <LazyCommitDialogOverlay /> : null;
+}
 
 const TOGGLE_DIFF_COMMAND_ID = "toggle-diff";
 
-export default definePluginApp((app) => {
-  app.commands.register({
+const diffActions = defineSlot<{ environmentId: string }>(
+  "bb--git:diff-actions",
+);
+
+export default definePlugin({
+  runtime: "app",
+  inject: ["navigate", "slots", "threads", "environments"],
+  apply(ctx) {
+    registerGit(ctx.slots, ctx.slots.declare(diffActions));
+  },
+});
+
+function registerGit(
+  ui: AppSlots,
+  Actions: AppOutlet<{ environmentId: string }>,
+) {
+  const DiffTab = experimental_lazy(() =>
+    import("./ui/diff/DiffTab.js").then((module) => ({
+      default: module.createDiffTab(Actions),
+    })),
+  );
+  ui.register(command, {
     id: TOGGLE_DIFF_COMMAND_ID,
     title: "Toggle diff",
     defaultShortcut: { key: "d", mod: true },
     isAvailable: (context) => context.threadId !== null,
     run(context) {
-      context.experimental_panel.toggleTab({
+      context.panel.toggleTab({
         tab: {
           id: GIT_DIFF_TAB_ID,
           context: { kind: "thread" },
@@ -40,7 +87,7 @@ export default definePluginApp((app) => {
       });
     },
   });
-  app.slots.experimental_tab({
+  ui.register(tab, {
     context: { kind: "thread" },
     availability: "fixed",
     id: GIT_DIFF_TAB_ID,
@@ -49,57 +96,67 @@ export default definePluginApp((app) => {
     layout: "flush",
     component: DiffTab,
     useVisible: useDiffTabVisible,
-    experimental_target: gitDiffTabTarget,
+    target: gitDiffTabTarget,
   });
-  app.slots.experimental_threadInfoRow({
+  ui.register(threadInfoRow, {
     id: "branch",
     group: experimental_THREAD_INFO_ROW_GROUPS.git,
     order: 10,
     component: BranchInfoRow,
   });
-  app.slots.experimental_threadInfoRow({
+  ui.register(threadInfoRow, {
     id: "merge-base",
     group: experimental_THREAD_INFO_ROW_GROUPS.git,
     order: 20,
     component: MergeBaseInfoRow,
   });
-  app.slots.experimental_threadInfoRow({
+  ui.register(threadInfoRow, {
     id: "git-status",
     group: experimental_THREAD_INFO_ROW_GROUPS.git,
     order: 30,
     component: GitStatusInfoRow,
   });
-  app.slots.experimental_threadInfoSection({
+  ui.register(threadInfoSection, {
     id: "commits",
     group: experimental_THREAD_INFO_SECTION_GROUPS.changes,
     order: 10,
     component: CommitsInfoSection,
   });
-  app.slots.experimental_threadInfoSection({
+  ui.register(threadInfoSection, {
     id: "uncommitted-changes",
     group: experimental_THREAD_INFO_SECTION_GROUPS.changes,
     order: 20,
     component: UncommittedChangesInfoSection,
   });
-  app.slots.experimental_threadContextSegment({
+  ui.register(threadInfoSection, {
+    id: "worktrees",
+    group: experimental_THREAD_INFO_SECTION_GROUPS.related,
+    order: 30,
+    component: WorktreesInfoSection,
+  });
+  ui.register(threadContextItem, {
+    id: "worktrees",
+    title: "Worktrees",
+    group: experimental_THREAD_INFO_SECTION_GROUPS.related,
+    order: 20,
+    card: { section: WorktreesContextCardSection },
+  });
+  ui.register(threadContextItem, {
     id: "changed-files",
     title: "Changed files",
-    group: experimental_THREAD_CONTEXT_SEGMENT_GROUPS.git,
-    order: 10,
-    summary: changedFilesSegmentPart("summary"),
-    action: changedFilesSegmentPart("action"),
-    details: changedFilesSegmentPart("details"),
-    useVisible: useChangedFilesSegmentVisible,
-  });
-  app.slots.experimental_threadContextCardRow({
-    id: "changes",
     group: experimental_THREAD_INFO_ROW_GROUPS.git,
     order: 10,
-    component: GitChangesContextCardRow,
+    banner: {
+      summary: changedFilesSegmentPart("summary"),
+      action: changedFilesSegmentPart("action"),
+      details: changedFilesSegmentPart("details"),
+      useVisible: useChangedFilesSegmentVisible,
+    },
+    card: { row: GitChangesContextCardRow },
   });
-  app.slots.experimental_threadAction(commitThreadAction);
-  app.slots.experimental_appOverlay({
+  ui.register(threadAction, commitThreadAction);
+  ui.register(appOverlay, {
     id: "commit-dialog",
     component: CommitDialogOverlay,
   });
-});
+}

@@ -6,28 +6,16 @@ Read `testing.md` for examples and fidelity limits.
 
 ## `@get-bb/plugin-sdk/testing/app`
 
-- `RpcCall`
-- `SdkCall`
-- `PluginSdkTestFakes`
-- `NavigateCall`
-- `ComposerLog`
-- `SidebarActionCall`
-- `SidebarNavigationCall`
-- `TestThreadActionsResolver`
-- `TestThreadBulkActionsResolver`
-- `installTestPluginRuntime`
-- `CapturedPluginApp`
-- `PluginAppSource`
-- `LoadPluginAppOptions`
-- `loadPluginApp`
-- `ContentScriptTestMountOptions`
-- `ContentScriptThreadRowStatusCall`
-- `MountedPluginContentScripts`
-- `mountPluginContentScripts`
-- `PluginRpcTestHandlers`
-- `RenderSlotOptions`
-- `RenderedSlotBehaviorDrivers`
-- `RenderedSlotInspectionState`
-- `RenderedSlotLifecycleControls`
-- `RenderedSlot`
-- `renderSlot`
+### Runtime values
+
+`installTestPluginRuntime`, `loadPluginApp`, `mountPluginContentScripts`, `renderSlot`
+
+### Type exports
+
+`CapturedPluginApp`, `ComposerLog`, `ContentScriptTestMountOptions`,
+`ContentScriptThreadRowStatusCall`, `ExperimentalThreadRequestCall`, `LoadPluginAppOptions`,
+`MountedPluginContentScripts`, `NavigateCall`, `PluginAppSource`, `PluginRpcTestHandlers`,
+`PluginSdkTestFakes`, `RenderSlotOptions`, `RenderedSlot`, `RenderedSlotBehaviorDrivers`,
+`RenderedSlotInspectionState`, `RenderedSlotLifecycleControls`, `RpcCall`, `SdkCall`,
+`SidebarNavigationCall`, `TestConversationOutlines`, `TestThreadActionsResolver`,
+`TestThreadBulkActionsResolver`

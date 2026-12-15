@@ -1,13 +1,7 @@
 // @vitest-environment jsdom
 
 import { useEffect } from "react";
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import {
   BrowserRouter,
   useLocation,

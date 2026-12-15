@@ -48,7 +48,7 @@ export default function SplitWorkspaceRoute() {
         ? { kind: "thread-panel-tab", projectId, threadId, tabId }
         : { kind: "thread", projectId, threadId };
     }
-    const content = paneContentForPathname(location.pathname);
+    const content = paneContentForPathname(location.pathname, location.search);
     if (content?.kind === "plugin-detail" || content?.kind === "plugin-panel") {
       return content;
     }

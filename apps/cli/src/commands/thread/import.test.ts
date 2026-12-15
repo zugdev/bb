@@ -24,15 +24,17 @@ describe("importAllSessions", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     const imported: string[] = [];
-    await importAllSessions(
-      [session("a"), session("b"), session("c")],
-      async ({ sessionId }) => {
-        if (sessionId === "b") throw new Error("boom");
-        imported.push(sessionId);
-        return { id: `thread-${sessionId}` };
-      },
-      { json: true },
-    );
+    await expect(
+      importAllSessions(
+        [session("a"), session("b"), session("c")],
+        async ({ sessionId }) => {
+          if (sessionId === "b") throw new Error("boom");
+          imported.push(sessionId);
+          return { id: `thread-${sessionId}` };
+        },
+        { json: true },
+      ),
+    ).rejects.toMatchObject({ exitCode: 1, code: "import_failed" });
     expect(imported).toEqual(["a", "c"]);
     expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual({
       outcomes: [
@@ -41,6 +43,5 @@ describe("importAllSessions", () => {
         { sessionId: "c", threadId: "thread-c", error: null },
       ],
     });
-    expect(process.exitCode).toBe(1);
   });
 });

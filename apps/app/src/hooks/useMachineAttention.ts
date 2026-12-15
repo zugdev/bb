@@ -33,7 +33,11 @@ export function machineAttentionIssue(
       offline: false,
     };
   }
-  if (host.lifecycle.phase !== "active" || host.status === "connected") {
+  if (
+    host.lifecycle.phase !== "active" ||
+    host.status === "connected" ||
+    !host.warnWhenOffline
+  ) {
     return null;
   }
   return {
@@ -61,12 +65,11 @@ export function useMachineAttention(hosts: Host[], isLoading: boolean) {
   }, [acknowledged, hosts.length, isLoading, issues, setAcknowledged]);
 
   return {
-    label:
-      issues.every((issue) => acknowledged.includes(issue.key))
-        ? null
-        : issues.length === 1
-          ? issues[0]!.label
-          : `${issues.length} machines need attention`,
+    label: issues.every((issue) => acknowledged.includes(issue.key))
+      ? null
+      : issues.length === 1
+        ? issues[0]!.label
+        : `${issues.length} machines need attention`,
     acknowledge: () => setAcknowledged(issues.map((issue) => issue.key)),
   };
 }

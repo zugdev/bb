@@ -12,6 +12,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { SPLIT_TAB_SELECT_APP_COMMAND_IDS } from "@bb/domain";
 import { Icon } from "@bb/shared-ui/icon";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
+import { observeSharedResize } from "@bb/shared-ui/lib/shared-resize-observer";
 import { CHROME_SUBTLE_ICON_BUTTON_FOREGROUND_CLASS } from "@bb/shared-ui/chrome-style-tokens";
 import { CONTEXT_SELECTION_SURFACE_CLASS } from "@bb/shared-ui/context-selection";
 import { OverflowFade } from "@bb/shared-ui/overflow-fade";
@@ -253,8 +255,8 @@ function SplitTabRenameInput({
       onPointerDown={(event) => event.stopPropagation()}
       onBlur={(event) => finish(event.currentTarget.value)}
       onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-        if (event.key === "Escape") finish(null);
+        if (isNonImeKey(event, "Enter")) event.currentTarget.blur();
+        if (isNonImeKey(event, "Escape")) finish(null);
       }}
     />
   );
@@ -537,15 +539,11 @@ function useWindowLeftEdgeVariable(
   useLayoutEffect(() => {
     const bar = ref.current;
     if (!enabled || bar === null) return;
-    const update = () =>
-      bar.style.setProperty(
-        "--bb-split-tab-bar-left",
-        `${bar.getBoundingClientRect().left}px`,
-      );
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(bar);
-    return () => observer.disconnect();
+    const write = (left: number) =>
+      bar.style.setProperty("--bb-split-tab-bar-left", `${left}px`);
+    const read = () => bar.getBoundingClientRect().left;
+    write(read());
+    return observeSharedResize(bar, { read, write });
   }, [enabled]);
   useLayoutEffect(() => {
     const bar = ref.current;

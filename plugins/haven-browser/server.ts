@@ -63,7 +63,8 @@ export default function havenBrowserPlugin(
   bb.agents.configure((context) => ({
     tools: [],
     skills: [],
-    ...(context.project.gitRemoteUrl?.toLowerCase().includes("haven-tax/haven")
+    ...(context.host !== null &&
+    context.project.gitRemoteUrl?.toLowerCase().includes("haven-tax/haven")
       ? {
           instructions: `Show every haven browser profile you drive live in this thread. Right after \`haven browser open <profile>\` succeeds, run \`bb haven-browser preview <profile> --json\`, then \`bb browser-automation open --backend cdp --machine ${context.host.id} --cdp-url <cdpUrl> --json\` with the returned cdpUrl, and follow the browser-automation previewDirective instruction. Do this once per profile, and again only when the preview ends or the window was reopened. Keep driving the page with \`haven browser\` commands; use the browser-automation session only for the preview.`,
         }

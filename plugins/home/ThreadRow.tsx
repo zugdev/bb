@@ -8,6 +8,7 @@ import {
   type HomeThreadDot,
   type ThreadDescendants,
 } from "./home-overview";
+import { ActivityMotion } from "@/components/ui/activity-motion";
 
 export const ThreadDescendantsContext = createContext<ThreadDescendants>(
   NO_THREAD_DESCENDANTS,
@@ -36,11 +37,9 @@ export function ThreadStatusDot({ dot }: { dot: HomeThreadDot | null }) {
       className="relative inline-flex size-2 shrink-0"
     >
       {dot === "working" ? (
-        <span
-          className={cn(
-            "absolute inset-0 animate-ping rounded-full opacity-60 motion-reduce:animate-none",
-            className,
-          )}
+        <ActivityMotion
+          motion="pulse"
+          className={cn("absolute inset-0 rounded-full opacity-60", className)}
         />
       ) : null}
       <span className={cn("relative size-2 rounded-full", className)} />

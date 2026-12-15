@@ -141,7 +141,8 @@ function NewThreadOverviewSection({
     pluginId: GIT_WORKTREE_PLUGIN_ID,
     method: "listOpenPullRequests",
     input: { projectId: projectId ?? "", hostId: null },
-    enabled: projectId !== null && setProjectId !== null && pullRequestsExpanded,
+    enabled:
+      projectId !== null && setProjectId !== null && pullRequestsExpanded,
   });
   const pullRequestHostId = pullRequestsQuery.data?.hostId ?? null;
   const backlogQuery = experimental_useRpcQuery({
@@ -150,8 +151,14 @@ function NewThreadOverviewSection({
     input: { projectId: projectId ?? "" },
     enabled: projectId !== null,
   });
-  const backlogAdd = experimental_useRpcMutation({ contract: backlogRpcContract, method: "backlog.add" });
-  const backlogDone = experimental_useRpcMutation({ contract: backlogRpcContract, method: "backlog.done" });
+  const backlogAdd = experimental_useRpcMutation({
+    contract: backlogRpcContract,
+    method: "backlog.add",
+  });
+  const backlogDone = experimental_useRpcMutation({
+    contract: backlogRpcContract,
+    method: "backlog.done",
+  });
   const order = useHomeThreadOrder();
   return (
     <NewThreadOverview

@@ -4,7 +4,8 @@ import { action } from "../../action.js";
 import { createCliBbSdk } from "../../client.js";
 import { resolveLocalHostId } from "../../daemon.js";
 import { columnWidths, printBorderlessTable } from "../../table.js";
-import { outputJson, prependErrorContext } from "../helpers.js";
+import { outputJson, reportCommandResult } from "../../command-result.js";
+import { prependErrorContext } from "../helpers.js";
 import {
   resolveMachineHostId,
   resolveMachineTargetOption,
@@ -102,10 +103,22 @@ export async function importAllSessions(
     }
   }
   const failed = outcomes.filter((outcome) => outcome.error !== null).length;
-  if (failed > 0) process.exitCode = 1;
-  if (outputJson(opts, { outcomes })) return;
-  console.log(
-    `Imported ${outcomes.length - failed} of ${outcomes.length} sessions`,
+  reportCommandResult(
+    opts,
+    { outcomes },
+    {
+      text: [
+        `Imported ${outcomes.length - failed} of ${outcomes.length} sessions`,
+      ],
+      failure:
+        failed > 0
+          ? {
+              message: `${failed} of ${outcomes.length} sessions failed to import`,
+              code: "import_failed",
+              hint: null,
+            }
+          : null,
+    },
   );
 }
 
@@ -114,7 +127,7 @@ export function registerImportCommand(
   getUrl: () => string,
 ): void {
   parent
-    .command("import [session-id]")
+    .command("import-session [session-id]")
     .description(
       "Import a Claude Code session from a machine as a thread, or list importable sessions",
     )

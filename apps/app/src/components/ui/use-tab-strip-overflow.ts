@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { observeSharedResize } from "@bb/shared-ui/lib/shared-resize-observer";
 
 const EDGE_EPSILON_PX = 1;
 
@@ -35,6 +36,7 @@ export function useTabStripOverflow({
     INITIAL_OVERFLOW_STATE,
   );
   const maxScrollLeftRef = useRef(0);
+  const stripWidthRef = useRef(0);
   const hasOverflowRef = useRef(false);
   const scrollFrameRef = useRef<number | null>(null);
 
@@ -59,6 +61,13 @@ export function useTabStripOverflow({
     );
   }, []);
 
+  const revealActiveTab = useCallback(() => {
+    activeTabRef.current?.scrollIntoView({
+      inline: "nearest",
+      block: "nearest",
+    });
+  }, []);
+
   const measureCapacity = useCallback(() => {
     const strip = stripRef.current;
     const viewport = viewportRef.current;
@@ -66,14 +75,22 @@ export function useTabStripOverflow({
     if (strip === null || viewport === null || content === null) {
       return;
     }
-    const hasOverflow =
-      content.scrollWidth > strip.clientWidth + EDGE_EPSILON_PX;
+    const stripWidth = strip.clientWidth;
+    const hasOverflow = content.scrollWidth > stripWidth + EDGE_EPSILON_PX;
+    if (
+      hasOverflow &&
+      hasOverflowRef.current &&
+      stripWidth < stripWidthRef.current
+    ) {
+      revealActiveTab();
+    }
+    stripWidthRef.current = stripWidth;
     hasOverflowRef.current = hasOverflow;
     maxScrollLeftRef.current = hasOverflow
       ? Math.max(0, viewport.scrollWidth - viewport.clientWidth)
       : 0;
     applyEdgeFlags();
-  }, [applyEdgeFlags]);
+  }, [applyEdgeFlags, revealActiveTab]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -90,17 +107,15 @@ export function useTabStripOverflow({
       });
     };
     viewport.addEventListener("scroll", handleScroll, { passive: true });
-    const resizeObserver = new ResizeObserver(measureCapacity);
-    if (stripRef.current !== null) {
-      resizeObserver.observe(stripRef.current);
-    }
-    resizeObserver.observe(viewport);
-    if (contentRef.current !== null) {
-      resizeObserver.observe(contentRef.current);
-    }
+    const unobserve = observeSharedResize(
+      [stripRef.current, viewport, contentRef.current].filter(
+        (target) => target !== null,
+      ),
+      { read: () => undefined, write: measureCapacity },
+    );
     return () => {
       viewport.removeEventListener("scroll", handleScroll);
-      resizeObserver.disconnect();
+      unobserve();
       if (scrollFrameRef.current !== null) {
         window.cancelAnimationFrame(scrollFrameRef.current);
         scrollFrameRef.current = null;
@@ -117,11 +132,8 @@ export function useTabStripOverflow({
   }, [measureCapacity]);
 
   useLayoutEffect(() => {
-    activeTabRef.current?.scrollIntoView({
-      inline: "nearest",
-      block: "nearest",
-    });
-  }, [activeKey, overflow.hasOverflow]);
+    revealActiveTab();
+  }, [activeKey, overflow.hasOverflow, revealActiveTab]);
 
   useEffect(() => {
     const viewport = viewportRef.current;

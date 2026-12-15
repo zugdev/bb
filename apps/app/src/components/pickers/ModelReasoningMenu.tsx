@@ -1,7 +1,7 @@
 import {
   Fragment,
-  useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   type ReactNode,
   type RefObject,
@@ -34,9 +34,13 @@ import {
   stripModelBrandPrefix,
   type ProviderPickerOption,
 } from "./model-brand-prefix";
-import type { PickerOption } from "./OptionPicker";
+import type { PickerOption } from "@bb/shared-ui/option-picker";
 import { PickerLoadingRows } from "./PickerLoadingRows";
-import type { ModelPickerOption } from "./model-picker-option";
+import { Skeleton } from "@bb/shared-ui/skeleton";
+import {
+  routeProviderLabel,
+  type ModelPickerOption,
+} from "./model-picker-option";
 import {
   MODEL_PICKER_MENU_WIDTH_CLASS_NAME,
   splitModelLabelTag,
@@ -45,7 +49,14 @@ import {
   formatModelLoadErrorTitle,
   ModelLoadErrorMessage,
 } from "./model-load-error-message";
-import type { ModelNavRow } from "./ModelReasoningPicker";
+import type { ModelNavRow, MoreModelsOpenedBy } from "./ModelReasoningPicker";
+import { useSystemConfig } from "@/hooks/queries/system-queries";
+import { ReasoningSlider, reasoningSliderChoices } from "./ReasoningSlider";
+import { ReasoningPage, ReasoningRow } from "./ReasoningSelector";
+import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
+
+const MENU_ROW_FOCUS_VISIBLE_CLASS =
+  "focus-visible:bg-state-hover focus-visible:text-foreground";
 
 export interface ModelReasoningMenuProps {
   listRef: RefObject<HTMLDivElement | null>;
@@ -62,16 +73,21 @@ export interface ModelReasoningMenuProps {
   navRows: readonly ModelNavRow[];
   highlightedIndex: number;
   isSearching: boolean;
+  showRouteProvider: boolean;
   showMoreModels: boolean;
   onToggleMoreModels: () => void;
   moreModelOptions: readonly ModelPickerOption[];
-  moreModelsOpen: boolean;
-  onMoreModelsOpenChange: (open: boolean) => void;
+  moreModelsOpenedBy: MoreModelsOpenedBy | null;
+  onMoreModelsOpenedByChange: (openedBy: MoreModelsOpenedBy | null) => void;
   isPreviewing: boolean;
   modelValue: string;
   selectionBlocked: boolean;
   onModelSelect: (model: string) => void;
+  previousEffort: ReasoningLevel | undefined;
+  reasoningOpen: boolean;
+  onReasoningOpenChange: (open: boolean) => void;
   showReasoningSection: boolean;
+  showReasoningPlaceholder: boolean;
   reasoningValue: ReasoningLevel | "";
   reasoningOptions: readonly PickerOption<ReasoningLevel>[];
   onReasoningSelect: (level: ReasoningLevel) => void;
@@ -98,16 +114,21 @@ export function ModelReasoningMenu({
   navRows,
   highlightedIndex,
   isSearching,
+  showRouteProvider,
   showMoreModels,
   onToggleMoreModels,
   moreModelOptions,
-  moreModelsOpen,
-  onMoreModelsOpenChange,
+  moreModelsOpenedBy,
+  onMoreModelsOpenedByChange,
   isPreviewing,
   modelValue,
   selectionBlocked,
   onModelSelect,
+  previousEffort,
+  reasoningOpen,
+  onReasoningOpenChange,
   showReasoningSection,
+  showReasoningPlaceholder,
   reasoningValue,
   reasoningOptions,
   onReasoningSelect,
@@ -130,13 +151,42 @@ export function ModelReasoningMenu({
   )
     ? serviceTierValue
     : DEFAULT_SERVICE_TIER;
-  const openSub = useCallback(() => {
-    onMoreModelsOpenChange(true);
-  }, [onMoreModelsOpenChange]);
+
+  const sliderEnabled =
+    useSystemConfig().data?.experiments?.reasoningSlider === true;
+  const slider =
+    sliderEnabled && showReasoningSection
+      ? reasoningSliderChoices(
+          reasoningOptions,
+          reasoningValue,
+          provider?.reasoningLevels,
+        )
+      : null;
+  const reasoningTrigger = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !reasoningOpen) reasoningTrigger.current?.focus();
+    wasOpen.current = reasoningOpen;
+  }, [reasoningOpen]);
 
   return (
     <MenuHoverProvider>
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      {reasoningOpen ? (
+        <ReasoningPage
+          options={reasoningOptions}
+          value={reasoningValue}
+          disabled={selectionBlocked}
+          onBack={() => onReasoningOpenChange(false)}
+          onSelect={onReasoningSelect}
+        />
+      ) : null}
+      <div
+        hidden={reasoningOpen}
+        className={cn(
+          "model-picker-body min-h-0 flex-1 flex-col overflow-hidden",
+          reasoningOpen ? "hidden" : "flex",
+        )}
+      >
         <div
           ref={listRef}
           key={providerId || "no-provider"}
@@ -144,7 +194,7 @@ export function ModelReasoningMenu({
           id={listboxId}
           aria-label={listboxId ? "Models" : undefined}
           className={cn(
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-1 pt-0",
+            "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-1 pt-0",
             !isCompactViewport && "max-h-64",
           )}
         >
@@ -161,6 +211,23 @@ export function ModelReasoningMenu({
               {navRows.map((row, index) => {
                 const active = highlightedIndex === index;
                 const domId = optionId(index);
+                if (row.kind === "more-submenu") {
+                  return (
+                    <MoreModelsSubmenu
+                      key="more-submenu"
+                      id={domId}
+                      isActive={active}
+                      openedBy={moreModelsOpenedBy}
+                      onOpenedByChange={onMoreModelsOpenedByChange}
+                      activeBrandPrefix={brandPrefix}
+                      isPreviewing={isPreviewing}
+                      modelValue={modelValue}
+                      options={moreModelOptions}
+                      showRouteProvider={showRouteProvider}
+                      onSelect={onModelSelect}
+                    />
+                  );
+                }
                 if (row.kind === "more-toggle") {
                   return (
                     <MoreModelsToggleRow
@@ -180,7 +247,9 @@ export function ModelReasoningMenu({
                     role={listboxId ? "option" : undefined}
                     isActive={active}
                     label={stripModelBrandPrefix(option.label, brandPrefix)}
-                    qualifier={option.routeProviderId}
+                    qualifier={
+                      showRouteProvider ? routeProviderLabel(option) : undefined
+                    }
                     selected={!isPreviewing && option.value === modelValue}
                     disabled={selectionBlocked || option.disabled === true}
                     disabledReason={option.disabledReason}
@@ -188,20 +257,6 @@ export function ModelReasoningMenu({
                   />
                 );
               })}
-              {!isCompactViewport &&
-              !isSearching &&
-              moreModelOptions.length > 0 ? (
-                <MoreModelsSubmenu
-                  open={moreModelsOpen}
-                  onOpenChange={onMoreModelsOpenChange}
-                  openSub={openSub}
-                  activeBrandPrefix={brandPrefix}
-                  isPreviewing={isPreviewing}
-                  modelValue={modelValue}
-                  options={moreModelOptions}
-                  onSelect={onModelSelect}
-                />
-              ) : null}
               {isSearching && navRows.length === 0 ? (
                 <div
                   className={cn(
@@ -245,215 +300,212 @@ export function ModelReasoningMenu({
           )}
         </div>
 
-        {showReasoningSection ? (
-          <>
-            <div className="shrink-0 border-t border-border" />
-            <div className="shrink-0 px-2 py-2.5">
-              <MenuSectionLabel className="mb-2 px-1 py-0">
-                Reasoning
-              </MenuSectionLabel>
-              <ToggleGroup
-                type="single"
-                aria-label="Reasoning"
-                value={reasoningValue}
-                onValueChange={(value) => {
-                  const option = reasoningOptions.find(
-                    (candidate) => candidate.value === value,
-                  );
-                  if (option) onReasoningSelect(option.value);
-                }}
-                disabled={selectionBlocked}
-                className="flex gap-1"
-              >
-                {reasoningOptions.map((option) => (
-                  <ToggleGroupItem
-                    key={option.value}
-                    value={option.value}
-                    aria-label={option.label}
-                    className={cn(
-                      "h-6 min-w-0 flex-auto shrink-0 whitespace-nowrap rounded-sm px-1 text-xs font-normal shadow-none hover:bg-state-hover hover:text-foreground data-[state=on]:bg-state-active data-[state=on]:text-foreground data-[state=on]:hover:bg-state-active",
-                      "max-md:pointer-coarse:h-9 max-md:pointer-coarse:text-sm",
-                      LIST_HOVER_TRANSITION,
-                    )}
-                  >
-                    {option.label === "Medium" ||
-                    option.label === "Extra High" ? (
-                      <>
-                        <span className="max-[360px]:hidden">
-                          {option.label}
-                        </span>
-                        <span className="hidden max-[360px]:inline">
-                          {option.label === "Medium" ? "Med" : "XHigh"}
-                        </span>
-                      </>
-                    ) : (
-                      option.label
-                    )}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
+        <div className="model-picker-settings contents">
+          {slider ? (
+            <ReasoningSlider
+              key={JSON.stringify([
+                providerId,
+                modelValue,
+                slider.steps.map((option) => option.value),
+              ])}
+              choices={slider}
+              value={reasoningValue}
+              previousEffort={previousEffort}
+              triggerRef={reasoningTrigger}
+              disabled={selectionBlocked}
+              onOpen={() => onReasoningOpenChange(true)}
+              onSelect={onReasoningSelect}
+            />
+          ) : showReasoningSection ? (
+            <ReasoningRow
+              triggerRef={reasoningTrigger}
+              label={
+                reasoningOptions.find(
+                  (option) => option.value === reasoningValue,
+                )?.label ?? "Choose"
+              }
+              disabled={selectionBlocked}
+              onOpen={() => onReasoningOpenChange(true)}
+            />
+          ) : showReasoningPlaceholder ? (
+            <div
+              role="status"
+              aria-label="Loading reasoning levels"
+              className="flex shrink-0 items-center justify-between border-t border-border px-3 py-2 text-xs"
+            >
+              Reasoning
+              <Skeleton
+                aria-hidden
+                data-reasoning-loading-placeholder="menu"
+                className="h-4 w-20 rounded-sm"
+              />
             </div>
-          </>
-        ) : null}
+          ) : null}
 
-        {singleServiceTier ? (
-          <>
-            <div className="shrink-0 border-t border-border" />
-            <div className="shrink-0 p-1">
-              <div
-                className="flex items-center justify-between gap-3 rounded-sm px-2 py-[0.3125rem] text-xs"
-                title={singleServiceTier.description}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <Icon
-                    name={singleServiceTier.icon ?? "Zap"}
-                    className="size-4 fill-current text-muted-foreground"
-                  />
-                  <span>{singleServiceTierText}</span>
-                </span>
-                <Switch
-                  checked={selectedServiceTier === singleServiceTier.id}
-                  onCheckedChange={(enabled) =>
-                    onServiceTierChange(
-                      enabled ? singleServiceTier.id : DEFAULT_SERVICE_TIER,
-                    )
-                  }
-                  aria-label={singleServiceTierText}
-                  className={cn(LIST_HOVER_TRANSITION, "[&>span]:size-3.5")}
-                />
-              </div>
-            </div>
-          </>
-        ) : serviceTierOptions.length > 1 ? (
-          <>
-            <div className="shrink-0 border-t border-border" />
-            <div className="shrink-0 px-2 py-2.5">
-              <MenuSectionLabel className="mb-2 px-1 py-0">
-                Speed
-              </MenuSectionLabel>
-              <ToggleGroup
-                type="single"
-                aria-label="Speed"
-                value={selectedServiceTier}
-                onValueChange={(value) => {
-                  if (
-                    value === DEFAULT_SERVICE_TIER ||
-                    serviceTierOptions.some((option) => option.id === value)
-                  ) {
-                    onServiceTierChange(value);
-                  }
-                }}
-                className="flex flex-wrap gap-1"
-              >
-                {[
-                  { id: DEFAULT_SERVICE_TIER, label: "Default" },
-                  ...serviceTierOptions,
-                ].map((option: ProviderOptionDescriptor) => (
-                  <ToggleGroupItem
-                    key={option.id}
-                    value={option.id}
-                    title={option.description}
-                    className={cn(
-                      "h-6 min-w-0 flex-auto shrink-0 whitespace-nowrap rounded-sm px-1 text-xs font-normal shadow-none hover:bg-state-hover hover:text-foreground data-[state=on]:bg-state-active data-[state=on]:text-foreground data-[state=on]:hover:bg-state-active",
-                      "max-md:pointer-coarse:h-9 max-md:pointer-coarse:text-sm",
-                      LIST_HOVER_TRANSITION,
-                    )}
-                  >
-                    {option.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            </div>
-          </>
-        ) : null}
-
-        {agentSections.map((section) => {
-          const note = section.appliesOnNextTurn ? (
-            <span className="ml-1.5 font-normal text-subtle-foreground">
-              from the next turn
-            </span>
-          ) : null;
-          const on = section.items.find((item) => item.value === true);
-          if (on !== undefined) {
-            return (
-              <Fragment key={section.id}>
-                <div className="shrink-0 border-t border-border" />
-                <div className="shrink-0 p-1">
-                  <div
-                    className="flex items-center justify-between gap-3 rounded-sm px-2 py-[0.3125rem] text-xs"
-                    title={section.description ?? undefined}
-                  >
-                    <span className="min-w-0 truncate">
-                      {section.label}
-                      {note}
-                    </span>
-                    <Switch
-                      checked={on.selected}
-                      onCheckedChange={(enabled) =>
-                        onAgentOptionChange(section.id, enabled)
-                      }
-                      aria-label={section.label}
-                      className={cn(LIST_HOVER_TRANSITION, "[&>span]:size-3.5")}
+          {singleServiceTier ? (
+            <>
+              <div className="shrink-0 border-t border-border" />
+              <div className="shrink-0 p-1">
+                <div
+                  className="flex items-center justify-between gap-3 rounded-sm px-2 py-[0.3125rem] text-xs"
+                  title={singleServiceTier.description}
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon
+                      name={singleServiceTier.icon ?? "Zap"}
+                      className="size-4 fill-current text-muted-foreground"
                     />
-                  </div>
+                    <span>{singleServiceTierText}</span>
+                  </span>
+                  <Switch
+                    checked={selectedServiceTier === singleServiceTier.id}
+                    onCheckedChange={(enabled) =>
+                      onServiceTierChange(
+                        enabled ? singleServiceTier.id : DEFAULT_SERVICE_TIER,
+                      )
+                    }
+                    aria-label={singleServiceTierText}
+                    className={cn(LIST_HOVER_TRANSITION, "[&>span]:size-3.5")}
+                  />
                 </div>
-              </Fragment>
-            );
-          }
-          return (
-            <Fragment key={section.id}>
+              </div>
+            </>
+          ) : serviceTierOptions.length > 1 ? (
+            <>
               <div className="shrink-0 border-t border-border" />
               <div className="shrink-0 px-2 py-2.5">
                 <MenuSectionLabel className="mb-2 px-1 py-0">
-                  {section.label}
-                  {note}
+                  Speed
                 </MenuSectionLabel>
                 <ToggleGroup
                   type="single"
-                  aria-label={section.label}
-                  value={section.items.find((item) => item.selected)?.key ?? ""}
-                  onValueChange={(key) => {
-                    const item = section.items.find(
-                      (candidate) => candidate.key === key,
-                    );
-                    if (item !== undefined) {
-                      onAgentOptionChange(section.id, item.value);
+                  aria-label="Speed"
+                  value={selectedServiceTier}
+                  onValueChange={(value) => {
+                    if (
+                      value === DEFAULT_SERVICE_TIER ||
+                      serviceTierOptions.some((option) => option.id === value)
+                    ) {
+                      onServiceTierChange(value);
                     }
                   }}
                   className="flex flex-wrap gap-1"
                 >
-                  {section.items.map((item) => (
+                  {[
+                    { id: DEFAULT_SERVICE_TIER, label: "Default" },
+                    ...serviceTierOptions,
+                  ].map((option: ProviderOptionDescriptor) => (
                     <ToggleGroupItem
-                      key={item.key}
-                      value={item.key}
-                      title={item.description ?? undefined}
+                      key={option.id}
+                      value={option.id}
+                      title={option.description}
                       className={cn(
                         "h-6 min-w-0 flex-auto shrink-0 whitespace-nowrap rounded-sm px-1 text-xs font-normal shadow-none hover:bg-state-hover hover:text-foreground data-[state=on]:bg-state-active data-[state=on]:text-foreground data-[state=on]:hover:bg-state-active",
                         "max-md:pointer-coarse:h-9 max-md:pointer-coarse:text-sm",
                         LIST_HOVER_TRANSITION,
                       )}
                     >
-                      {item.label}
+                      {option.label}
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
               </div>
-            </Fragment>
-          );
-        })}
+            </>
+          ) : null}
 
-        {onStartHandoff ? (
-          <>
-            <div className="shrink-0 border-t border-border" />
-            <div className="shrink-0 p-1">
-              <MenuActionButton
-                label="Handoff to new thread"
-                iconName="MessageSquarePlus"
-                onClick={onStartHandoff}
-              />
-            </div>
-          </>
-        ) : null}
+          {agentSections.map((section) => {
+            const note = section.appliesOnNextTurn ? (
+              <span className="ml-1.5 font-normal text-subtle-foreground">
+                from the next turn
+              </span>
+            ) : null;
+            const on = section.items.find((item) => item.value === true);
+            if (on !== undefined) {
+              return (
+                <Fragment key={section.id}>
+                  <div className="shrink-0 border-t border-border" />
+                  <div className="shrink-0 p-1">
+                    <div
+                      className="flex items-center justify-between gap-3 rounded-sm px-2 py-[0.3125rem] text-xs"
+                      title={section.description ?? undefined}
+                    >
+                      <span className="min-w-0 truncate">
+                        {section.label}
+                        {note}
+                      </span>
+                      <Switch
+                        checked={on.selected}
+                        onCheckedChange={(enabled) =>
+                          onAgentOptionChange(section.id, enabled)
+                        }
+                        aria-label={section.label}
+                        className={cn(
+                          LIST_HOVER_TRANSITION,
+                          "[&>span]:size-3.5",
+                        )}
+                      />
+                    </div>
+                  </div>
+                </Fragment>
+              );
+            }
+            return (
+              <Fragment key={section.id}>
+                <div className="shrink-0 border-t border-border" />
+                <div className="shrink-0 px-2 py-2.5">
+                  <MenuSectionLabel className="mb-2 px-1 py-0">
+                    {section.label}
+                    {note}
+                  </MenuSectionLabel>
+                  <ToggleGroup
+                    type="single"
+                    aria-label={section.label}
+                    value={
+                      section.items.find((item) => item.selected)?.key ?? ""
+                    }
+                    onValueChange={(key) => {
+                      const item = section.items.find(
+                        (candidate) => candidate.key === key,
+                      );
+                      if (item !== undefined) {
+                        onAgentOptionChange(section.id, item.value);
+                      }
+                    }}
+                    className="flex flex-wrap gap-1"
+                  >
+                    {section.items.map((item) => (
+                      <ToggleGroupItem
+                        key={item.key}
+                        value={item.key}
+                        title={item.description ?? undefined}
+                        className={cn(
+                          "h-6 min-w-0 flex-auto shrink-0 whitespace-nowrap rounded-sm px-1 text-xs font-normal shadow-none hover:bg-state-hover hover:text-foreground data-[state=on]:bg-state-active data-[state=on]:text-foreground data-[state=on]:hover:bg-state-active",
+                          "max-md:pointer-coarse:h-9 max-md:pointer-coarse:text-sm",
+                          LIST_HOVER_TRANSITION,
+                        )}
+                      >
+                        {item.label}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </div>
+              </Fragment>
+            );
+          })}
+
+          {onStartHandoff ? (
+            <>
+              <div className="shrink-0 border-t border-border" />
+              <div className="shrink-0 p-1">
+                <MenuActionButton
+                  label="Hand off to new thread"
+                  iconName="MessageSquarePlus"
+                  onClick={onStartHandoff}
+                />
+              </div>
+            </>
+          ) : null}
+        </div>
       </div>
     </MenuHoverProvider>
   );
@@ -501,6 +553,7 @@ function MoreModelsToggleRow({
         "relative flex w-full cursor-default select-none items-center gap-1 rounded-sm px-2 text-xs text-muted-foreground outline-none hover:bg-state-hover hover:text-foreground",
         LIST_HOVER_TRANSITION,
         MENU_ITEM_LAST_HOVERED_CLASS,
+        MENU_ROW_FOCUS_VISIBLE_CLASS,
         isActive && "bg-state-active",
         "py-[0.3125rem] max-md:pointer-coarse:py-2",
       )}
@@ -516,76 +569,96 @@ function MoreModelsToggleRow({
 }
 
 function MoreModelsSubmenu({
-  open,
-  onOpenChange,
-  openSub,
+  id,
+  isActive,
+  openedBy,
+  onOpenedByChange,
   activeBrandPrefix,
+  showRouteProvider,
   isPreviewing,
   modelValue,
   options,
   onSelect,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  openSub: () => void;
+  id: string;
+  isActive: boolean;
+  openedBy: MoreModelsOpenedBy | null;
+  onOpenedByChange: (openedBy: MoreModelsOpenedBy | null) => void;
   activeBrandPrefix: string | undefined;
+  showRouteProvider: boolean;
   isPreviewing: boolean;
   modelValue: string;
   options: readonly ModelPickerOption[];
   onSelect: (value: string) => void;
 }) {
   const { isLastHovered, hoverProps } = useMenuItemHover();
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const focusFirstSubItem = useCallback(() => {
-    window.setTimeout(() => {
-      contentRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    }, 0);
-  }, []);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const open = openedBy !== null;
 
   useEffect(() => {
-    if (open && !isLastHovered) {
-      onOpenChange(false);
+    if (openedBy === "hover" && !isLastHovered) {
+      onOpenedByChange(null);
     }
-  }, [open, isLastHovered, onOpenChange]);
+  }, [openedBy, isLastHovered, onOpenedByChange]);
+
+  useEffect(() => {
+    if (!open) return;
+    const focused = document.activeElement;
+    returnFocusRef.current = focused instanceof HTMLElement ? focused : null;
+  }, [open]);
+
+  useEffect(() => {
+    if (openedBy !== "activation") return;
+    const timer = window.setTimeout(() => {
+      contentRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [openedBy]);
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onOpenedByChange(null);
+      }}
+    >
       <PopoverAnchor asChild>
         <button
-          ref={triggerRef}
           type="button"
+          id={id}
           aria-haspopup="menu"
           aria-expanded={open}
-          onClick={openSub}
+          onClick={() => onOpenedByChange("activation")}
           onPointerEnter={(event) => {
             hoverProps.onPointerEnter(event);
-            openSub();
+            onOpenedByChange("hover");
           }}
           onKeyDown={(event) => {
             hoverProps.onKeyDown(event);
 
             if (
-              event.key === "Enter" ||
+              isNonImeKey(event, "Enter") ||
               event.key === " " ||
               event.key === "Spacebar" ||
               event.key === "ArrowRight"
             ) {
               event.preventDefault();
-              openSub();
-              focusFirstSubItem();
+              onOpenedByChange("activation");
               return;
             }
 
-            if (event.key === "Escape" || event.key === "ArrowLeft") {
+            if (isNonImeKey(event, "Escape") || event.key === "ArrowLeft") {
               event.preventDefault();
-              onOpenChange(false);
+              onOpenedByChange(null);
             }
           }}
           className={cn(
             "relative flex w-full cursor-default select-none items-center gap-1 rounded-sm px-2 py-[0.3125rem] text-xs text-muted-foreground outline-none hover:bg-state-hover hover:text-foreground",
             LIST_HOVER_TRANSITION,
             MENU_ITEM_LAST_HOVERED_CLASS,
+            MENU_ROW_FOCUS_VISIBLE_CLASS,
+            isActive && "bg-state-active",
           )}
           data-last-hovered={hoverProps["data-last-hovered"]}
         >
@@ -602,12 +675,50 @@ function MoreModelsSubmenu({
           "max-h-[min(20rem,var(--radix-popover-content-available-height),calc(100dvh-0.5rem))] overflow-y-auto overscroll-contain p-1 data-[state=closed]:animate-none",
           MODEL_PICKER_MENU_WIDTH_CLASS_NAME,
         )}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" || event.key === "ArrowLeft") {
-            event.preventDefault();
-            onOpenChange(false);
-            triggerRef.current?.focus();
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const target = returnFocusRef.current;
+          const focused = document.activeElement;
+          if (
+            target?.isConnected &&
+            (focused === null ||
+              focused === document.body ||
+              focused.contains(target))
+          ) {
+            target.focus();
           }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowRight") {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+
+          if (isNonImeKey(event, "Escape") || event.key === "ArrowLeft") {
+            event.preventDefault();
+            event.stopPropagation();
+            onOpenedByChange(null);
+            return;
+          }
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          const items = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
+          );
+          if (items.length === 0) return;
+          event.preventDefault();
+          const index = items.findIndex(
+            (item) => item === document.activeElement,
+          );
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          const next =
+            index < 0
+              ? step > 0
+                ? 0
+                : items.length - 1
+              : (index + step + items.length) % items.length;
+          items[next]?.focus();
         }}
       >
         <MenuHoverProvider>
@@ -615,7 +726,9 @@ function MoreModelsSubmenu({
             <MenuRowButton
               key={option.value}
               label={stripModelBrandPrefix(option.label, activeBrandPrefix)}
-              qualifier={option.routeProviderId}
+              qualifier={
+                showRouteProvider ? routeProviderLabel(option) : undefined
+              }
               selected={!isPreviewing && option.value === modelValue}
               onClick={() => onSelect(option.value)}
             />
@@ -654,6 +767,7 @@ function MenuRowButton({
       type="button"
       id={id}
       role={role}
+      title={disabledReason ?? (qualifier ? `${label} · ${qualifier}` : label)}
       disabled={disabled}
       aria-selected={role === "option" ? Boolean(isActive) : undefined}
       onClick={onClick}
@@ -661,27 +775,23 @@ function MenuRowButton({
         "relative flex w-full cursor-default select-none items-center justify-between gap-3 rounded-sm px-2 text-xs outline-none hover:bg-state-hover hover:text-foreground",
         LIST_HOVER_TRANSITION,
         MENU_ITEM_LAST_HOVERED_CLASS,
+        MENU_ROW_FOCUS_VISIBLE_CLASS,
         isActive && "bg-state-active",
         disabled && "cursor-not-allowed opacity-60",
         "py-[0.3125rem] max-md:pointer-coarse:py-2",
       )}
       {...hoverProps}
     >
-      <span
-        className="truncate"
-        title={
-          disabledReason ?? (qualifier ? `${label} · ${qualifier}` : label)
-        }
-      >
+      <span className="truncate">
         {base}
         {tag ? (
           <span className="ml-1.5 text-subtle-foreground">{tag}</span>
         ) : null}
-        {qualifier ? (
-          <span className="ml-1.5 text-subtle-foreground">{qualifier}</span>
-        ) : null}
       </span>
-      <span className="flex shrink-0 items-center gap-1.5">
+      <span className="flex max-w-[50%] shrink-0 items-center gap-1.5">
+        {qualifier ? (
+          <span className="truncate text-subtle-foreground">{qualifier}</span>
+        ) : null}
         <Icon
           name="Check"
           className={cn(
@@ -713,6 +823,7 @@ function MenuActionButton({
         "relative flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 text-xs outline-none hover:bg-state-hover hover:text-foreground",
         LIST_HOVER_TRANSITION,
         MENU_ITEM_LAST_HOVERED_CLASS,
+        MENU_ROW_FOCUS_VISIBLE_CLASS,
         "py-[0.3125rem] max-md:pointer-coarse:py-2",
       )}
       {...hoverProps}

@@ -70,6 +70,12 @@ export default function plugin(bb: BbPluginApi) {
         label: "Ultra",
         description: "Max effort plus automatic task delegation.",
       },
+      {
+        id: "persistent",
+        label: "Persistent",
+        experimental_icon: "Infinity",
+        description: "Keep working on long-running tasks",
+      },
     ],
     serviceTiers: [
       { id: "default", label: "Default" },
@@ -81,6 +87,7 @@ export default function plugin(bb: BbPluginApi) {
       },
     ],
     composerActions: ["plan", "goal"],
+    internal_DO_NOT_USE_guidedSignIn: true,
     deriveProviderOptions(context) {
       return {
         memoryEnabled: context.settings.memoryEnabled !== false,

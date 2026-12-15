@@ -41,7 +41,7 @@ function renderSection(
     {
       pluginId: "home",
       sidebarThreads: { threads: THREADS, projects: [PERSONAL, WEB, API] },
-      commandShortcuts: {
+      experimental_commandShortcuts: {
         "cycle-project": { label: "⌥ O", ariaKeyshortcuts: "Alt+O" },
       },
     },

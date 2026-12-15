@@ -185,6 +185,7 @@ try {
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "--no-first-run",
+      "--disable-features=MacAppCodeSignClone",
       "about:blank",
     ],
     process.env,

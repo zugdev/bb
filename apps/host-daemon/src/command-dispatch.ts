@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { withVcsProcessPriority } from "@bb/process-utils";
 import { resolveMainRepositoryRoot } from "@bb/host-workspace";
@@ -14,16 +14,19 @@ import {
   type DesktopBrowserResult,
   type HostDaemonCommand,
   type HostDaemonCommandResult,
+  type HostDaemonContributedEnvEntry,
   type HostDaemonOnlineRpcCommand,
   type HostDaemonOnlineRpcCommandType,
   type HostDaemonOnlineRpcResult,
   type HostDaemonSettledCommandType,
   type ProviderCliInstallEvent,
+  type ThreadStopAim,
 } from "@bb/host-daemon-contract";
-import type { AgentRuntimeBridgeLaunch } from "@bb/agent-runtime";
+import type { AgentRuntime, AgentRuntimeBridgeLaunch } from "@bb/agent-runtime";
 import semver from "semver";
 import {
   ExpectedCommandDispatchError,
+  getErrorCode,
   resolveRuntimeBridgeLaunch,
   type CommandOf,
   type CommandDispatchOptions,
@@ -33,6 +36,7 @@ import {
   provisionEnvironment,
 } from "./command-handlers/environment.js";
 import {
+  inspectHostGitCheckout,
   inspectHostGitSource,
   listHostBranchOptions,
 } from "./command-handlers/host-branches.js";
@@ -56,6 +60,7 @@ import {
 } from "./command-handlers/host-files.js";
 import { writeHostFile } from "./command-handlers/file-write.js";
 import { discoverRepos } from "./command-handlers/discover-repos.js";
+import { findGitRepos } from "./command-handlers/find-git-repos.js";
 import {
   mkdirHostPath,
   moveHostPath,
@@ -96,6 +101,23 @@ type RuntimeStopCommand =
   | CommandOf<"thread.stop">
   | CommandOf<"thread.storage.delete">;
 
+function isStopAimedAtActiveTurn(
+  runtime: AgentRuntime,
+  threadId: string,
+  aim: ThreadStopAim,
+): boolean {
+  const activeTurnId = runtime.getActiveTurnId(threadId);
+  if (activeTurnId === null) {
+    return true;
+  }
+  return (
+    activeTurnId === aim.turnId ||
+    runtime
+      .getActiveTurnRequestIds(threadId)
+      .some((requestId) => aim.requestIds.includes(requestId))
+  );
+}
+
 async function stopThreadRuntime(
   command: RuntimeStopCommand,
   options: CommandDispatchOptions,
@@ -125,6 +147,14 @@ async function stopThreadRuntime(
       await entry.runtime.waitForActiveTurn(command.threadId, {
         timeoutMs: THREAD_STOP_ACTIVE_TURN_WAIT_MS,
       });
+    }
+    if (
+      command.type === "thread.stop" &&
+      command.aimedAt !== null &&
+      !isStopAimedAtActiveTurn(entry.runtime, command.threadId, command.aimedAt)
+    ) {
+      await options.eventSink.flush();
+      return { providerCheckpointId, activeTurnRetained: true };
     }
     const result = await entry.runtime.stopThread({
       threadId: command.threadId,
@@ -160,6 +190,25 @@ function throwExpectedWorkspacePathNotFoundOrRethrow(error: unknown): never {
     throw new ExpectedCommandDispatchError(error.code, error.message);
   }
   throw error;
+}
+
+async function isMissingWorkspaceError(
+  error: unknown,
+  workspacePath: string,
+): Promise<boolean> {
+  const code = getErrorCode(error);
+  if (code !== "missing_executable" && code !== "path_not_found") {
+    return false;
+  }
+  try {
+    return !(await stat(workspacePath)).isDirectory();
+  } catch (error) {
+    return (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ENOTDIR")
+    );
+  }
 }
 
 function providerCliEnvFromShellEnv(
@@ -280,6 +329,7 @@ async function runProviderInstallationOnHost(
     const maintenanceArgs = {
       providerId: command.providerId,
       bridgeLaunch,
+      contributedEnv: command.contributedEnv,
     };
     const run = await options.providerInstallationRun({
       ...maintenanceArgs,
@@ -391,6 +441,7 @@ async function withResolvedBridgeLaunch<TResult>(
     providerId: string;
     bridgeLaunch: AgentRuntimeBridgeLaunch;
     cwd?: string;
+    contributedEnv: readonly HostDaemonContributedEnvEntry[];
   }) => Promise<TResult>,
 ): Promise<TResult> {
   const bridgeLaunch = await resolveRuntimeBridgeLaunch(
@@ -401,6 +452,7 @@ async function withResolvedBridgeLaunch<TResult>(
     providerId: command.providerId,
     ...(command.cwd !== undefined ? { cwd: command.cwd } : {}),
     bridgeLaunch,
+    contributedEnv: command.contributedEnv,
   });
 }
 
@@ -458,6 +510,28 @@ const commandHandlers: CommandHandlerMap = {
     await options.eventSink.flush();
     return { cancelled: true };
   },
+  "thread.background_task.stop": async (command, options) => {
+    const owners = options.runtimeManager.listThreadOwnerEntries(
+      command.threadId,
+    );
+    if (owners.length === 0) {
+      throw new ExpectedCommandDispatchError(
+        "unknown_thread_runtime",
+        `No provider runtime available for thread ${command.threadId}`,
+      );
+    }
+    for (const owner of owners) {
+      const result = await owner.runtime.stopBackgroundTask({
+        threadId: command.threadId,
+        itemId: command.itemId,
+      });
+      if (result.stopped) {
+        await options.eventSink.flush();
+        return result;
+      }
+    }
+    return { stopped: false };
+  },
   "thread.rename": async (command, options) => {
     const entry = await options.runtimeManager.getOrAwait(
       command.environmentId,
@@ -472,21 +546,38 @@ const commandHandlers: CommandHandlerMap = {
     return {};
   },
   "thread.archive": async (command, options) => {
-    const entry = await requireResolvedWorkspaceForCommand({
-      environmentId: command.environmentId,
-      runtimeManager: options.runtimeManager,
-      workspaceContext: command.workspaceContext,
-    });
     const bridgeLaunch = await resolveRuntimeBridgeLaunch(
       command.bridgeLaunch,
       options,
     );
-    await entry.runtime.archiveThread({
-      threadId: command.threadId,
-      providerId: command.providerId,
-      providerThreadId: command.providerThreadId,
-      bridgeLaunch,
-    });
+    const archiveThread = (runtime: AgentRuntime) =>
+      runtime.archiveThread({
+        threadId: command.threadId,
+        providerId: command.providerId,
+        providerThreadId: command.providerThreadId,
+        bridgeLaunch,
+      });
+    try {
+      const entry = await requireResolvedWorkspaceForCommand({
+        environmentId: command.environmentId,
+        runtimeManager: options.runtimeManager,
+        workspaceContext: command.workspaceContext,
+      });
+      await archiveThread(entry.runtime);
+    } catch (error) {
+      if (
+        !(await isMissingWorkspaceError(
+          error,
+          command.workspaceContext.workspacePath,
+        ))
+      ) {
+        throw error;
+      }
+      await options.runtimeManager.withProviderMaintenanceRuntime(
+        { dataDir: options.dataDir },
+        archiveThread,
+      );
+    }
     return {};
   },
   "thread.unarchive": async (command, options) => {
@@ -525,7 +616,14 @@ const commandHandlers: CommandHandlerMap = {
         options.emitEnvironmentHookProgress?.({
           type: "environment.hook.progress",
           operationId: command.operationId,
-          entry: { type: "output", text, status: null },
+          entry: {
+            type: "output",
+            key: "clone-output",
+            text,
+            status: null,
+            startedAt: null,
+            metadata: null,
+          },
         }),
       ...userExecutableProcessOptions(options.runtimeManager.getShellEnv()),
       ...(command.targetPath !== undefined
@@ -582,6 +680,7 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
   "host.remove_path": removeHostPath,
   "host.browse_directory": browseHostDirectory,
   "host.paths_exist": checkHostPathsExist,
+  "host.find_git_repos": findGitRepos,
   "project.inspect": async (command, options) =>
     inspectProjectPath(
       command.path,
@@ -608,6 +707,7 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
   "host.install_global_skills": installGlobalSkills,
   "host.global_skills_status": async (command) =>
     readGlobalSkillsStatus(command, {}),
+  "host.inspect_git_checkout": inspectHostGitCheckout,
   "host.inspect_git_source": inspectHostGitSource,
   "host.list_branch_options": listHostBranchOptions,
   "host.read_file": readHostFile,
@@ -636,6 +736,7 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
         options,
       ),
       cwd,
+      contributedEnv: command.contributedEnv,
     });
   },
   "provider.health": (command, options) =>
@@ -689,11 +790,12 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
       repositoryRoot: await resolveMainRepositoryRoot(session.cwd),
     };
   },
-  "host.discover_repos": (command) =>
+  "host.discover_repos": (command, _options, signal) =>
     discoverRepos({
       maxDepth: command.maxDepth,
       sinceDays: command.sinceDays,
       limit: command.limit,
+      signal,
     }),
   "provider.installation.status": async (command, options) => {
     const bridgeLaunch = await resolveRuntimeBridgeLaunch(
@@ -703,6 +805,7 @@ const onlineRpcHandlers: OnlineRpcHandlerMap = {
     return options.providerInstallationStatus({
       providerId: command.providerId,
       bridgeLaunch,
+      contributedEnv: command.contributedEnv,
     });
   },
   "provider.installation.run": runProviderInstallationOnHost,
@@ -731,6 +834,22 @@ export async function dispatchCommand<
       commandHandlers[command.type](command, options),
     );
   } catch (error) {
+    const workspaceContext =
+      "workspaceContext" in command
+        ? command.workspaceContext
+        : "resumeContext" in command
+          ? command.resumeContext.workspaceContext
+          : null;
+    if (
+      command.type !== "thread.archive" &&
+      workspaceContext !== null &&
+      (await isMissingWorkspaceError(error, workspaceContext.workspacePath))
+    ) {
+      throw new ExpectedCommandDispatchError(
+        "path_not_found",
+        `Folder does not exist: ${workspaceContext.workspacePath}`,
+      );
+    }
     throwExpectedWorkspacePathNotFoundOrRethrow(error);
   }
 }

@@ -48,6 +48,7 @@ function seedPointerlessThread(
   if (status === "starting") {
     requestThreadProvision(deps, {
       seedWithoutRun: false,
+      senderUserId: null,
       originPluginId: null,
       author: { initiator: "user", senderThreadId: null },
       thread,

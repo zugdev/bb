@@ -1,3 +1,9 @@
+import { definePlugin } from "@get-bb/plugin-sdk/next";
+import {
+  sidebarFooter,
+  settingsSection,
+  type SidebarFooterDisclosureProps,
+} from "@get-bb/plugin-sdk/next/app";
 import {
   useCallback,
   useEffect,
@@ -8,14 +14,14 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  definePluginApp,
+  experimental_lazy,
   experimental_ProviderIcon as ProviderIcon,
   experimental_useSidebarThreads,
   experimental_usePluginId,
-  type ExperimentalSidebarFooterDisclosureProps,
   useBbContext,
   useSettings,
 } from "@get-bb/plugin-sdk/app";
+import { ActivityMotion } from "@/components/ui/activity-motion";
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,18 +54,26 @@ import {
   type UsageWindow as UsageWindowValue,
 } from "./usage-schema.js";
 import {
+  currentUsageWindows,
   emptyUsageMessage,
+  emptyWindowsMessage,
   hasReportedUsage,
   offlineUsageMessage,
+  refreshErrorNotice,
   usageFeedbackMessages,
 } from "./usage-feedback.js";
 
-import { UsageSettings } from "./settings.js";
 import {
   READOUT_PROVIDER_IDS,
   UsageReadout,
   weeklyReadings,
 } from "./usage-readout.js";
+
+const UsageSettings = experimental_lazy(() =>
+  import("./settings.js").then((module) => ({
+    default: module.UsageSettings,
+  })),
+);
 
 export interface UsageStoreSnapshot {
   data: UsageSnapshot | null;
@@ -195,9 +209,9 @@ function formatResetCountdown(resetsAt: string | null): string | null {
 }
 function shortWindowLabel(label: string): string {
   return label
-    .replace(/^Five-hour limit$|^5 hours$/u, "5h")
+    .replace(/^Five-hour limit(?= · |$)|^5 hours$/u, "5h")
     .replace(/^Weekly limit$|^Weekly/u, "7d")
-    .replace(/^Daily limit$/u, "1d");
+    .replace(/^Daily limit(?= · |$)/u, "1d");
 }
 
 function usageToneTextClass(usedPercent: number): string {
@@ -346,15 +360,16 @@ function UsageWindow({ window }: { window: UsageWindowValue }) {
   );
 }
 
-function accountStatusMessage(account: UsageProvider): string | null {
+function accountStatusMessage(
+  account: UsageProvider,
+  windows: readonly UsageWindowValue[],
+): string | null {
   const usage = account.usage;
   switch (usage?.status) {
     case undefined:
       return "Usage not reported.";
     case "ok":
-      return usage.windows.length === 0
-        ? "No usage limits reported for this plan."
-        : null;
+      return windows.length === 0 ? emptyWindowsMessage(usage.windows) : null;
     case "not_installed":
       return "Not installed on this machine.";
     case "unauthenticated":
@@ -381,12 +396,14 @@ function AccountUsage({
   const email = usage?.status === "ok" ? usage.accountEmail : null;
   const title = account.accountLabel ?? email ?? account.displayName;
   const plan = usage?.status === "ok" ? usage.planLabel : null;
+  const windows =
+    usage?.status === "ok" ? currentUsageWindows(usage.windows) : [];
   const message =
     usage === null && loading
       ? usageFeedbackMessages.loading
       : usage === null && unavailable
         ? usageFeedbackMessages.unavailable
-        : accountStatusMessage(account);
+        : accountStatusMessage(account, windows);
   return (
     <section
       aria-label={showProvider ? `${account.displayName} ${title}` : title}
@@ -396,7 +413,7 @@ function AccountUsage({
         {showProvider ? (
           <ProviderIcon
             providerKind="agent"
-            provider={account}
+            provider={{ ...account, id: account.providerId }}
             fallback="Bot"
             className="size-3 shrink-0"
           />
@@ -421,15 +438,20 @@ function AccountUsage({
           {email}
         </p>
       ) : null}
+      {account.refreshError ? (
+        <p className="col-span-full text-2xs text-subtle-foreground">
+          {refreshErrorNotice(account.refreshError, windows.length > 0)}
+        </p>
+      ) : null}
       {message !== null ? (
         <p className="col-span-full text-2xs text-subtle-foreground">
           {message}
         </p>
-      ) : usage?.status === "ok" ? (
-        usage.windows.map((window) => (
+      ) : (
+        windows.map((window) => (
           <UsageWindow key={window.label} window={window} />
         ))
-      ) : null}
+      )}
     </section>
   );
 }
@@ -536,7 +558,7 @@ export function ProviderUsageStatusContent({
   threadMachineId,
   refreshEnabled = true,
   machineSelectionStorageKey = null,
-}: ExperimentalSidebarFooterDisclosureProps & {
+}: SidebarFooterDisclosureProps & {
   pluginId: string;
   snapshot: UsageStoreSnapshot;
   threadMachineId: string | null;
@@ -604,6 +626,10 @@ export function ProviderUsageStatusContent({
     ? providers.flatMap((provider) => provider.accounts)
     : (activeProvider?.accounts ?? []);
   const hasActiveUsage = hasReportedUsage(activeAccounts);
+  const hasUsageWindows = activeAccounts.some(
+    (account) =>
+      account.usage?.status === "ok" && account.usage.windows.length > 0,
+  );
   const unavailable = activeMachine?.error != null || snapshot.error !== null;
   const notice: CardNotice | null =
     activeMachine === null
@@ -746,7 +772,7 @@ export function ProviderUsageStatusContent({
   };
 
   return (
-    <div className="flex max-h-80 flex-col">
+    <div className="flex min-h-0 flex-col">
       <div
         data-provider-usage-header=""
         className="flex h-9 min-w-0 shrink-0 items-center gap-1 border-b border-sidebar-border px-1.5"
@@ -860,12 +886,12 @@ export function ProviderUsageStatusContent({
           className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:opacity-50"
           onClick={reload}
         >
-          <Icon
-            name="RotateCcw"
-            aria-hidden="true"
-            className={
-              "size-3.5 " + (snapshot.isRefreshing ? "animate-spin" : "")
-            }
+          <ActivityMotion
+            motion="spin"
+            active={snapshot.isRefreshing}
+            icon="RotateCcw"
+            aria-hidden
+            iconClassName="size-3.5"
           />
         </button>
         <button
@@ -894,6 +920,11 @@ export function ProviderUsageStatusContent({
         }
         className="min-h-0 overflow-y-auto p-2.5"
       >
+        {hasUsageWindows ? (
+          <p className="mb-2 text-2xs font-medium text-subtle-foreground">
+            Quota used
+          </p>
+        ) : null}
         {notice !== null && notice.kind !== "loading" ? (
           <UsageNotice
             notice={notice}
@@ -979,10 +1010,14 @@ function ProviderUsageButtonContent() {
     readSelectedMachine(machineSelectionStorageKey(pluginId)),
     threadMachineId,
   );
-  return <UsageReadout readings={enabled ? weeklyReadings(machine, Date.now()) : []} />;
+  return (
+    <UsageReadout
+      readings={enabled ? weeklyReadings(machine, Date.now()) : []}
+    />
+  );
 }
 
-function ProviderUsageStatus(props: ExperimentalSidebarFooterDisclosureProps) {
+function ProviderUsageStatus(props: SidebarFooterDisclosureProps) {
   const pluginId = experimental_usePluginId();
   const snapshot = useSyncExternalStore(
     subscribeStore,
@@ -1001,19 +1036,23 @@ function ProviderUsageStatus(props: ExperimentalSidebarFooterDisclosureProps) {
   );
 }
 
-export default definePluginApp((app) => {
-  app.slots.settingsSection({ id: "usage", component: UsageSettings });
-  app.experimental_sidebarFooter.register({
-    kind: "disclosure",
-    id: "usage",
-    label: "Provider usage",
-    icon: "ChartColumn",
-    component: ProviderUsageStatus,
-    experimental_buttonContent: ProviderUsageButtonContent,
-  });
-  app.contentScripts.register({
-    id: "refresh-usage",
-    mount({ pluginId, signal }) {
+export default definePlugin({
+  runtime: "app",
+  inject: ["slots"],
+  apply(ctx) {
+    ctx.slots.register(settingsSection, {
+      id: "usage",
+      component: UsageSettings,
+    });
+    ctx.slots.register(sidebarFooter, {
+      kind: "disclosure",
+      id: "usage",
+      label: "Provider usage",
+      icon: "ChartColumn",
+      component: ProviderUsageStatus,
+      experimental_buttonContent: ProviderUsageButtonContent,
+    });
+    ctx.effect("refresh-usage", ({ pluginId, signal }) => {
       let timer: number | null = null;
       let hiddenAt = document.visibilityState === "hidden" ? Date.now() : null;
       let blurredAt: number | null = null;
@@ -1079,6 +1118,6 @@ export default definePluginApp((app) => {
         window.removeEventListener("blur", onBlur);
         window.removeEventListener("focus", onActive);
       };
-    },
-  });
+    });
+  },
 });

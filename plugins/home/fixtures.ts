@@ -20,7 +20,7 @@ export function makeThread(
     sectionId: null,
     originKind: null,
     originPluginId: null,
-    providerId: "codex",
+    providerId: "test-provider",
     status: "idle",
     runtimeStatus: "idle",
     queuedWork: "none",
@@ -30,7 +30,6 @@ export function makeThread(
       backgroundAgents: 0,
       backgroundCommands: 0,
       planMode: 0,
-      goals: 0,
     },
     indicator: "none",
     indicatorLabel: null,
@@ -51,6 +50,8 @@ export function makeThread(
     experimental_lastUserMessageAt: null,
     experimental_snoozedUntil: null,
     experimental_incognito: false,
+    experimental_statusChangedAt: 0,
+    experimental_workEnvironmentIds: [],
     ...overrides,
   };
 }

@@ -1,3 +1,4 @@
+import { testFactory } from "@get-bb/plugin-sdk/next";
 import fs from "node:fs/promises";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,6 +15,8 @@ import {
   type LoginTarget,
 } from "./contracts.js";
 import { createAccountPoolPlugin } from "./server.js";
+const testPool = (...options: Parameters<typeof createAccountPoolPlugin>) =>
+  testFactory(createAccountPoolPlugin(...options));
 import { AccountStore } from "./store.js";
 
 const UPSTREAM = "https://anthropic.test";
@@ -197,7 +200,7 @@ async function startPool(providers: FakeProviders) {
     anthropicUpstreamBaseUrl: UPSTREAM,
     codexUpstreamBaseUrl: UPSTREAM,
   });
-  await createAccountPoolPlugin({
+  await testPool({
     fetch: providers.fetch,
     refreshUrl: `${AUTH}/token`,
     usageUrl: `${AUTH}/usage`,
@@ -223,7 +226,7 @@ async function startPool(providers: FakeProviders) {
   });
   const store = new AccountStore(
     host.bb.storage.kv,
-    path.join(dataDir, "plugins", "account-pool", "secrets", "accounts"),
+    path.join(host.bb.storage.experimental_directory(), "accounts"),
   );
   return { host, store };
 }
@@ -397,7 +400,10 @@ describe("Account Pooler logins", () => {
 
     expect(await sendMessage(pool, "session-pinned")).toBe(200);
     const mainBefore = await summary(pool, main.id);
-    expect(mainBefore.fiveHourUtilization).toBe(0.42);
+    expect(mainBefore.limitWindows[0]).toMatchObject({
+      slot: "primary",
+      utilization: 0.42,
+    });
     const reserveUsageCalls = () =>
       providers.usageAuthorizations.filter(
         (token) => !providers.upstreamAuthorizations.includes(token),
@@ -432,7 +438,10 @@ describe("Account Pooler logins", () => {
       mainSecret.accessToken,
     );
     const mainAfter = await summary(pool, main.id);
-    expect(mainAfter.fiveHourUtilization).toBe(0.42);
+    expect(mainAfter.limitWindows[0]).toMatchObject({
+      slot: "primary",
+      utilization: 0.42,
+    });
     expect(mainAfter.createdAt).toBe(mainBefore.createdAt);
     expect((await summary(pool, reserve.id)).status).toBe("disabled");
   });
@@ -484,11 +493,10 @@ describe("Account Pooler logins", () => {
       label: "Metered",
       priority: 200,
     });
-    const apiKeyAccount = (
-      await z
-        .array(accountSummarySchema)
-        .parse(await pool.host.harness.behavior.callRpc("account.list", null))
-    ).find((account) => account.kind === "api-key");
+    const apiKeyAccount = z
+      .array(accountSummarySchema)
+      .parse(await pool.host.harness.behavior.callRpc("account.list", null))
+      .find((account) => account.kind === "api-key");
     const apiKeyLogin = await pool.host.harness.behavior.runCli([
       "account",
       "login",

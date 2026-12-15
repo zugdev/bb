@@ -32,7 +32,6 @@ export function buildBridgeInjectionScript(
       return;
     }
     var handshake = ${encodeForScript(injected)};
-    var REQUEST_TIMEOUTS_MS = { clipboard: 30000, "voice-start": 60000, "voice-stop": 30000 };
     var listeners = [];
     var pending = {};
     var nextId = 0;
@@ -61,9 +60,13 @@ export function buildBridgeInjectionScript(
       }));
     };
 
+    var send = function (message) {
+      window.ReactNativeWebView.postMessage(JSON.stringify(message));
+    };
+
     var post = function (message) {
       try {
-        window.ReactNativeWebView.postMessage(JSON.stringify(message));
+        send(message);
       } catch (error) {
         // A navigation can tear the bridge down mid-call. Losing a haptic is
         // never worth an exception in the page.
@@ -144,12 +147,18 @@ export function buildBridgeInjectionScript(
       request: function (kind, payload) {
         return new Promise(function (resolve, reject) {
           var id = "r" + String(nextId++) + "-" + String(Date.now());
-          var timer = setTimeout(function () {
+          var timer = kind === "voice-recording" ? null : setTimeout(function () {
             delete pending[id];
             reject(new Error("native request timed out"));
-          }, REQUEST_TIMEOUTS_MS[kind] || 10000);
+          }, kind === "clipboard" ? 30000 : 10000);
           pending[id] = { resolve: resolve, reject: reject, timer: timer };
-          post({ type: "request", id: id, request: { kind: kind, payload: payload } });
+          try {
+            send({ type: "request", id: id, request: { kind: kind, payload: payload } });
+          } catch (error) {
+            delete pending[id];
+            clearTimeout(timer);
+            reject(new Error("native bridge unavailable"));
+          }
         });
       },
       subscribe: function (listener) {

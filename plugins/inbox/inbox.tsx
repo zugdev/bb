@@ -10,12 +10,14 @@ import { toast } from "sonner";
 import {
   experimental_Icon as Icon,
   experimental_haptic,
+  experimental_useEnvironment,
   experimental_useOwnTab,
   experimental_useSidebarThreads,
   experimental_useThreadActions,
   useBbNavigate,
   type BbNavigate,
   type ExperimentalBadge,
+  type ExperimentalEnvironment,
   type ExperimentalOwnTab,
   type ExperimentalThreadComposerOverlayProps,
   type ExperimentalThreadHeaderLeadingProps,
@@ -132,8 +134,9 @@ export function useInboxBadge(): ExperimentalBadge | null {
   return count === 0 ? null : { count, label: `${count} in Inbox` };
 }
 
-export function actionTarget(
+function actionTarget(
   thread: PluginSidebarThread,
+  environment: ExperimentalEnvironment | null,
 ): PluginThreadActionTarget {
   return {
     id: thread.id,
@@ -144,12 +147,36 @@ export function actionTarget(
     pinnedAt: thread.pinnedAt,
     sectionId: thread.sectionId,
     isUnread: thread.isUnread,
+    isHidden: thread.isHidden,
     status: thread.status,
     environment:
-      thread.environment?.id == null
+      environment === null
         ? null
-        : { id: thread.environment.id, path: thread.environment.path },
+        : {
+            id: environment.id,
+            path: environment.path,
+            status: environment.status,
+            hostLifecycle: environment.hostLifecycle,
+          },
   };
+}
+
+export function useActionTarget(
+  thread: PluginSidebarThread,
+): PluginThreadActionTarget;
+export function useActionTarget(
+  thread: PluginSidebarThread | undefined,
+): PluginThreadActionTarget | null;
+export function useActionTarget(
+  thread: PluginSidebarThread | undefined,
+): PluginThreadActionTarget | null {
+  const { environment } = experimental_useEnvironment(
+    thread?.environment?.id ?? "",
+  );
+  return useMemo(
+    () => (thread === undefined ? null : actionTarget(thread, environment)),
+    [environment, thread],
+  );
 }
 
 function showThread(ownTab: ExperimentalOwnTab, thread: PluginSidebarThread) {
@@ -223,10 +250,7 @@ function useInboxNavigation(threadId: string) {
   const ownTab = experimental_useOwnTab(INBOX_PANEL_PATH);
   const { queue, threads } = useInbox();
   const thread = threads.find((candidate) => candidate.id === threadId);
-  const target = useMemo(
-    () => (thread === undefined ? null : actionTarget(thread)),
-    [thread],
-  );
+  const target = useActionTarget(thread);
   const index = queue.findIndex((entry) => entry.id === threadId);
   const go = (step: -1 | 1) => {
     const next = adjacentInboxThread(queue, threadId, step);
@@ -704,7 +728,7 @@ export function canStepInbox(): boolean {
 let archiveShownThread: (() => void) | null = null;
 
 function ShownThreadArchive({ thread }: { thread: PluginSidebarThread }) {
-  const target = useMemo(() => actionTarget(thread), [thread]);
+  const target = useActionTarget(thread);
   const [archive] = experimental_useThreadActions(target, {
     keys: ARCHIVE_ACTION_KEYS,
   });

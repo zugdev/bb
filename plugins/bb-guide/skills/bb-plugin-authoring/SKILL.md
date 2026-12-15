@@ -22,11 +22,14 @@ To find where a plugin can extend the app, open the Plugin Guide in bb or
 at https://getbb.app/plugin-guide.
 
 Use bb plugin new <name> for a new plugin. The scaffold includes frontend files.
+Use bb plugin new <name> --next to opt in to server and app Context.
+Declare core dependencies in inject. The legacy token is opt-in per entry.
 Remove `bb.app` and those files when the plugin is headless.
 
-Every new public Plugin SDK surface starts with an experimental\_ prefix and an
-entry in docs/api_to_audit.md. Add its Plugin Guide card and API inventory in
-the same change.
+New public Plugin SDK surfaces use the experimental\_ prefix except on
+`@get-bb/plugin-sdk/next`, where the path marks the preview and names are
+unprefixed. Add an entry in docs/api_to_audit.md, a Plugin Guide card and
+the API inventory in the same change.
 
 ## Read only the relevant reference
 
@@ -34,16 +37,25 @@ the same change.
 
 - Read references/quickstart.md for the first plugin, manifest fields,
   branding, plugin ids, builds, installs, and dependencies.
-- Read references/distribution.md for exact API lookup, updates, Git or npm
-  release, multi-plugin repositories, custom marketplaces, and store text.
+- Read references/distribution.md for per-entry Next migration, doctor, graph,
+  exact API lookup, updates, Git or npm
+  release, multi-plugin repositories, getting listed on the public
+  marketplace, custom marketplaces, and store text.
 
 ### Backend
 
 - Read references/backend-foundation.md for the factory (and which reference
   covers each `bb.*` member), logging, settings, storage, server information,
   and host entries.
+- Read references/backend-context.md for the opt-in `/next` server and host
+  Context APIs, thread handles, event streams and queue actions, background workers, cron schedules, service declarations,
+  effects and typed remote namespaces.
+- Read references/resources.md for injected machine and workspace resources.
+- Read references/client-context.md for React Context hooks, app services, live remote snapshots,
+  subscriptions and server invalidation.
 - Read references/backend-sdk.md for the `bb.sdk` area map, threads, plugin
-  metadata, files, terminals, attachments, and calls to another plugin's RPC.
+  metadata, files, terminals, attachments, calls to another plugin's RPC, and
+  thread files with the `thread.delete_finalize` hook.
 - Read references/backend-api-index.md to check every public backend, host,
   AI-service, and test export.
 - Read references/backend-events.md for lifecycle events, the dispatch hook,
@@ -64,8 +76,21 @@ the same change.
 
 ### Frontend
 
-- Read references/frontend-registration.md for definePluginApp, thread header
-  and Browser toolbar controls, and sidebar replacement.
+- Read references/frontend-registration.md for definePluginApp, definePlugin,
+  plugin-owned slots, thread header and Browser toolbar controls.
+- Read references/frontend-thread-list.md to replace the sidebar thread list
+  (`experimental_threadList`), read live threads, and window rows against the
+  sidebar's scroll element.
+- Read references/exclusive-slots.md for which plugin draws a one-plugin
+  surface (composer, thread list, navigation, renderers, thread outline, file
+  openers, code fences, directives) and how a plugin may write that pick.
+- Read references/frontend-thread-header-row.md to add a full-width row under
+  the thread header (`experimental_threadHeaderRow`), such as a tab strip, or
+  to replace the thread title in the header (`experimental_threadHeaderTitle`).
+- Read references/frontend-thread-rail.md to replace bb's thread outline
+  (`experimental_threadRailOutline`), add an item to the rail beside the
+  conversation (`experimental_threadRail`), read a thread's prompts and what
+  the pane shows, or reveal a message.
 - Read references/frontend-sidebar-navigation.md for navigation providers
   (rail or list placement) and controls beside the sidebar toggle.
 - Read references/frontend-thread-row-metadata.md to add a badge to every thread
@@ -73,7 +98,11 @@ the same change.
 - Read references/frontend-panel-tabs.md to list the side panel's open tabs,
   bb's included, and select or close them.
 - Read references/frontend-thread-context-card.md to add a row or section to
-  the thread context card beside each thread's transcript.
+  the thread context card beside each thread's transcript, or for a context
+  segment's focus handoff and related-thread data.
+- Read references/frontend-collapsible-stack-card.md to show a collapsible
+  card above a thread's composer (`experimental_CollapsibleStackCard`) from
+  your provider's extension state.
 - Read references/frontend-pull-requests.md to show bb's pull request badge
   (`experimental_ThreadRowMetadata`) or a thread's GitHub pull request on a row,
   or to migrate off `experimental_useSidebarThreadPullRequest`.
@@ -93,6 +122,9 @@ the same change.
   icons.
 - Read references/frontend-hooks-and-ui.md for hooks, composer customization,
   vendored components, runtime shims, crash isolation, and styling.
+- Read references/frontend-navigation.md to open or link a thread, a message
+  in it, the New thread screen, settings, or an installed plugin's management
+  page.
 
 ### Testing
 
@@ -118,7 +150,8 @@ the same change.
 - Use current names. Compatibility aliases can warn and can expire after one
   release. Removed APIs can throw.
 - Run bb plugin types when SDK declaration versions can drift.
-- Run bb plugin build before install, release, or marketplace submission.
+- Run bb plugin build before install, release, or publishing, and
+  bb plugin publish --check before a release meant for the public marketplace.
 
 ## Verification
 

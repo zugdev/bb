@@ -12,9 +12,9 @@ import { Popover, PopoverAnchor, PopoverContent } from "@bb/shared-ui/popover";
 const SNOOZE_PICKER_TOP_OFFSET_PX = 48;
 
 function paneTopCenter(paneId: string): DOMRect {
-  const pane = document.querySelector(
-    `[data-split-pane-id="${CSS.escape(paneId)}"]`,
-  );
+  const pane = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-split-pane-id]"),
+  ).find((element) => element.dataset.splitPaneId === paneId);
   const bounds = pane?.getBoundingClientRect() ?? {
     left: 0,
     top: 0,

@@ -1,4 +1,3 @@
-import { ThreadInfoContentContext } from "@/components/secondary-panel/thread-info-registration";
 import {
   type CSSProperties,
   type FocusEvent,
@@ -13,9 +12,9 @@ import {
   useState,
 } from "react";
 import { useAtomValue } from "jotai";
+import { CORE_PLUGIN_ID } from "@bb/domain";
 import { Icon } from "@bb/shared-ui/icon";
 import { EmptyStatePanel } from "@bb/shared-ui/empty-state";
-import { SecondaryPanelContentSkeleton } from "./SecondaryPanelContentSkeleton";
 import { TabVisibleContext } from "./tab-visibility";
 import { Panel, PanelResizeHandle } from "react-resizable-panels";
 import { Button } from "@bb/shared-ui/button";
@@ -121,12 +120,9 @@ function getScopedFilePreviewScrollPositions(
   return positions;
 }
 
-export function getSecondaryPanelChromeStackClassName(
-  hasGitDiffToolbar: boolean,
-): string {
+export function getSecondaryPanelChromeStackClassName(): string {
   return cn(
     "shrink-0 select-none",
-    hasGitDiffToolbar && "flex flex-col",
     SECONDARY_PANEL_TOP_CHROME_BACKGROUND_CLASS,
   );
 }
@@ -186,7 +182,6 @@ export interface ThreadSecondaryPanelProps {
   canNavigateTabs?: boolean;
   areFixedTabsReady?: boolean;
   environmentId?: string;
-  metadataContent: ReactNode;
   tabs: readonly SecondaryPanelRenderableTab[];
   fixedTabs: readonly SecondaryPanelFixedTab[];
   onTabReorder: SecondaryPanelTabReorderHandler;
@@ -225,21 +220,13 @@ function panelTabPluginId(
     case "plugin-page-fixed":
       return tab.pluginId;
     case "plugin-fixed":
-      return tab.pluginId === "core" ? null : tab.pluginId;
+      return tab.pluginId === CORE_PLUGIN_ID ? null : tab.pluginId;
     default:
       return null;
   }
 }
 
-export function ThreadSecondaryPanel(props: ThreadSecondaryPanelProps) {
-  return (
-    <ThreadInfoContentContext.Provider value={props.metadataContent}>
-      <ThreadSecondaryPanelContent {...props} />
-    </ThreadInfoContentContext.Provider>
-  );
-}
-
-function ThreadSecondaryPanelContent({
+export function ThreadSecondaryPanel({
   activeTab,
   canNavigateTabs = true,
   areFixedTabsReady = true,
@@ -741,7 +728,7 @@ function ThreadSecondaryPanelContent({
       >
         <div
           className={cn(
-            getSecondaryPanelChromeStackClassName(false),
+            getSecondaryPanelChromeStackClassName(),
             isPanelInFrame && "bg-transparent",
           )}
         >
@@ -826,9 +813,8 @@ function ThreadSecondaryPanelContent({
               <TitleBarScrollFade tone="sidebar" />
             ) : null}
             {browserSurface}
-            {isBrowserSurfaceActive ? null : holdsPanelContent ? (
-              <SecondaryPanelContentSkeleton />
-            ) : hasActiveSurfaceTab ? (
+            {isBrowserSurfaceActive ||
+            holdsPanelContent ? null : hasActiveSurfaceTab ? (
               <div
                 className={
                   isSurfaceTerminalActive || surfaceContentFillsRegion
@@ -874,7 +860,7 @@ function ThreadSecondaryPanelContent({
   };
 
   const shouldEnableSidebarSplits =
-    !renderAsDrawer && splitPanelStateId !== undefined && areFixedTabsReady;
+    !renderAsDrawer && splitPanelStateId !== undefined;
   const splitTabs = shouldEnableSidebarSplits
     ? ([
         ...fixedTabs.map((fixedTab) => ({
@@ -909,6 +895,7 @@ function ThreadSecondaryPanelContent({
       canNavigateTabs={canNavigateTabs && isLayoutOpen}
       fixedTabIds={fixedTabs.map((tab) => tab.tab.id)}
       hasNewTabButton={showNewTabButton}
+      isTabListReady={areFixedTabsReady}
       onTabNavigated={(paneId, isNewTabButton) => {
         window.requestAnimationFrame(() => {
           const control = isNewTabButton

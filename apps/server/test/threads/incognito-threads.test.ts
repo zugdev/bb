@@ -96,13 +96,13 @@ describe("incognito threads", () => {
     {
       incognito: false,
       titleCalls: 1,
-      telemetry: ["thread_created", "user_message_sent"],
+      telemetry: ["thread_created", "message_sent"],
     },
   ])(
     "starts the provider session ephemeral and skips titles and telemetry only when incognito is $incognito",
     async ({ incognito, titleCalls, telemetry }) => {
       await withTestHarness(async (harness) => {
-        const capture = vi.spyOn(harness.deps.telemetry, "capture");
+        const capture = vi.spyOn(harness.deps.telemetry, "count");
         const { host, project } = seedReadyWorktreeHost(
           harness,
           `host-incognito-${incognito}`,

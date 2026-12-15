@@ -9,7 +9,7 @@ import {
 import { createTabScopedStorage } from "@/lib/browser-storage";
 import { PERSONAL_PROJECT_ID } from "@bb/domain";
 import { rootComposeProjectIdAtom } from "@/lib/root-compose-selection";
-import { getThreadRoutePath } from "@/lib/route-paths";
+import { getThreadLocationPath } from "@/lib/route-paths";
 import {
   closePanesForThreadsAtom,
   type ClosePanesForThreadsResult,
@@ -601,7 +601,7 @@ export function openThreadInTab(
   thread: ThreadRef,
 ): void {
   store.set(openThreadInTabAtom, thread);
-  navigate(getThreadRoutePath(thread), { replace: true });
+  navigate(getThreadLocationPath(thread), { replace: true });
 }
 
 export const focusThreadInOtherTabAtom = atom(

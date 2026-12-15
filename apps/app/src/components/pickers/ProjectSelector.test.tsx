@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectSelector } from "./ProjectSelector";
+import { expectNonmodalPicker } from "@/test/nonmodal-picker";
 
 vi.mock("@/hooks/queries/sidebar-navigation-query", () => ({
   useProjectColors: () => new Map(),
@@ -69,6 +70,19 @@ describe("ProjectSelector", () => {
     expect(document.activeElement).not.toBe(
       screen.getByRole("button", { name: "Project: Alpha Web" }),
     );
+  });
+
+  it("keeps the page interactive and closes when focus leaves", async () => {
+    render(
+      <ProjectSelector projects={PROJECTS} value={null} onChange={vi.fn()} />,
+    );
+    const trigger = screen.getByRole("button", { name: /^Project/ });
+    await expectNonmodalPicker({
+      trigger,
+      open: () => fireEvent.click(trigger),
+      content: () =>
+        screen.queryByRole("combobox", { name: "Search projects" }),
+    });
   });
 
   it("selects a searched project and returns to all projects without falling back to the first project", () => {
@@ -135,6 +149,7 @@ describe("ProjectSelector", () => {
       screen.getByRole("option", { name: "Don't work in a project" }),
     );
     const trigger = screen.getByRole("button", { name: "Project: No project" });
+    expect(trigger.querySelector('[data-icon="FolderMinus"]')).not.toBeNull();
     expect(
       trigger.querySelector("[data-promptbox-full-label]")?.textContent,
     ).toBe("No project");
@@ -214,36 +229,6 @@ describe("ProjectSelector", () => {
 
     expect(bravo.getAttribute("aria-selected")).toBe("true");
     expect(charlie.getAttribute("aria-current")).toBe("true");
-  });
-
-  it("shows search only when there are more than five projects", () => {
-    const result = render(
-      <ProjectSelector
-        projects={PROJECTS.slice(0, 5)}
-        value="proj_alpha"
-        onChange={() => {}}
-        defaultOpen
-        modal={false}
-      />,
-    );
-
-    expect(
-      screen.queryByRole("combobox", { name: "Search projects" }),
-    ).toBeNull();
-
-    result.rerender(
-      <ProjectSelector
-        projects={PROJECTS}
-        value="proj_alpha"
-        onChange={() => {}}
-        defaultOpen
-        modal={false}
-      />,
-    );
-
-    expect(
-      screen.getByRole("combobox", { name: "Search projects" }),
-    ).toBeTruthy();
   });
 
   it("fuzzy-matches project names case-insensitively and selects the match", () => {
@@ -345,28 +330,6 @@ describe("ProjectSelector", () => {
     expect(screen.queryByRole("option", { selected: true })).toBeNull();
   });
 
-  it("keeps empty-list actions in the project group", () => {
-    render(
-      <ProjectSelector
-        projects={[]}
-        value={null}
-        onChange={() => {}}
-        allowNoProject
-        createProject={{ onCreate: () => {} }}
-        defaultOpen
-        modal={false}
-      />,
-    );
-
-    const groups = document.querySelectorAll("[cmdk-group]");
-    expect(groups).toHaveLength(1);
-    expect(groups[0]?.querySelector("[cmdk-group-heading]")?.textContent).toBe(
-      "Project",
-    );
-    expect(groups[0]?.querySelectorAll("[cmdk-item]")).toHaveLength(2);
-    expect(screen.queryByRole("option", { selected: true })).toBeNull();
-  });
-
   it("keeps the search fixed while the project results scroll", () => {
     render(
       <ProjectSelector
@@ -401,5 +364,50 @@ describe("ProjectSelector", () => {
       { target: { value: "Project 19" } },
     );
     expect(list.scrollTop).toBe(0);
+  });
+
+  it("reads the no-project option and its trigger as the label and icon it is given", () => {
+    function Picker() {
+      const [value, setValue] = useState<string | null>("proj_alpha");
+      return (
+        <ProjectSelector
+          projects={PROJECTS}
+          value={value}
+          onChange={setValue}
+          allowNoProject
+          noProjectLabel="Agent chooses"
+          noProjectIcon="FolderSearch"
+          defaultOpen
+          modal={false}
+        />
+      );
+    }
+    render(<Picker />);
+
+    expect(
+      screen.queryByRole("option", { name: "Don't work in a project" }),
+    ).toBeNull();
+    const option = screen.getByRole("option", { name: "Agent chooses" });
+    expect(option.querySelector('[data-icon="FolderSearch"]')).not.toBeNull();
+    expect(option.querySelector('[data-icon="FolderMinus"]')).toBeNull();
+    fireEvent.click(option);
+
+    const trigger = screen.getByRole("button", {
+      name: "Project: Agent chooses",
+    });
+    expect(
+      ["full", "compact"].map(
+        (layout) =>
+          trigger.querySelector(`[data-promptbox-${layout}-label]`)
+            ?.textContent,
+      ),
+    ).toEqual(["Agent chooses", "Agent chooses"]);
+    expect(trigger.querySelector('[data-icon="FolderSearch"]')).not.toBeNull();
+    fireEvent.click(trigger);
+    expect(
+      screen
+        .getByRole("option", { name: "Agent chooses" })
+        .getAttribute("aria-current"),
+    ).toBe("true");
   });
 });

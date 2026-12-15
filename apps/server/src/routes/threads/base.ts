@@ -1,6 +1,8 @@
+import { operationComplete } from "../../services/lib/operation-response.js";
 import { countUnarchivedThreadDescendants } from "../../services/threads/thread-archive.js";
 import { listThreadCascades } from "../../services/threads/thread-cascade.js";
 import { deleteThreadTree } from "../../services/threads/thread-delete.js";
+import { readSidebarThreadPage } from "../../services/threads/sidebar-thread-page.js";
 import {
   THREAD_SEARCH_LIMIT_PER_GROUP_DEFAULT,
   THREAD_SEARCH_LIMIT_PER_GROUP_MAX,
@@ -58,11 +60,14 @@ import { listRunningThreadsWithIntendedHosts } from "../../services/threads/disp
 import { syncThreadTitleToProvider } from "../../services/threads/thread-commands.js";
 import { createThreadFromRequest } from "../../services/threads/thread-create.js";
 import { createThreadForkFromRequest } from "../../services/threads/thread-fork.js";
-import {
-  DEFAULT_IMPORT_PROVIDER_ID,
-  importProviderSession,
-} from "../../services/threads/thread-import.js";
+import { importProviderSession } from "../../services/threads/thread-import.js";
+import { requireDefaultProviderId } from "../../services/threads/thread-default-policy.js";
 import { requirePrimaryHostId } from "../../services/hosts/primary-host.js";
+import {
+  attributeToVerifiedCaller,
+  getRequestSource,
+  getRequestUser,
+} from "../../request-context.js";
 import { requireChildThreadsConfirmation } from "../../services/threads/child-thread-confirmation.js";
 import {
   toThreadListEntryResponses,
@@ -205,6 +210,7 @@ function buildThreadSearchGroupResponse(
 
   return {
     total: args.group.total,
+    totalCapped: args.group.totalCapped,
     results: args.group.results.flatMap((result) => {
       const thread = threadEntriesById.get(result.thread.id);
       if (thread === undefined) {
@@ -305,6 +311,15 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
     );
   });
 
+  get(routes.sidebarPage, (context, query) => {
+    if (query.sectionId) requireThreadSection(deps, query.sectionId);
+    const { rows, nextCursor } = readSidebarThreadPage(deps, query);
+    return context.json({
+      threads: toThreadListEntryResponses(deps, { threads: rows }),
+      nextCursor,
+    });
+  });
+
   get(routes.list, (context, query) => {
     const { limit, offset } = parsePaginationQuery({
       limit: query.limit,
@@ -399,20 +414,29 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
     }
     const thread = await createThreadFromRequest(deps, {
       ...payload,
+      ...attributeToVerifiedCaller(deps.logger, getRequestSource(context), {
+        senderThreadId: payload.senderThreadId,
+        originPluginId: payload.originPluginId,
+      }),
+      createdByUserId: getRequestUser(context),
       origin: payload.origin,
     });
     return context.json(toThreadResponseFromThread(deps, { thread }), 201);
   });
 
   post(routes.fork, async (context, payload) => {
-    const thread = await createThreadForkFromRequest(deps, payload);
+    const thread = await createThreadForkFromRequest(deps, payload, {
+      createdByUserId: getRequestUser(context),
+    });
     return context.json(toThreadResponseFromThread(deps, { thread }), 201);
   });
 
-  post(routes.import, async (context, payload) => {
+  post(routes.importProviderSession, async (context, payload) => {
     const thread = await importProviderSession(deps, {
+      createdByUserId: getRequestUser(context),
       hostId: payload.hostId ?? requirePrimaryHostId(deps),
-      providerId: payload.providerId ?? DEFAULT_IMPORT_PROVIDER_ID,
+      providerId:
+        payload.providerId ?? requireDefaultProviderId(deps.providerRegistry),
       sessionId: payload.sessionId,
       origin: payload.origin ?? "sdk",
     });
@@ -535,6 +559,6 @@ export function registerThreadBaseRoutes(app: Hono, deps: AppDeps): void {
       thread,
     });
     deleteThreadTree(deps, thread.id);
-    return context.json({ ok: true });
+    return context.json(operationComplete());
   });
 }

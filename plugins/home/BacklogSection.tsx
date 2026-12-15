@@ -12,14 +12,21 @@ export interface BacklogSectionProps {
   onStart: (item: BacklogItem) => void;
 }
 
-export function BacklogSection({ items, onAdd, onDone, onStart }: BacklogSectionProps) {
+export function BacklogSection({
+  items,
+  onAdd,
+  onDone,
+  onStart,
+}: BacklogSectionProps) {
   const [draft, setDraft] = useState("");
   return (
     <section className="flex flex-col">
       <h2 className="flex items-baseline gap-2 pb-1.5 text-sm font-medium">
         Backlog
         {items === null || items.length === 0 ? null : (
-          <span className="text-xs font-normal text-muted-foreground tabular-nums">{items.length}</span>
+          <span className="text-xs font-normal text-muted-foreground tabular-nums">
+            {items.length}
+          </span>
         )}
       </h2>
       {(items ?? []).map((item) => (
