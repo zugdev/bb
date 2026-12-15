@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { getAppKeybindingOverrides } from "@bb/db";
 import {
   PANE_FOCUS_APP_COMMAND_IDS,
-  SPLIT_TAB_SELECT_APP_COMMAND_IDS,
   THREAD_JUMP_APP_COMMAND_IDS,
   applyAppKeybindingOverrides,
   appKeybindingOverridesSchema,
@@ -52,20 +51,6 @@ function commandPair(left: string, right: string): string {
 }
 
 describe("app keybindings", () => {
-  it.each(DEFAULT_KEYBINDING_CLIENTS)(
-    "offers local logs only to desktop clients: $name",
-    (client) => {
-      const binding = DEFAULT_APP_KEYBINDINGS.find(
-        (binding) => binding.command === "logs.openServerDaemon",
-      );
-      expect(binding).toBeDefined();
-      if (binding)
-        expect(isAppKeybindingAvailableForClient(binding, client)).toBe(
-          client.isDesktop,
-        );
-    },
-  );
-
   it.each(DEFAULT_KEYBINDING_CLIENTS)(
     "binds terminal find to terminal focus without shell control keys: $name",
     (client) => {
@@ -120,24 +105,6 @@ describe("app keybindings", () => {
         ),
       ).toBe(false);
     });
-  });
-
-  it("assigns distinct panel navigation defaults", () => {
-    for (const [command, key] of [
-      ["panel.previousTab", "ArrowLeft"],
-      ["panel.nextTab", "ArrowRight"],
-      ["panel.previousNewTabItem", "ArrowUp"],
-      ["panel.nextNewTabItem", "ArrowDown"],
-    ] as const) {
-      const binding = DEFAULT_APP_KEYBINDINGS.find(
-        (item) => item.command === command,
-      );
-      expect(binding).toMatchObject({
-        desktopOnly: false,
-        shortcut: { key, mod: true, control: true, shift: false, alt: false },
-        when: { all: ["mainSurface", "macPlatform"], none: ["modalOpen"] },
-      });
-    }
   });
 
   it("preserves non-Mac Ctrl arrow editing while keeping navigation rebindable", () => {
@@ -316,587 +283,69 @@ describe("app keybindings", () => {
     expect([...actualCollisions].sort()).toEqual(allowedCollisions.sort());
   });
 
-  it("serves validated explicit defaults from system config", async () => {
-    await withTestHarness(async (harness) => {
-      const response = await harness.app.request("/api/v1/system/config");
-      expect(response.status).toBe(200);
-      const config = systemConfigResponseSchema.parse(await readJson(response));
-      const assignedDefaultKeybindings = applyAppKeybindingOverrides(
-        config.defaultKeybindings,
-        [],
+  it.each([
+    ["desktop-mac", "Mod+N", [], "thread.new"],
+    ["web-mac", "Mod+N", [], null],
+    ["web-other", "Mod+Shift+O", [], "thread.new"],
+    ["desktop-other", "Mod+Shift+N", [], "window.new"],
+    ["web-other", "Mod+Shift+N", [], null],
+    ["desktop-mac", "Mod+Shift+T", [], "splitTab.reopenClosed"],
+    ["web-mac", "Mod+Shift+T", [], null],
+    ["desktop-other", "Mod+Shift+[", [], "thread.previous"],
+    ["web-mac", "Mod+Shift+[", [], null],
+    ["web-mac", "Ctrl+Shift+[", [], "thread.previous"],
+    ["web-other", "Ctrl+Shift+]", [], "thread.next"],
+    ["web-mac", "Mod+[", [], "sidebar.toggle"],
+    ["desktop-other", "Mod+]", [], "panel.toggleNewTab"],
+    ["desktop-mac", "Mod+[", ["browserFocus"], "sidebar.toggle"],
+    ["desktop-mac", "Mod+1", [], "splitTab.select.1"],
+    ["web-mac", "Mod+1", [], null],
+    ["web-mac", "Ctrl+1", [], "thread.jump.1"],
+    ["web-other", "Ctrl+1", [], null],
+    ["web-other", "Ctrl+Shift+1", [], "thread.jump.1"],
+    ["desktop-mac", "Mod+R", [], "window.reload"],
+    ["desktop-mac", "Mod+R", ["modalOpen"], "window.reload"],
+    ["desktop-mac", "Mod+R", ["browserFocus"], "browser.reload"],
+    ["desktop-mac", "Mod+Shift+R", [], "window.forceReload"],
+    ["desktop-other", "Mod+R", [], null],
+    ["web-mac", "Mod+R", [], null],
+  ] as const)(
+    "on %s, %s with %j resolves to %s by default",
+    (clientName, chord, extraContexts, expected) => {
+      const client = DEFAULT_KEYBINDING_CLIENTS.find(
+        (candidate) => candidate.name === clientName,
       );
-      expect(config.keybindingOverrides).toEqual([]);
-      expect(assignedDefaultKeybindings).toEqual(config.keybindings);
-      for (const command of [
-        "thread.rename",
-        "thread.markRead",
-        "thread.pin",
-        "panel.fullScreen.toggle",
-      ] as const) {
-        expect(
-          config.defaultKeybindings.find(
-            (binding) => binding.command === command,
-          ),
-        ).toMatchObject({
-          desktopOnly: false,
-          shortcut: null,
-          when: { all: ["mainSurface"], none: ["modalOpen"] },
-        });
-        expect(
-          config.keybindings.some((binding) => binding.command === command),
-        ).toBe(false);
-      }
-      for (const [command, shift] of [
-        ["pane.focus.previous", true],
-        ["pane.focus.next", false],
-      ] as const) {
-        expect(
-          config.keybindings.find((binding) => binding.command === command),
-        ).toMatchObject({
-          desktopOnly: false,
-          shortcut: { key: "Tab", mod: false, shift },
-          when: {
-            all: ["mainSurface", "splitActive", "editableFocus"],
-            none: ["modalOpen", "terminalFocus", "browserFocus", "questionFocus"],
-          },
-        });
-      }
-      expect(
-        config.keybindings.find(
-          (binding) =>
-            binding.command === "composer.focus" &&
-            binding.shortcut.key === "Tab",
-        )?.when.none,
-      ).toContain("editableFocus");
-      expect(
-        config.keybindings
-          .filter((binding) => binding.command === "thread.new")
-          .map((binding) => ({
-            desktopOnly: binding.desktopOnly,
-            key: binding.shortcut.key,
-            shift: binding.shortcut.shift,
-          })),
-      ).toEqual([
-        { desktopOnly: false, key: "o", shift: true },
-        { desktopOnly: true, key: "n", shift: false },
-      ]);
-      expect(
-        config.keybindings.find((binding) => binding.command === "window.new"),
-      ).toMatchObject({
-        desktopOnly: true,
-        shortcut: { key: "n", mod: true, shift: true },
-      });
-      expect(
-        config.keybindings.find((binding) => binding.command === "app.back"),
-      ).toMatchObject({
-        desktopOnly: false,
-        shortcut: {
-          key: "Escape",
-          mod: false,
-          meta: false,
-          control: false,
-          alt: false,
-          shift: false,
-        },
-        when: { all: ["mainSurface"], none: ["modalOpen"] },
-      });
-      expect(
-        config.keybindings.find(
-          (binding) => binding.command === "panel.reopenClosedTab",
-        ),
-      ).toMatchObject({
-        desktopOnly: true,
-        shortcut: { key: "t", mod: true, alt: true, shift: true },
-      });
-      expect(
-        config.keybindings.filter(
-          (binding) => binding.command === "terminal.open",
-        ),
-      ).toMatchObject([
-        {
-          desktopOnly: false,
-          shortcut: { key: "Enter", mod: true, shift: true },
-        },
-      ]);
-      expect(
-        assignedDefaultKeybindings
-          .filter((binding) => binding.command === "thread.previous")
-          .map((binding) => ({
-            desktopOnly: binding.desktopOnly,
-            key: binding.shortcut.key,
-            mod: binding.shortcut.mod,
-            control: binding.shortcut.control,
-            shift: binding.shortcut.shift,
-            when: binding.when,
-          })),
-      ).toEqual([
-        {
-          desktopOnly: false,
-          key: "[",
-          mod: false,
-          control: true,
-          shift: true,
-          when: {
-            all: ["mainSurface", "webSurface"],
-            none: ["modalOpen"],
-          },
-        },
-        {
-          desktopOnly: true,
-          key: "[",
-          mod: true,
-          control: false,
-          shift: true,
-          when: { all: ["mainSurface"], none: ["modalOpen"] },
-        },
-      ]);
-      expect(
-        assignedDefaultKeybindings
-          .filter((binding) => binding.command === "thread.next")
-          .map((binding) => ({
-            desktopOnly: binding.desktopOnly,
-            key: binding.shortcut.key,
-            mod: binding.shortcut.mod,
-            control: binding.shortcut.control,
-            shift: binding.shortcut.shift,
-            when: binding.when,
-          })),
-      ).toEqual([
-        {
-          desktopOnly: false,
-          key: "]",
-          mod: false,
-          control: true,
-          shift: true,
-          when: {
-            all: ["mainSurface", "webSurface"],
-            none: ["modalOpen"],
-          },
-        },
-        {
-          desktopOnly: true,
-          key: "]",
-          mod: true,
-          control: false,
-          shift: true,
-          when: { all: ["mainSurface"], none: ["modalOpen"] },
-        },
-      ]);
-      for (const command of ["history.back", "history.forward"] as const) {
-        expect(
-          assignedDefaultKeybindings.some(
-            (binding) => binding.command === command,
-          ),
-        ).toBe(false);
-      }
-      const mainWithoutModal = { all: ["mainSurface"], none: ["modalOpen"] };
-      expect(
-        assignedDefaultKeybindings
-          .filter((binding) =>
-            [
-              "sidebar.toggle",
-              "panel.toggle",
-              "panel.toggleNewTab",
-              "thread.archive",
-              "thread.snooze",
-              "thread.undo",
-            ].includes(binding.command),
-          )
-          .map((binding) => ({
-            command: binding.command,
-            key: binding.shortcut.key,
-            mod: binding.shortcut.mod,
-            shift: binding.shortcut.shift,
-            when: binding.when,
-          })),
-      ).toEqual([
-        {
-          command: "thread.archive",
-          key: "a",
-          mod: true,
-          shift: true,
-          when: mainWithoutModal,
-        },
-        {
-          command: "thread.snooze",
-          key: "s",
-          mod: true,
-          shift: true,
-          when: mainWithoutModal,
-        },
-        {
-          command: "thread.undo",
-          key: "z",
-          mod: true,
-          shift: false,
-          when: {
-            all: ["mainSurface"],
-            none: ["modalOpen", "terminalFocus", "browserFocus"],
-          },
-        },
-        {
-          command: "sidebar.toggle",
-          key: "[",
-          mod: true,
-          shift: false,
-          when: mainWithoutModal,
-        },
-        {
-          command: "panel.toggle",
-          key: "e",
-          mod: true,
-          shift: false,
-          when: mainWithoutModal,
-        },
-        {
-          command: "panel.toggleNewTab",
-          key: "]",
-          mod: true,
-          shift: false,
-          when: mainWithoutModal,
-        },
-      ]);
-      expect(
-        assignedDefaultKeybindings
-          .filter((binding) => binding.command.startsWith("thread.jump."))
-          .map((binding) => ({
-            command: binding.command,
-            desktopOnly: binding.desktopOnly,
-            key: binding.shortcut.key,
-            mod: binding.shortcut.mod,
-            control: binding.shortcut.control,
-            shift: binding.shortcut.shift,
-            when: binding.when,
-          })),
-      ).toEqual(
-        THREAD_JUMP_APP_COMMAND_IDS.flatMap((command, index) => [
-          {
-            command,
-            desktopOnly: false,
-            key: String(index + 1),
-            mod: false,
-            control: true,
-            shift: false,
-            when: {
-              all: ["mainSurface", "macPlatform"],
-              none: ["modalOpen"],
-            },
-          },
-          {
-            command,
-            desktopOnly: false,
-            key: String(index + 1),
-            mod: true,
-            control: false,
-            shift: true,
-            when: {
-              all: ["mainSurface"],
-              none: ["modalOpen", "macPlatform"],
-            },
-          },
-        ]),
-      );
-      expect(
-        assignedDefaultKeybindings
-          .filter((binding) => binding.command === "terminal.open")
-          .map((binding) => ({
-            desktopOnly: binding.desktopOnly,
-            key: binding.shortcut.key,
-          })),
-      ).toEqual([{ desktopOnly: false, key: "Enter" }]);
-      expect(
-        assignedDefaultKeybindings.find(
-          (binding) => binding.command === "composer.focus",
-        ),
-      ).toMatchObject({
-        desktopOnly: false,
-        shortcut: { key: "c", mod: true, shift: true },
-        when: {
-          all: ["mainSurface", "promptAvailable"],
-          none: ["modalOpen", "terminalFocus", "browserFocus"],
-        },
-      });
-      const composerWhen = {
-        all: ["mainSurface", "promptAvailable"],
-        none: ["modalOpen", "terminalFocus", "browserFocus"],
+      if (!client) throw new Error(`Unknown client ${clientName}`);
+      const parts = chord.split("+");
+      const key = parts.at(-1) ?? "";
+      const has = (modifier: string) => parts.includes(modifier);
+      const input = {
+        key,
+        code: key,
+        metaKey: has("Mod") && client.isMac,
+        ctrlKey: has("Ctrl") || (has("Mod") && !client.isMac),
+        altKey: false,
+        shiftKey: has("Shift"),
       };
-      const pickerOpenWhen = {
-        all: ["mainSurface", "modelPickerOpen"],
-        none: [],
-      };
-      const altChord = (
-        command: string,
-        key: string,
-        shift: boolean,
-        when: { all: string[]; none: string[] },
-      ) => ({
-        command,
-        shortcut: {
-          key,
-          mod: false,
-          meta: false,
-          control: false,
-          alt: true,
-          shift,
-        },
-        when,
-      });
+      const active: string[] = [
+        "mainSurface",
+        ...(client.isDesktop ? [] : ["webSurface"]),
+        ...(client.isMac ? ["macPlatform"] : []),
+        ...extraContexts,
+      ];
       expect(
-        assignedDefaultKeybindings
-          .filter((binding) => binding.command.startsWith("modelPicker.cycle"))
-          .map((binding) => ({
-            command: binding.command,
-            shortcut: binding.shortcut,
-            when: binding.when,
-          })),
-      ).toEqual([
-        altChord("modelPicker.cycleModel", "m", false, composerWhen),
-        altChord("modelPicker.cycleModelBackward", "m", true, composerWhen),
-        altChord("modelPicker.cycleProvider", "p", false, composerWhen),
-        altChord("modelPicker.cycleProviderBackward", "p", true, composerWhen),
-        altChord("modelPicker.cycleReasoning", "r", false, composerWhen),
-        altChord("modelPicker.cycleReasoningBackward", "r", true, composerWhen),
-        altChord("modelPicker.cycleModel", "m", false, pickerOpenWhen),
-        altChord("modelPicker.cycleModelBackward", "m", true, pickerOpenWhen),
-        altChord("modelPicker.cycleProvider", "p", false, pickerOpenWhen),
-        altChord(
-          "modelPicker.cycleProviderBackward",
-          "p",
-          true,
-          pickerOpenWhen,
-        ),
-        altChord("modelPicker.cycleReasoning", "r", false, pickerOpenWhen),
-        altChord(
-          "modelPicker.cycleReasoningBackward",
-          "r",
-          true,
-          pickerOpenWhen,
-        ),
-      ]);
-      expect(
-        assignedDefaultKeybindings
+        applyAppKeybindingOverrides(DEFAULT_APP_KEYBINDINGS, [])
           .filter(
             (binding) =>
-              binding.shortcut.alt &&
-              binding.command.startsWith("modelPicker."),
+              isAppKeybindingAvailableForClient(binding, client) &&
+              matchesAppShortcut(input, binding.shortcut, client.isMac) &&
+              binding.when.all.every((context) => active.includes(context)) &&
+              !binding.when.none.some((context) => active.includes(context)),
           )
-          .map((binding) => ({
-            command: binding.command,
-            shift: binding.shortcut.shift,
-          })),
-      ).toEqual([
-        { command: "modelPicker.cycleModel", shift: false },
-        { command: "modelPicker.cycleModelBackward", shift: true },
-        { command: "modelPicker.cycleProvider", shift: false },
-        { command: "modelPicker.cycleProviderBackward", shift: true },
-        { command: "modelPicker.cycleReasoning", shift: false },
-        { command: "modelPicker.cycleReasoningBackward", shift: true },
-        { command: "modelPicker.cycleModel", shift: false },
-        { command: "modelPicker.cycleModelBackward", shift: true },
-        { command: "modelPicker.cycleProvider", shift: false },
-        { command: "modelPicker.cycleProviderBackward", shift: true },
-        { command: "modelPicker.cycleReasoning", shift: false },
-        { command: "modelPicker.cycleReasoningBackward", shift: true },
-      ]);
-      expect(
-        assignedDefaultKeybindings
-          .filter((binding) => binding.command.startsWith("pane."))
-          .map((binding) => ({
-            command: binding.command,
-            desktopOnly: binding.desktopOnly,
-            key: binding.shortcut.key,
-            mod: binding.shortcut.mod,
-            control: binding.shortcut.control,
-            shift: binding.shortcut.shift,
-            when: binding.when,
-          })),
-      ).toEqual([
-        ...(
-          [
-            ["pane.focus.left", "ArrowLeft"],
-            ["pane.focus.right", "ArrowRight"],
-            ["pane.focus.up", "ArrowUp"],
-            ["pane.focus.down", "ArrowDown"],
-          ] as const
-        ).map(([command, key]) => ({
-          command,
-          key,
-          desktopOnly: false,
-          mod: true,
-          control: true,
-          shift: true,
-          when: {
-            all: ["mainSurface", "splitActive", "macPlatform"],
-            none: ["modalOpen"],
-          },
-        })),
-        ...(
-          [
-            ["pane.focus.previous", true],
-            ["pane.focus.next", false],
-          ] as const
-        ).map(([command, shift]) => ({
-          command,
-          desktopOnly: false,
-          key: "Tab",
-          mod: false,
-          control: false,
-          shift,
-          when: {
-            all: ["mainSurface", "splitActive", "editableFocus"],
-            none: ["modalOpen", "terminalFocus", "browserFocus", "questionFocus"],
-          },
-        })),
-        ...PANE_FOCUS_APP_COMMAND_IDS.flatMap((command, index) => [
-          {
-            command,
-            desktopOnly: false,
-            key: String(index + 1),
-            mod: false,
-            control: true,
-            shift: false,
-            when: {
-              all: ["mainSurface", "splitActive", "macPlatform"],
-              none: ["modalOpen"],
-            },
-          },
-          {
-            command,
-            desktopOnly: false,
-            key: String(index + 1),
-            mod: true,
-            control: false,
-            shift: true,
-            when: {
-              all: ["mainSurface", "splitActive"],
-              none: ["modalOpen", "macPlatform"],
-            },
-          },
-        ]),
-        ...(
-          [
-            ["pane.split.right", false],
-            ["pane.split.down", true],
-          ] as const
-        ).flatMap(([command, shift]) => [
-          {
-            command,
-            desktopOnly: false,
-            key: "d",
-            mod: false,
-            control: false,
-            shift,
-            when: {
-              all: ["mainSurface", "webSurface"],
-              none: ["modalOpen", "browserFocus"],
-            },
-          },
-          {
-            command,
-            desktopOnly: true,
-            key: "d",
-            mod: true,
-            control: false,
-            shift,
-            when: {
-              all: ["mainSurface"],
-              none: ["modalOpen", "browserFocus"],
-            },
-          },
-        ]),
-        {
-          command: "pane.maximize.toggle",
-          desktopOnly: false,
-          key: "e",
-          mod: true,
-          control: false,
-          shift: true,
-          when: { all: ["mainSurface", "splitActive"], none: ["modalOpen"] },
-        },
-        {
-          command: "pane.close",
-          desktopOnly: false,
-          key: "w",
-          mod: false,
-          control: false,
-          shift: false,
-          when: {
-            all: ["mainSurface", "webSurface"],
-            none: ["modalOpen", "browserFocus"],
-          },
-        },
-        {
-          command: "pane.close",
-          desktopOnly: true,
-          key: "w",
-          mod: true,
-          control: false,
-          shift: false,
-          when: {
-            all: ["mainSurface"],
-            none: ["modalOpen", "browserFocus"],
-          },
-        },
-      ]);
-      expect(
-        assignedDefaultKeybindings
-          .filter(
-            (binding) =>
-              binding.command.startsWith("pane.split.") ||
-              binding.command === "pane.close" ||
-              binding.command.startsWith("splitTab."),
-          )
-          .map((binding) => [
-            binding.command,
-            binding.shortcut.key,
-            binding.shortcut.alt,
-            binding.shortcut.shift,
-            binding.shortcut.mod,
-          ]),
-      ).toEqual([
-        ...(
-          [
-            ["pane.split.right", "d", false],
-            ["pane.split.down", "d", true],
-            ["pane.close", "w", false],
-            ["splitTab.new", "t", false],
-            ["splitTab.reopenClosed", "t", true],
-          ] as const
-        ).flatMap(([command, key, shift]) => [
-          [command, key, true, shift, false],
-          [command, key, false, shift, true],
-        ]),
-        ["splitTab.newForProject", "o", false, false, true],
-        ...SPLIT_TAB_SELECT_APP_COMMAND_IDS.flatMap((command, index) => [
-          [command, String(index + 1), true, false, false],
-          [command, String(index + 1), false, false, true],
-        ]),
-      ]);
-      expect(
-        assignedDefaultKeybindings
-          .filter((binding) => binding.desktopOnly)
           .map((binding) => binding.command),
-      ).toEqual([
-        "thread.new",
-        "thread.previous",
-        "thread.next",
-        "pane.split.right",
-        "pane.split.down",
-        "pane.close",
-        "splitTab.new",
-        "splitTab.reopenClosed",
-        ...SPLIT_TAB_SELECT_APP_COMMAND_IDS,
-        "panel.newTab",
-        "panel.reopenClosedTab",
-        "panel.close",
-        "browser.focusLocation",
-        "browser.reload",
-        "browser.find",
-        "window.find",
-        "window.new",
-      ]);
-    });
-  });
+      ).toEqual(expected === null ? [] : [expected]);
+    },
+  );
 
   it("persists command overrides and resolves every scoped binding", async () => {
     await withTestHarness(async (harness) => {

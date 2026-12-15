@@ -17,7 +17,12 @@ export const backlogRpcContract = defineRpcContract({
     output: z.object({ items: z.array(backlogItemSchema) }).strict(),
   },
   "backlog.add": {
-    input: z.object({ projectId: z.string().min(1), title: z.string().trim().min(1).max(200) }).strict(),
+    input: z
+      .object({
+        projectId: z.string().min(1),
+        title: z.string().trim().min(1).max(200),
+      })
+      .strict(),
     output: backlogItemSchema,
   },
   "backlog.done": {

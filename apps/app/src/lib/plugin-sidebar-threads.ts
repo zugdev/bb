@@ -1,6 +1,7 @@
 import type { ThreadListEntry } from "@bb/domain";
 import type {
   PluginSidebarThread,
+  PluginSidebarThreadActivity,
   PluginThreadStatusThread,
 } from "@get-bb/plugin-sdk";
 import { experimental_resolveThreadStatus } from "@get-bb/plugin-sdk/internal/thread-status";
@@ -11,23 +12,33 @@ import {
   type ThreadTitleMentionResources,
 } from "@/components/thread/ThreadTitleMentions";
 import { getThreadDisplayTitle } from "./thread-title";
-import { getThreadRoutePath } from "./route-paths";
+import { getThreadLocationPath } from "./route-paths";
+import { persistentHostIconName } from "./host-display";
+
+export interface PluginSidebarThreadHostInfo {
+  name: string;
+  icon: string;
+}
+
+type PluginSidebarThreadActivityWithRetiredGoals =
+  PluginSidebarThreadActivity & { goals: 0 };
 
 export function toThreadStatusThread(
   entry: ThreadListEntry,
 ): PluginThreadStatusThread {
+  const activity: PluginSidebarThreadActivityWithRetiredGoals = {
+    workflows: entry.activity.activeWorkflowCount,
+    backgroundAgents: entry.activity.activeBackgroundAgentCount,
+    backgroundCommands: entry.activity.activeBackgroundCommandCount,
+    planMode: entry.activity.activePlanModeCount,
+    goals: 0,
+  };
   return {
     status: entry.status,
     runtimeStatus: entry.runtime.displayStatus,
     queuedWork: entry.queuedWork,
     hasPendingInteraction: entry.hasPendingInteraction,
-    activity: {
-      workflows: entry.activity.activeWorkflowCount,
-      backgroundAgents: entry.activity.activeBackgroundAgentCount,
-      backgroundCommands: entry.activity.activeBackgroundCommandCount,
-      planMode: entry.activity.activePlanModeCount,
-      goals: entry.activity.activeGoalCount,
-    },
+    activity,
     isUnread: !isThreadRead(entry),
     parentThreadId: entry.parentThreadId,
   };
@@ -35,7 +46,7 @@ export function toThreadStatusThread(
 
 export function toPluginSidebarThread(
   entry: ThreadListEntry,
-  hostNamesById: ReadonlyMap<string, string> = new Map(),
+  hostsById: ReadonlyMap<string, PluginSidebarThreadHostInfo> = new Map(),
   titleResources: ThreadTitleMentionResources = EMPTY_TITLE_MENTION_RESOURCES,
 ): PluginSidebarThread {
   const statusThread = toThreadStatusThread(entry);
@@ -70,7 +81,7 @@ export function toPluginSidebarThread(
     pinSortKey: entry.pinSortKey,
     isArchived: entry.archivedAt !== null,
     archivedAt: entry.archivedAt,
-    href: getThreadRoutePath({
+    href: getThreadLocationPath({
       projectId: entry.projectId,
       threadId: entry.id,
     }),
@@ -87,14 +98,18 @@ export function toPluginSidebarThread(
             providerId: entry.environmentProviderId,
             workspaceDisplayKind: entry.environmentWorkspaceDisplayKind,
           },
+    experimental_workEnvironmentIds: entry.workEnvironmentIds,
     host:
       entry.environmentHostId === null
         ? null
         : {
             id: entry.environmentHostId,
             name:
-              hostNamesById.get(entry.environmentHostId) ??
+              hostsById.get(entry.environmentHostId)?.name ??
               entry.environmentHostId,
+            experimental_icon:
+              hostsById.get(entry.environmentHostId)?.icon ??
+              persistentHostIconName(null),
           },
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
@@ -103,5 +118,6 @@ export function toPluginSidebarThread(
     experimental_lastUserMessageAt: entry.lastUserMessageAt,
     experimental_snoozedUntil: entry.snoozedUntil,
     experimental_incognito: entry.incognito,
+    experimental_statusChangedAt: entry.statusChangedAt,
   };
 }

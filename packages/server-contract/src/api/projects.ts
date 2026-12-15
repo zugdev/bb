@@ -19,6 +19,7 @@ import {
   branchListQuerySchema,
   isCommaSeparatedIncludeQueryValue,
   pathListIncludeQueryValueSchema,
+  workspacePathSearchFoldersSchema,
 } from "./shared.js";
 
 const localProjectPathRequestSchema = z
@@ -61,6 +62,24 @@ export const createProjectSourceRequestSchema = z.discriminatedUnion("type", [
 ]);
 export type CreateProjectSourceRequest = z.infer<
   typeof createProjectSourceRequestSchema
+>;
+
+export const createProjectSourceFolderRequestSchema = z
+  .object({
+    path: localProjectPathRequestSchema,
+  })
+  .strict();
+export type CreateProjectSourceFolderRequest = z.infer<
+  typeof createProjectSourceFolderRequestSchema
+>;
+
+export const updateProjectSourceFolderRequestSchema = z
+  .object({
+    path: localProjectPathRequestSchema,
+  })
+  .strict();
+export type UpdateProjectSourceFolderRequest = z.infer<
+  typeof updateProjectSourceFolderRequestSchema
 >;
 
 export const createProjectRequestSchema = z.object({
@@ -179,6 +198,7 @@ export const projectPathsQuerySchema = z
     limit: z.string().regex(/^\d+$/).optional(),
     includeFiles: pathListIncludeQueryValueSchema,
     includeDirectories: pathListIncludeQueryValueSchema,
+    folders: workspacePathSearchFoldersSchema.optional(),
   })
   .partial({
     hostId: true,
@@ -197,11 +217,7 @@ export const projectBranchesQuerySchema = branchListQuerySchema
   .strict();
 export type ProjectBranchesQuery = z.infer<typeof projectBranchesQuerySchema>;
 
-export const projectBranchesResponseSchema = projectSourceCheckoutSchema.extend(
-  {
-    defaultWorktreeBaseBranch: z.string().min(1).nullable(),
-  },
-);
+export const projectBranchesResponseSchema = projectSourceCheckoutSchema;
 export type ProjectBranchesResponse = z.infer<
   typeof projectBranchesResponseSchema
 >;
@@ -230,6 +246,25 @@ export const setProjectDefaultExecutionOptionsRequestSchema = z
 export type SetProjectDefaultExecutionOptionsRequest = z.infer<
   typeof setProjectDefaultExecutionOptionsRequestSchema
 >;
+
+export const projectNewThreadExecutionQuerySchema = z
+  .object({
+    parentThreadId: z.string().min(1),
+    providerId: z.string().min(1),
+    model: z.string().min(1),
+    hostId: z.string().min(1),
+    environmentId: z.string().min(1),
+  })
+  .partial()
+  .superRefine(rejectMultipleWorkspaceSelectors);
+export type ProjectNewThreadExecutionQuery = z.infer<
+  typeof projectNewThreadExecutionQuerySchema
+>;
+
+export type NewThreadExecution = {
+  providerId: string;
+  model: string;
+};
 
 export const promptHistoryQuerySchema = z
   .object({
@@ -285,15 +320,16 @@ export const providerCommandSchema = z.object({
   origin: providerCommandOriginSchema,
   description: z.string().nullable(),
   argumentHint: z.string().nullable(),
+  submitOnSelect: z.boolean(),
   pluginId: z.string().min(1).optional(),
 });
 export type ProviderCommand = z.infer<typeof providerCommandSchema>;
 
 export const PROVIDER_COMMAND_SECTIONS = [
-  "agent-command",
   "skill",
   "project-command",
   "user-command",
+  "agent-command",
 ] as const;
 export type ProviderCommandSection = (typeof PROVIDER_COMMAND_SECTIONS)[number];
 
@@ -355,7 +391,7 @@ export const skillSummarySchema = z.object({
   id: installedSkillIdSchema,
   name: z.string(),
   description: z.string().nullable(),
-  provider: skillProviderSchema.nullable(),
+  providers: z.array(skillProviderSchema),
   scope: skillScopeSchema,
   pluginId: z.string().min(1).nullable(),
   filePath: z.string(),
@@ -447,7 +483,33 @@ export type ProjectWithThreadsResponse = z.infer<
   typeof projectWithThreadsResponseSchema
 >;
 
+export const sidebarBootstrapQuerySchema = z
+  .object({
+    view: z.literal("compact").optional(),
+    attention: z.literal("ids").optional(),
+    limit: z.string().regex(/^\d+$/).optional(),
+  })
+  .refine(
+    ({ view, attention, limit }) =>
+      view === "compact" || (attention === undefined && limit === undefined),
+    { message: "attention and limit require the compact view" },
+  );
+export type SidebarBootstrapQuery = z.infer<typeof sidebarBootstrapQuerySchema>;
+
 export const sidebarBootstrapResponseSchema = z.object({
+  page: z
+    .object({
+      nextCursor: z.string().nullable(),
+      hasUnread: z.boolean(),
+      pendingCount: z.number().int().nonnegative(),
+      attention: z
+        .object({
+          pendingThreadIds: z.array(z.string()),
+          unreadThreadIds: z.array(z.string()),
+        })
+        .optional(),
+    })
+    .optional(),
   sections: z.array(threadSectionSchema),
   projects: z.array(projectWithThreadsResponseSchema),
   personalProject: projectWithThreadsResponseSchema,

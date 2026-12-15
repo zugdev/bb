@@ -3,6 +3,7 @@ import {
   definePluginApp,
   experimental_Icon as Icon,
   experimental_resolveThreadStatus,
+  experimental_useEnvironment,
   experimental_useSidebarThreads,
   useBbNavigate,
   type BbNavigate,
@@ -10,6 +11,7 @@ import {
   experimental_useThreadActions,
   Markdown,
   type ExperimentalBadge,
+  type ExperimentalEnvironment,
   type PluginThreadActionTarget,
   type PluginBrowserBbSdk,
   type PluginSidebarProject,
@@ -31,6 +33,7 @@ import {
   urgencyOf,
   type Urgency,
 } from "./priority";
+import { isNonImeKey } from "@/lib/ime-keyboard";
 
 const MANAGER_PANEL_PATH = "manager";
 
@@ -140,7 +143,10 @@ function outputOf(
   return outputs.get(outputKey(thread));
 }
 
-function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
+function actionTarget(
+  thread: PluginSidebarThread,
+  environment: ExperimentalEnvironment | null,
+): PluginThreadActionTarget {
   return {
     id: thread.id,
     projectId: thread.projectId,
@@ -150,11 +156,17 @@ function actionTarget(thread: PluginSidebarThread): PluginThreadActionTarget {
     pinnedAt: thread.pinnedAt,
     sectionId: thread.sectionId,
     isUnread: thread.isUnread,
+    isHidden: thread.isHidden,
     status: thread.status,
     environment:
-      thread.environment?.id == null
+      environment === null
         ? null
-        : { id: thread.environment.id, path: thread.environment.path },
+        : {
+            id: environment.id,
+            path: environment.path,
+            status: environment.status,
+            hostLifecycle: environment.hostLifecycle,
+          },
   };
 }
 
@@ -162,7 +174,13 @@ const ACTION_BUTTON_CLASS = "h-7 gap-1.5 px-2 text-xs";
 
 function ThreadActions({ thread }: { thread: PluginSidebarThread }) {
   const navigate = useBbNavigate();
-  const target = useMemo(() => actionTarget(thread), [thread]);
+  const { environment } = experimental_useEnvironment(
+    thread.environment?.id ?? "",
+  );
+  const target = useMemo(
+    () => actionTarget(thread, environment),
+    [environment, thread],
+  );
   const [snooze, archive] = experimental_useThreadActions(target, {
     keys: ["bb--core/snooze", "bb--core/archive"],
   });
@@ -322,7 +340,7 @@ function ThreadCard({
         disabled={sending}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey) return;
+          if (!isNonImeKey(event, "Enter") || event.shiftKey) return;
           event.preventDefault();
           void send(draft);
         }}

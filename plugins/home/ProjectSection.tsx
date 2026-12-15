@@ -13,6 +13,7 @@ import {
   type HomeThreadSort,
 } from "./home-overview";
 import { ThreadRow, type OpenThread } from "./ThreadRow";
+import { isNonImeKey } from "@/lib/ime-keyboard";
 
 const PROJECT_ROW_LIMIT = 6;
 
@@ -132,7 +133,7 @@ export function ProjectSection({
             setPage(0);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Escape") setFilter(null);
+            if (isNonImeKey(event, "Escape")) setFilter(null);
           }}
         />
       )}

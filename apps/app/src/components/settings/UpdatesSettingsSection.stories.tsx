@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Host } from "@bb/domain";
 import type { SystemAppUpdateStatus } from "@bb/server-contract";
 import {
@@ -10,19 +11,22 @@ import {
   buildUpdateInventoryPlugins,
   type UpdateInventoryMachine,
 } from "@/hooks/useUpdateInventory";
-import { makePluginListItem } from "@/test/fixtures/plugins";
+import { makePluginShellSummary } from "@/test/fixtures/plugins";
 import {
   makeHost,
   makeProviderCliStatus,
 } from "../../../.ladle/story-fixtures";
+import type { MobileAppInstall } from "@/lib/native-shell/mobile-app-update";
 import { StoryCard, StoryRow } from "../../../.ladle/story-card";
 import { ReleaseNotesPanel } from "./ReleaseNotesPanel";
 import {
   BbAppUpdateRows,
   BbUpdatesCard,
   MachineUpdateRow,
+  MobileAppUpdateRow,
   PluginUpdatesSection,
   ProviderCliUpdatesSection,
+  UpdatePreferencesSection,
 } from "./UpdatesSettingsSection";
 
 export default {
@@ -68,6 +72,7 @@ const NPM_VERSION = {
 const IN_APP_UPDATE: SystemAppUpdateStatus = {
   activity: { phase: "idle" },
   available: {
+    behindSince: null,
     channel: "latest",
     commit: null,
     commitCount: null,
@@ -77,8 +82,33 @@ const IN_APP_UPDATE: SystemAppUpdateStatus = {
   blocked: null,
   current: { commit: null, version: "0.38.0" },
   lastResult: null,
+  autoUpdate: false,
+  availableSkipped: false,
   runningThreadCount: 0,
+  scheduled: null,
   support: { kind: "supported", mode: "npm" },
+};
+
+const SOURCE_VERSION = {
+  ...NPM_VERSION,
+  currentVersion: "0.48.0",
+  currentCommit: SOURCE_FROM_COMMIT,
+  installKind: "source",
+  latestVersion: null,
+} as const;
+
+const SOURCE_UPDATE: SystemAppUpdateStatus = {
+  ...IN_APP_UPDATE,
+  available: {
+    behindSince: "2026-11-02T12:00:00.000Z",
+    channel: "main",
+    commit: SOURCE_TO_COMMIT,
+    commitCount: 41,
+    subjects: SOURCE_INCOMING_SUBJECTS,
+    version: "0.48.0",
+  },
+  current: { commit: SOURCE_FROM_COMMIT, version: "0.48.0" },
+  support: { kind: "supported", mode: "source" },
 };
 
 const DESKTOP_UPDATE = {
@@ -125,7 +155,7 @@ function machineOf({
   issues = [],
   statusError = false,
   canRetryDaemonUpdate = false,
-  providers = ["codex", "claude-code", "acp-cursor"],
+  providers = ["codex", "claude-code", "acp-grok"],
 }: {
   host: Host;
   isPrimary?: boolean;
@@ -155,7 +185,7 @@ function machineOf({
 
 function failedProviderMachine(
   hostId: string,
-  providers: readonly ProviderCliKey[] = ["codex", "claude-code", "acp-cursor"],
+  providers: readonly ProviderCliKey[] = ["codex", "claude-code", "acp-grok"],
 ): UpdateInventoryMachine {
   return machineOf({
     host: makeHost({ id: hostId, name: "Old Air" }),
@@ -450,6 +480,110 @@ export function RowVariations() {
         </StoryRow>
 
         <StoryRow
+          label="In-app update while threads run"
+          hint="Update asks before interrupting running threads. With automatic updates on, the update waits for them instead."
+        >
+          <div className="w-full">
+            <BbUpdatesCard>
+              <BbAppUpdateRows
+                systemVersion={NPM_VERSION}
+                appUpdate={{ ...IN_APP_UPDATE, runningThreadCount: 2 }}
+                desktopInfo={null}
+                isDesktop={false}
+                onApplyAppUpdate={noop}
+                onRelaunchDesktop={null}
+                onRetryDesktop={null}
+                onShowAppUpdateResult={noop}
+              />
+            </BbUpdatesCard>
+          </div>
+        </StoryRow>
+
+        <StoryRow
+          label="In-app update waiting for threads"
+          hint="Automatic updates found this version; the server starts it once no thread has run for 15 minutes. Skip this version keeps it from installing until a newer one appears."
+        >
+          <div className="w-full">
+            <BbUpdatesCard>
+              <BbAppUpdateRows
+                systemVersion={NPM_VERSION}
+                appUpdate={{
+                  ...IN_APP_UPDATE,
+                  runningThreadCount: 2,
+                  scheduled: {
+                    requestedAt: "2026-10-23T00:00:00.000Z",
+                    requiredIdleMs: 15 * 60_000,
+                  },
+                }}
+                desktopInfo={null}
+                isDesktop={false}
+                onApplyAppUpdate={noop}
+                onCancelScheduledAppUpdate={noop}
+                onRelaunchDesktop={null}
+                onRetryDesktop={null}
+                onShowAppUpdateResult={noop}
+              />
+            </BbUpdatesCard>
+          </div>
+        </StoryRow>
+
+        <StoryRow
+          label="In-app update waiting for idle time"
+          hint="Every thread has finished; the automatic update still waits until no thread has run for 15 minutes, so bb does not restart between turns."
+        >
+          <div className="w-full">
+            <BbUpdatesCard>
+              <BbAppUpdateRows
+                systemVersion={NPM_VERSION}
+                appUpdate={{
+                  ...IN_APP_UPDATE,
+                  runningThreadCount: 0,
+                  scheduled: {
+                    requestedAt: "2026-10-23T00:00:00.000Z",
+                    requiredIdleMs: 15 * 60_000,
+                  },
+                }}
+                desktopInfo={null}
+                isDesktop={false}
+                onApplyAppUpdate={noop}
+                onCancelScheduledAppUpdate={noop}
+                onRelaunchDesktop={null}
+                onRetryDesktop={null}
+                onShowAppUpdateResult={noop}
+              />
+            </BbUpdatesCard>
+          </div>
+        </StoryRow>
+
+        <StoryRow
+          label="Requested update waiting for threads"
+          hint="bb updates app apply --when-idle asked for this update; the server starts it a few seconds after the running threads finish."
+        >
+          <div className="w-full">
+            <BbUpdatesCard>
+              <BbAppUpdateRows
+                systemVersion={NPM_VERSION}
+                appUpdate={{
+                  ...IN_APP_UPDATE,
+                  runningThreadCount: 2,
+                  scheduled: {
+                    requestedAt: "2026-10-23T00:00:00.000Z",
+                    requiredIdleMs: 5_000,
+                  },
+                }}
+                desktopInfo={null}
+                isDesktop={false}
+                onApplyAppUpdate={noop}
+                onCancelScheduledAppUpdate={noop}
+                onRelaunchDesktop={null}
+                onRetryDesktop={null}
+                onShowAppUpdateResult={noop}
+              />
+            </BbUpdatesCard>
+          </div>
+        </StoryRow>
+
+        <StoryRow
           label="In-app update failed"
           hint="The download failed, bb kept running the current version, and the row keeps the details until dismissed."
         >
@@ -656,6 +790,7 @@ export function RowVariations() {
                 appUpdate={{
                   ...IN_APP_UPDATE,
                   available: {
+                    behindSince: "2026-11-02T12:00:00.000Z",
                     channel: "main",
                     commit: "76a1ebcaf5c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5",
                     commitCount: 54,
@@ -686,25 +821,8 @@ export function RowVariations() {
           <div className="w-full">
             <BbUpdatesCard>
               <BbAppUpdateRows
-                systemVersion={{
-                  ...NPM_VERSION,
-                  currentVersion: "0.48.0",
-                  currentCommit: SOURCE_FROM_COMMIT,
-                  installKind: "source",
-                  latestVersion: null,
-                }}
-                appUpdate={{
-                  ...IN_APP_UPDATE,
-                  available: {
-                    channel: "main",
-                    commit: SOURCE_TO_COMMIT,
-                    commitCount: 41,
-                    subjects: SOURCE_INCOMING_SUBJECTS,
-                    version: "0.48.0",
-                  },
-                  current: { commit: SOURCE_FROM_COMMIT, version: "0.48.0" },
-                  support: { kind: "supported", mode: "source" },
-                }}
+                systemVersion={SOURCE_VERSION}
+                appUpdate={SOURCE_UPDATE}
                 desktopInfo={null}
                 isDesktop={false}
                 onApplyAppUpdate={noop}
@@ -743,6 +861,7 @@ export function RowVariations() {
                 appUpdate={{
                   ...IN_APP_UPDATE,
                   available: {
+                    behindSince: "2026-11-02T12:00:00.000Z",
                     channel: "main",
                     commit: "b".repeat(40),
                     commitCount: 54,
@@ -785,6 +904,7 @@ export function RowVariations() {
                 appUpdate={{
                   ...IN_APP_UPDATE,
                   available: {
+                    behindSince: "2026-11-02T12:00:00.000Z",
                     channel: "main",
                     commit: "b".repeat(40),
                     commitCount: 54,
@@ -827,6 +947,7 @@ export function RowVariations() {
                 appUpdate={{
                   ...IN_APP_UPDATE,
                   available: {
+                    behindSince: "2026-11-02T12:00:00.000Z",
                     channel: "main",
                     commit: "b".repeat(40),
                     commitCount: 54,
@@ -867,6 +988,7 @@ export function RowVariations() {
                 appUpdate={{
                   ...IN_APP_UPDATE,
                   available: {
+                    behindSince: "2026-11-02T12:00:00.000Z",
                     channel: "main",
                     commit: "4f1c2e9a7b0d3c5e8f1a2b3c4d5e6f7a8b9c0d1e",
                     commitCount: 12,
@@ -1121,7 +1243,7 @@ export function SectionVariations() {
     isPrimary: true,
     issues: [
       updateIssue("codex", "0.145.0", "0.146.0"),
-      updateIssue("acp-cursor", "0.48.0", "0.49.0"),
+      updateIssue("acp-grok", "0.48.0", "0.49.0"),
     ],
   });
   const studioMac = machineOf({
@@ -1247,7 +1369,7 @@ export function SectionVariations() {
             runningJobKey={`${workstation.host.id}:codex`}
             queuedJobKeys={
               new Set([
-                `${workstation.host.id}:acp-cursor`,
+                `${workstation.host.id}:acp-grok`,
                 `${studioMac.host.id}:codex`,
                 `${studioMac.host.id}:claude-code`,
               ])
@@ -1260,7 +1382,7 @@ export function SectionVariations() {
 }
 
 const STORY_PLUGINS = buildUpdateInventoryPlugins([
-  makePluginListItem({
+  makePluginShellSummary({
     id: "github-pr-status",
     name: "GitHub PR Status",
     icon: "GitPullRequest",
@@ -1272,7 +1394,7 @@ const STORY_PLUGINS = buildUpdateInventoryPlugins([
       availableLabel: "1.4.1",
     },
   }),
-  makePluginListItem({
+  makePluginShellSummary({
     id: "linear",
     name: "Linear",
     icon: "Zap",
@@ -1290,7 +1412,7 @@ const STORY_PLUGINS = buildUpdateInventoryPlugins([
       },
     },
   }),
-  makePluginListItem({
+  makePluginShellSummary({
     id: "notes",
     name: "Notes",
     icon: "File",
@@ -1303,7 +1425,7 @@ const STORY_PLUGINS = buildUpdateInventoryPlugins([
       blockedReasons: ["engines.bb requires >=0.40.0 (running 0.38.0)"],
     },
   }),
-  makePluginListItem({
+  makePluginShellSummary({
     id: "pinned",
     name: "Pinned",
     source: "npm:@acme/pinned@1.0.0",
@@ -1362,5 +1484,361 @@ export function PluginSectionVariations() {
         </div>
       </StoryRow>
     </StoryCard>
+  );
+}
+
+export function PreferenceSectionVariations() {
+  return (
+    <StoryCard className="max-w-5xl" labelWidth="240px">
+      <h2 className="px-4 py-3 text-sm font-semibold">Update preferences</h2>
+      <StoryRow
+        label="Self-updating bb"
+        hint="Automatic restarts on, provider CLI updates left out of the sidebar."
+      >
+        <div className="w-full">
+          <UpdatePreferencesSection
+            autoAppUpdate={{
+              label: "Restart and update bb automatically",
+              checked: true,
+              onCheckedChange: noop,
+            }}
+            showProviderCliUpdates={false}
+            onShowProviderCliUpdatesChange={noop}
+          />
+        </div>
+      </StoryRow>
+      <StoryRow
+        label="bb cannot update itself"
+        hint="Development and unsupported installs hide the automatic restart switch."
+      >
+        <div className="w-full">
+          <UpdatePreferencesSection
+            autoAppUpdate={null}
+            showProviderCliUpdates
+            onShowProviderCliUpdatesChange={noop}
+          />
+        </div>
+      </StoryRow>
+    </StoryCard>
+  );
+}
+
+const DESKTOP_CURRENT = {
+  ...DESKTOP_UPDATE,
+  latestVersion: "0.38.0",
+  pendingVersion: null,
+  updateAvailable: false,
+  updateDownloaded: false,
+  downloadState: "idle" as const,
+};
+
+const IOS_INSTALL: MobileAppInstall = {
+  platform: "ios",
+  label: "0.38.0",
+  androidVersionCode: null,
+  downloadUrl: "https://testflight.apple.com/join/T9MayTMb",
+  updateNeeded: false,
+};
+
+const ANDROID_INSTALL: MobileAppInstall = {
+  platform: "android",
+  label: "0.38.0 (build 400)",
+  androidVersionCode: 400,
+  downloadUrl: "https://example.test/bb-android.apk",
+  updateNeeded: false,
+};
+
+const ANDROID_RELEASE = {
+  version: "0.39.0",
+  versionCode: 412,
+  size: 80 * 1024 * 1024,
+  sha256: "a".repeat(64),
+  updatedAt: "2026-12-07T03:00:00.000Z",
+};
+
+function StoryServerRow() {
+  return (
+    <BbAppUpdateRows
+      systemVersion={NPM_VERSION}
+      desktopInfo={null}
+      isDesktop={false}
+      onRelaunchDesktop={null}
+      onRetryDesktop={null}
+    />
+  );
+}
+
+function StoryMobileCard({
+  install,
+  androidRelease = null,
+  checkingAndroidRelease = false,
+}: {
+  install: MobileAppInstall;
+  androidRelease?: typeof ANDROID_RELEASE | null;
+  checkingAndroidRelease?: boolean;
+}) {
+  return (
+    <BbUpdatesCard>
+      <StoryServerRow />
+      <MobileAppUpdateRow
+        install={install}
+        androidRelease={androidRelease}
+        checkingAndroidRelease={checkingAndroidRelease}
+      />
+    </BbUpdatesCard>
+  );
+}
+
+export function BbCardVariations() {
+  return (
+    <>
+      <StoryCard className="max-w-5xl" labelWidth="240px">
+        <h2 className="px-4 py-3 text-sm font-semibold">Which rows appear</h2>
+        <StoryRow
+          label="Browser tab"
+          hint="Any browser, including bb connect. Only the server can be updated from here."
+        >
+          <div className="w-full">
+            <BbUpdatesCard>
+              <StoryServerRow />
+            </BbUpdatesCard>
+          </div>
+        </StoryRow>
+        <StoryRow
+          label="Desktop app running the server"
+          hint="The desktop app and the server are one install, so one Server row shows the desktop version."
+        >
+          <div className="w-full">
+            <BbUpdatesCard>
+              <BbAppUpdateRows
+                name="Server"
+                systemVersion={undefined}
+                desktopInfo={DESKTOP_CURRENT}
+                isDesktop
+                onRelaunchDesktop={noop}
+                onRetryDesktop={noop}
+              />
+            </BbUpdatesCard>
+          </div>
+        </StoryRow>
+        <StoryRow
+          label="Desktop app on another server, desktop current"
+          hint="The Desktop row stays hidden until the desktop app needs attention."
+        >
+          <div className="w-full">
+            <BbUpdatesCard>
+              <StoryServerRow />
+            </BbUpdatesCard>
+          </div>
+        </StoryRow>
+        <StoryRow
+          label="Desktop app on another server, desktop needs attention"
+          hint="A Desktop row joins above the Server row."
+        >
+          <div className="w-full">
+            <BbUpdatesCard>
+              <BbAppUpdateRows
+                name="Desktop"
+                systemVersion={undefined}
+                desktopInfo={DESKTOP_UPDATE}
+                isDesktop
+                onRelaunchDesktop={noop}
+                onRetryDesktop={noop}
+              />
+              <StoryServerRow />
+            </BbUpdatesCard>
+          </div>
+        </StoryRow>
+        <StoryRow
+          label="Phone app"
+          hint="A Mobile row joins below the Server row."
+        >
+          <div className="w-full">
+            <StoryMobileCard install={IOS_INSTALL} />
+          </div>
+        </StoryRow>
+      </StoryCard>
+      <StoryCard className="max-w-5xl" labelWidth="240px">
+        <h2 className="px-4 py-3 text-sm font-semibold">Mobile row</h2>
+        <StoryRow label="iOS — current">
+          <div className="w-full">
+            <StoryMobileCard install={IOS_INSTALL} />
+          </div>
+        </StoryRow>
+        <StoryRow label="iOS — update required">
+          <div className="w-full">
+            <StoryMobileCard install={{ ...IOS_INSTALL, updateNeeded: true }} />
+          </div>
+        </StoryRow>
+        <StoryRow label="Android — up to date">
+          <div className="w-full">
+            <StoryMobileCard
+              install={{ ...ANDROID_INSTALL, androidVersionCode: 412 }}
+              androidRelease={ANDROID_RELEASE}
+            />
+          </div>
+        </StoryRow>
+        <StoryRow label="Android — newer build">
+          <div className="w-full">
+            <StoryMobileCard
+              install={ANDROID_INSTALL}
+              androidRelease={ANDROID_RELEASE}
+            />
+          </div>
+        </StoryRow>
+        <StoryRow label="Android — checking">
+          <div className="w-full">
+            <StoryMobileCard install={ANDROID_INSTALL} checkingAndroidRelease />
+          </div>
+        </StoryRow>
+        <StoryRow label="Android — latest unknown">
+          <div className="w-full">
+            <StoryMobileCard install={ANDROID_INSTALL} />
+          </div>
+        </StoryRow>
+        <StoryRow label="Android — update required">
+          <div className="w-full">
+            <StoryMobileCard
+              install={{ ...ANDROID_INSTALL, updateNeeded: true }}
+              androidRelease={ANDROID_RELEASE}
+            />
+          </div>
+        </StoryRow>
+      </StoryCard>
+    </>
+  );
+}
+
+function StoryInAppServerRow({
+  activity = { phase: "idle" },
+}: {
+  activity?: SystemAppUpdateStatus["activity"];
+}) {
+  return (
+    <BbAppUpdateRows
+      systemVersion={NPM_VERSION}
+      appUpdate={{ ...IN_APP_UPDATE, activity }}
+      desktopInfo={null}
+      isDesktop={false}
+      onApplyAppUpdate={noop}
+      onRelaunchDesktop={null}
+      onRetryDesktop={null}
+      onShowAppUpdateResult={noop}
+      releaseNotes={storyReleaseNotes("0.39.0")}
+    />
+  );
+}
+
+function PhoneVariation({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label: string;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+export function PhoneServerUpdates() {
+  return (
+    <div className="mx-auto w-full max-w-[390px] space-y-8 p-4">
+      <PhoneVariation label="Server can update itself, phone app current (iOS)">
+        <BbUpdatesCard>
+          <StoryInAppServerRow />
+          <MobileAppUpdateRow
+            install={IOS_INSTALL}
+            androidRelease={null}
+            checkingAndroidRelease={false}
+          />
+        </BbUpdatesCard>
+      </PhoneVariation>
+      <PhoneVariation label="Server can update itself, newer Android build">
+        <BbUpdatesCard>
+          <StoryInAppServerRow />
+          <MobileAppUpdateRow
+            install={ANDROID_INSTALL}
+            androidRelease={ANDROID_RELEASE}
+            checkingAndroidRelease={false}
+          />
+        </BbUpdatesCard>
+      </PhoneVariation>
+      <PhoneVariation label="Server can update itself, phone app update required">
+        <BbUpdatesCard>
+          <StoryInAppServerRow />
+          <MobileAppUpdateRow
+            install={{ ...IOS_INSTALL, updateNeeded: true }}
+            androidRelease={null}
+            checkingAndroidRelease={false}
+          />
+        </BbUpdatesCard>
+      </PhoneVariation>
+      <PhoneVariation label="Source checkout waiting for idle threads">
+        <BbUpdatesCard>
+          <BbAppUpdateRows
+            systemVersion={SOURCE_VERSION}
+            appUpdate={{
+              ...SOURCE_UPDATE,
+              autoUpdate: true,
+              runningThreadCount: 20,
+              scheduled: {
+                requestedAt: "2026-11-02T12:00:00.000Z",
+                requiredIdleMs: 15 * 60_000,
+              },
+            }}
+            desktopInfo={null}
+            isDesktop={false}
+            onApplyAppUpdate={noop}
+            onCancelScheduledAppUpdate={noop}
+            onRelaunchDesktop={null}
+            onRetryDesktop={null}
+            releaseNotes={storyReleaseNotes("0.48.0")}
+          />
+        </BbUpdatesCard>
+      </PhoneVariation>
+      <PhoneVariation label="Server updating">
+        <BbUpdatesCard>
+          <StoryInAppServerRow
+            activity={{
+              output: [],
+              phase: "preparing",
+              startedAt: "2026-09-23T00:00:00.000Z",
+              step: "Downloading bb-app 0.39.0",
+              targetVersion: "0.39.0",
+            }}
+          />
+          <MobileAppUpdateRow
+            install={IOS_INSTALL}
+            androidRelease={null}
+            checkingAndroidRelease={false}
+          />
+        </BbUpdatesCard>
+      </PhoneVariation>
+      <PhoneVariation label="Server installed with npm (manual update)">
+        <BbUpdatesCard>
+          <BbAppUpdateRows
+            systemVersion={{
+              ...NPM_VERSION,
+              latestVersion: "0.39.0",
+              updateAvailable: true,
+            }}
+            desktopInfo={null}
+            isDesktop={false}
+            onRelaunchDesktop={null}
+            onRetryDesktop={null}
+            releaseNotes={storyReleaseNotes("0.39.0")}
+          />
+          <MobileAppUpdateRow
+            install={IOS_INSTALL}
+            androidRelease={null}
+            checkingAndroidRelease={false}
+          />
+        </BbUpdatesCard>
+      </PhoneVariation>
+    </div>
   );
 }

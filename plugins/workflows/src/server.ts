@@ -1,13 +1,10 @@
-import {
-  retryConsentContract,
-  retryConsentMethod,
-  type RetryConsent,
-} from "./retry-consent.js";
-import type { BbPluginApi, PluginAgentToolResult } from "@get-bb/plugin-sdk";
+import { definePlugin, type Context } from "@get-bb/plugin-sdk/next";
+import type { PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { registerWorkflowCli } from "./cli.js";
 import { migrations } from "./data.js";
 import { toJsonValue } from "./json-value.js";
+import { followRetryDecisions } from "./retry-handoff.js";
 import { createWorkflowService } from "./service.js";
 import {
   DEFAULT_WORKFLOW_SETTINGS,
@@ -35,14 +32,14 @@ const sourceInputFields = {
     .string()
     .min(1)
     .describe(
-      "Path to a workflow script file on the origin environment's host. Relative paths start at the workspace root and all paths must remain inside that workspace.",
+      "Path to a workflow script file on the origin environment's host. Relative paths start at the folder root and all paths must remain inside that folder.",
     )
     .optional(),
   name: z
     .string()
     .min(1)
     .describe(
-      "Name of a saved workflow from the current workspace's .bb/workflows/ directory. Resolves to a self-contained script.",
+      "Name of a saved workflow from the current folder's .bb/workflows/ directory. Resolves to a self-contained script.",
     )
     .optional(),
 } as const;
@@ -82,7 +79,10 @@ function errorResult(error: string): PluginAgentToolResult {
   return { content: [{ type: "text", text: error }], isError: true };
 }
 
-export default async function plugin(bb: BbPluginApi) {
+const inject = ["providers", "legacy"] as const;
+export default definePlugin({ inject, apply: plugin });
+async function plugin(ctx: Context<typeof inject>) {
+  const { legacy: bb, providers, pluginId } = ctx;
   const settings = registerWorkflowSettings(bb);
   const db = bb.storage.database();
   bb.storage.migrate(db, migrations);
@@ -94,7 +94,16 @@ export default async function plugin(bb: BbPluginApi) {
       `Workflow settings are invalid; defaults are active until the settings are corrected: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  const service = createWorkflowService(bb, db, initialSettings);
+  const service = createWorkflowService(
+    {
+      legacy: bb,
+      providers,
+      pluginId,
+      readDecision: followRetryDecisions(ctx),
+    },
+    db,
+    initialSettings,
+  );
   settings.onChange(
     (next) => service.updateSettings(next),
     (error) =>
@@ -102,17 +111,7 @@ export default async function plugin(bb: BbPluginApi) {
         `Workflow settings are invalid; the last valid values remain active: ${error.message}`,
       ),
   );
-  registerWorkflowCli(bb, service);
-  bb.rpc.register(
-    retryConsentContract,
-    {
-      [retryConsentMethod]: async ({ threadId }): Promise<RetryConsent> =>
-        (await bb.sdk.threads.get({ threadId })).originPluginId === bb.pluginId
-          ? { kind: "decline", reason: "Workflows owns worker retries" }
-          : { kind: "allow" },
-    },
-    { experimental_discoverable: true },
-  );
+  registerWorkflowCli(bb, providers, service);
 
   function workflowForThread(threadId: string, runId: string | null) {
     const run =
@@ -155,11 +154,11 @@ export default async function plugin(bb: BbPluginApi) {
       icon: { glyph: "Workflow" },
     },
     description:
-      "Execute a workflow script that orchestrates multiple subagents deterministically. Workflows run in the background — this tool returns immediately with a run ID and a `previewDirective`. After a successful call, emit that directive exactly once on its own line (not in a code fence) so BB renders live progress in chat. A completion notification is sent to the origin thread. Use `bb workflows status <run-id>` for a compact summary. For detailed history, redirect a bounded JSONL page from `bb workflows history <run-id> --cursor <call-index> --limit <1-100>` into `$BB_THREAD_STORAGE`, then inspect the file with normal filesystem tools.",
+      "Execute a workflow script that orchestrates multiple subagents deterministically. Workflows run in the background — this tool returns immediately with a run ID and a `previewDirective`. After a successful call, emit that directive exactly once on its own line (not in a code fence) so BB renders live progress in chat. A completion notification is sent to the origin thread. Use `bb workflows status <run-id>` for a compact summary. For detailed history, redirect a bounded JSONL page from `bb workflows history <run-id> --cursor <call-index> --limit <1-100>` into a file on a selected machine (hostless threads have no `$BB_THREAD_STORAGE`), then inspect the file with normal filesystem tools.",
     parameters: runInputSchema,
     async execute(input, ctx) {
       try {
-        const prepared = await prepareWorkflowSource(bb, ctx, input);
+        const prepared = await prepareWorkflowSource(bb, providers, ctx, input);
         const run = await service.start({
           projectId: ctx.projectId,
           originThreadId: ctx.threadId,
@@ -229,7 +228,7 @@ export default async function plugin(bb: BbPluginApi) {
           : { instructions: worker.instructions }),
       };
     }
-    if (context.origin.pluginId === bb.pluginId) {
+    if (context.origin.pluginId === pluginId) {
       return {
         tools: ["bb_workflow_result"],
         skills: [],
@@ -241,23 +240,33 @@ export default async function plugin(bb: BbPluginApi) {
       tools: ["bb_workflow_run"],
       skills: ["workflows"],
       instructions:
-        "When bb_workflow_run succeeds, copy its previewDirective into your response exactly once as a standalone line. Do not wrap it in backticks or a code fence, and do not invent or edit the run ID. The directive renders live workflow progress in BB chat. `bb workflows status <run-id>` returns a compact summary. For detailed history, redirect `bb workflows history <run-id> --cursor <call-index> --limit <1-100>` into a file under `$BB_THREAD_STORAGE`, then inspect that JSONL file with normal filesystem tools. Use each page record's `nextCursor` to continue.",
+        "When bb_workflow_run succeeds, copy its previewDirective into your response exactly once as a standalone line. Do not wrap it in backticks or a code fence, and do not invent or edit the run ID. The directive renders live workflow progress in BB chat. `bb workflows status <run-id>` returns a compact summary. For detailed history, redirect `bb workflows history <run-id> --cursor <call-index> --limit <1-100>` into a file on a selected machine (hostless threads have no `$BB_THREAD_STORAGE`), then inspect that JSONL file with normal filesystem tools. Use each page record's `nextCursor` to continue.",
     };
   });
 
-  bb.events.on("thread.idle", ({ thread, lastAssistantText }) => {
-    service.onThreadIdle(thread.id, lastAssistantText);
-  });
-  bb.events.on("thread.failed", ({ thread, error }) => {
-    service.onThreadFailed(thread.id, error);
-  });
-  bb.events.on("thread.archived", ({ thread }) => {
-    service.onThreadArchived(thread.id);
-    return service.onOriginUnavailable(thread.id);
-  });
-  bb.events.on("thread.deleted", async ({ thread }) => {
-    service.onThreadDeleted(thread.id);
-    await service.onOriginUnavailable(thread.id);
+  bb.events.on("experimental_thread.settled", async (event) => {
+    const threadId = event.thread.id;
+    switch (event.outcome) {
+      case "completed":
+        service.onThreadIdle(threadId, event.lastAssistantText);
+        return;
+      case "failed":
+        service.onThreadFailed(threadId, event.error);
+        return;
+      case "cancelled":
+        if (event.entry.originPluginId === pluginId) {
+          service.onWorkerMessageCancelled(threadId);
+        }
+        return;
+      case "archived":
+        service.onThreadArchived(threadId);
+        await service.onOriginUnavailable(threadId);
+        return;
+      case "deleted":
+        service.onThreadDeleted(threadId);
+        await service.onOriginUnavailable(threadId);
+        return;
+    }
   });
 
   bb.background.service("workflow-worker", {

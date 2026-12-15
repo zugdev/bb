@@ -1,5 +1,6 @@
 import {
   getFirstUnclaimedQueuedRetry,
+  getThreadFailureKind,
   hasQueuedRetryOfTurnRequest,
   updateQueuedThreadMessage,
   type QueuedThreadMessageRow,
@@ -15,6 +16,7 @@ import type {
   RetryTurnRequest,
   RetryTurnResponse,
   SendMessageRequest,
+  ThreadFailedTurn,
 } from "@bb/server-contract";
 import { ApiError } from "../../errors.js";
 import type { LoggedPendingInteractionWorkSessionDeps } from "../../types.js";
@@ -47,36 +49,97 @@ function hasQueuedRetryFor(
   });
 }
 
+type FailedTurnLookup =
+  | { kind: "found"; failed: FailedTurnRecord }
+  | { kind: "none"; message: string };
+
 /**
  * The failed turn a retry re-submits.
  *
  * A thread has exactly one retryable turn: its most recent one, whose failure
  * is what put it in `error`. Anything earlier has already been answered by the
  * turns after it, so re-submitting it would ask the provider to redo work the
- * conversation has moved past. `turnRequestId` therefore ASSERTS which turn the
- * caller means rather than selecting among several — it is how a retry policy
- * that decided on one failure refuses to act on a different one it never saw.
+ * conversation has moved past. A thread whose environment setup failed has no
+ * such turn even when it ran turns before: the failure was not a turn's, and
+ * re-submitting its last turn would redo answered work.
+ *
+ * The retry route and the thread response's `failedTurn` both read this, so a
+ * surface that offers Retry from `failedTurn` offers exactly what the route
+ * accepts.
+ */
+function findFailedTurn(
+  deps: Pick<TurnRetryDeps, "db">,
+  thread: Thread,
+): FailedTurnLookup {
+  if (thread.status !== "error") {
+    return {
+      kind: "none",
+      message: `Thread ${thread.id} has no failed turn to retry: it is ${thread.status}.`,
+    };
+  }
+  if (thread.archivedAt !== null || thread.deletedAt !== null) {
+    return {
+      kind: "none",
+      message: `Thread ${thread.id} is archived or deleted, so there is nothing to retry.`,
+    };
+  }
+  if (getThreadFailureKind(deps.db, thread.id) === "provisioning") {
+    return {
+      kind: "none",
+      message: `Thread ${thread.id} failed while setting up its environment, not in a turn, so there is no turn to retry.`,
+    };
+  }
+  const failed = loadFailedTurn(deps.db, thread.id);
+  if (failed === null) {
+    return {
+      kind: "none",
+      message: `Thread ${thread.id} failed before it dispatched a turn, so there is nothing to retry.`,
+    };
+  }
+  return { kind: "found", failed };
+}
+
+/**
+ * The thread response's `failedTurn`: the turn a retry would re-submit, with
+ * whether the provider accepted it and whether a retry is already waiting.
+ */
+export function loadThreadFailedTurn(
+  deps: Pick<TurnRetryDeps, "db">,
+  thread: Thread,
+): ThreadFailedTurn | null {
+  const found = findFailedTurn(deps, thread);
+  if (found.kind === "none") {
+    return null;
+  }
+  const { failed } = found;
+  return {
+    turnRequestId: failed.request.requestId,
+    inputAccepted: wasFailedTurnInputAccepted(deps.db, {
+      threadId: thread.id,
+      failed,
+    }),
+    retryQueued: hasQueuedRetryFor(deps, {
+      threadId: thread.id,
+      originalRequestId: retryChain(failed.request).originalRequestId,
+    }),
+  };
+}
+
+/**
+ * `turnRequestId` ASSERTS which turn the caller means rather than selecting
+ * among several — it is how a retry policy that decided on one failure refuses
+ * to act on a different one it never saw.
  */
 function requireFailedTurn(
   deps: Pick<TurnRetryDeps, "db">,
   args: { thread: Thread; turnRequestId: ClientTurnRequestId | null },
 ) {
   const { thread } = args;
-  if (thread.status !== "error") {
-    throw new ApiError(
-      409,
-      "no_failed_turn",
-      `Thread ${thread.id} has no failed turn to retry: it is ${thread.status}.`,
-    );
+  const found = findFailedTurn(deps, thread);
+  if (found.kind === "none") {
+    throw new ApiError(409, "no_failed_turn", found.message);
   }
-  const failed = loadFailedTurn(deps.db, thread.id);
-  if (failed === null) {
-    throw new ApiError(
-      409,
-      "no_failed_turn",
-      `Thread ${thread.id} failed before it dispatched a turn, so there is nothing to retry.`,
-    );
-  }
+  const { failed } = found;
   if (
     args.turnRequestId !== null &&
     args.turnRequestId !== failed.request.requestId
@@ -114,14 +177,14 @@ const CONTINUE_ACCEPTED_TURN_TEXT = "Please continue.";
  */
 function retryInput(
   deps: Pick<TurnRetryDeps, "db">,
-  args: { threadId: string; failed: FailedTurnRecord },
+  args: { continuation: string; threadId: string; failed: FailedTurnRecord },
 ): { input: PromptInput[]; inputGroups?: PromptInput[][] } {
   if (wasFailedTurnInputAccepted(deps.db, args)) {
     return {
       input: [
         {
           type: "text",
-          text: CONTINUE_ACCEPTED_TURN_TEXT,
+          text: args.continuation,
           mentions: [],
           visibility: "agent-only",
         },
@@ -243,11 +306,49 @@ export async function retryFailedTurn(
   deps: TurnRetryDeps,
   args: RetryFailedTurnArgs,
 ): Promise<RetryTurnResponse> {
-  const { request, thread } = args;
   const failed = requireFailedTurn(deps, {
-    thread,
-    turnRequestId: request.turnRequestId,
+    thread: args.thread,
+    turnRequestId: args.request.turnRequestId,
   });
+  return dispatchRetry(deps, {
+    ...args,
+    continuation: CONTINUE_ACCEPTED_TURN_TEXT,
+    failed,
+  });
+}
+
+export async function retryTurnAfterRestart(
+  deps: TurnRetryDeps,
+  args: RetryFailedTurnArgs & { continuation: string },
+): Promise<RetryTurnResponse> {
+  if (args.thread.status === "idle") {
+    const latest = loadFailedTurn(deps.db, args.thread.id);
+    if (latest === null) {
+      throw new ApiError(
+        409,
+        "no_failed_turn",
+        `Thread ${args.thread.id} has no turn to resume.`,
+      );
+    }
+    return dispatchRetry(deps, { ...args, failed: latest });
+  }
+  return dispatchRetry(deps, {
+    ...args,
+    failed: requireFailedTurn(deps, {
+      thread: args.thread,
+      turnRequestId: args.request.turnRequestId,
+    }),
+  });
+}
+
+async function dispatchRetry(
+  deps: TurnRetryDeps,
+  args: RetryFailedTurnArgs & {
+    continuation: string;
+    failed: FailedTurnRecord;
+  },
+): Promise<RetryTurnResponse> {
+  const { continuation, failed, request, thread } = args;
   const chain = retryChain(failed.request);
   const originalRequestId = chain.originalRequestId;
   const inFlightKey = `${thread.id}:${originalRequestId}`;
@@ -282,7 +383,7 @@ export async function retryFailedTurn(
         // A retry never steers: it re-runs a turn, so a thread that is busy
         // again is something to wait behind rather than to interrupt.
         mode: "queue-if-active",
-        ...retryInput(deps, { threadId: thread.id, failed }),
+        ...retryInput(deps, { continuation, threadId: thread.id, failed }),
         ...retryExecution(failed),
         ...(request.sendAt === null ? {} : { sendAt: request.sendAt }),
       },
@@ -298,6 +399,7 @@ export async function retryFailedTurn(
       retryOf: { requestId: originalRequestId, attempt },
       origin: null,
       originPluginId: null,
+      senderUserId: failed.request.senderUserId ?? null,
       startedOnBehalfOf: null,
       trigger: "user",
     });

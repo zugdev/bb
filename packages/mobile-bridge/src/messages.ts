@@ -39,14 +39,10 @@ export type BridgeSharePayload = z.infer<typeof sharePayloadSchema>;
 const bridgeRequestSchema = z.discriminatedUnion("kind", [
   z
     .object({
-      kind: z.literal("voice-start"),
-      payload: z.object({}).strict(),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("voice-stop"),
-      payload: z.object({}).strict(),
+      kind: z.literal("voice-recording"),
+      payload: z
+        .object({ action: z.enum(["start", "stop", "discard"]) })
+        .strict(),
     })
     .strict(),
   z
@@ -72,6 +68,18 @@ const bridgeRequestSchema = z.discriminatedUnion("kind", [
     .strict(),
   z
     .object({
+      kind: z.literal("renew-session"),
+      payload: z.object({}).strict(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("adopt-device"),
+      payload: z.object({ code: z.string().min(1).max(64) }).strict(),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal("clipboard"),
       payload: z
         .object({ text: z.string().max(100000), imageUrl: httpUrlSchema })
@@ -80,12 +88,30 @@ const bridgeRequestSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
+const PAGE_CAPABILITIES = ["navigate"] as const;
+export type PageCapability = (typeof PAGE_CAPABILITIES)[number];
+
+function isPageCapability(value: string): value is PageCapability {
+  return PAGE_CAPABILITIES.some((capability) => capability === value);
+}
+
+const pageCapabilitiesSchema = z
+  .array(z.string().max(64))
+  .max(32)
+  .transform((values) => values.filter(isPageCapability));
+
 export const NATIVE_SCREENS = ["device-settings", "add-server"] as const;
 export const nativeScreenSchema = z.enum(NATIVE_SCREENS);
 export type NativeScreen = z.infer<typeof nativeScreenSchema>;
 
 export const pageToShellMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready"), path: z.string() }).strict(),
+  z
+    .object({
+      type: z.literal("capabilities"),
+      capabilities: pageCapabilitiesSchema,
+    })
+    .strict(),
   z
     .object({
       type: z.literal("title"),

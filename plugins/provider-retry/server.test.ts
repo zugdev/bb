@@ -1,8 +1,6 @@
 import {
   retryAvailabilityMethod,
-  retryConsentMethod,
   type RetryAvailability,
-  type RetryConsent,
 } from "./src/retry-contract.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,7 +10,8 @@ import {
   type CreateFakePluginHostOptions,
 } from "@get-bb/plugin-sdk/testing";
 import type { PluginTurnFailedEvent } from "@get-bb/plugin-sdk";
-import plugin from "./server.js";
+import { testFactory } from "@get-bb/plugin-sdk/next";
+import entry from "./server.js";
 import {
   MAX_OUTAGE_RETRY_ATTEMPTS,
   MAX_RETRY_ATTEMPTS,
@@ -24,6 +23,8 @@ import {
   UNAVAILABLE_RETRY_BASE_MS,
   decideRetry,
 } from "./src/retry-policy.js";
+
+const plugin = testFactory(entry);
 
 type QueueEntry = ReturnType<typeof makeQueueEntry>;
 
@@ -462,6 +463,15 @@ describe("provider retry policy", () => {
 });
 
 describe("provider retry plugin", () => {
+  it("declares thread access and CLI without legacy", () => {
+    expect(entry.inject).toEqual({
+      threads: "@bb/threads",
+      cli: "@bb/cli",
+      logger: "@bb/logger",
+      storage: "@bb/storage",
+      settings: "@bb/settings",
+    });
+  });
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW_MS);
@@ -491,6 +501,51 @@ describe("provider retry plugin", () => {
     expect(
       host.harness.registrations.cli?.commands.map((command) => command.name),
     ).toEqual(["status", "explain", "cancel", "retry"]);
+    await host.harness.dispose();
+  });
+
+  it("publishes a failure's decision only once its retry is queued", async () => {
+    const host = createHost();
+    let releaseRetry = () => {};
+    host.harness.sdk.stub("threads.retry", async (args: RetryRequest) => {
+      await new Promise<void>((resolve) => {
+        releaseRetry = resolve;
+      });
+      host.retries.push(args);
+      return {
+        ok: true,
+        delivery: "queued",
+        turnRequestId: REQUEST_ID,
+        attempt: 2,
+        queuedMessageId: "queued_1",
+        waitingOn: { kind: "time" },
+        sendAt: args.sendAt ?? null,
+      } as never;
+    });
+    await plugin(host.bb);
+    expect(
+      host.harness.registrations.experimental_publishedRpcMethods,
+    ).toContainEqual(expect.objectContaining({ method: "decision.get" }));
+
+    const handled = host.harness.behavior.emitThreadEvent(
+      "turn.failed",
+      overloadedFailure(),
+    );
+    await vi.waitFor(() =>
+      expect(host.harness.sdk.callsTo("threads.retry")).toHaveLength(1),
+    );
+    await expect(
+      host.harness.callRpc("decision.get", { threadId: THREAD_ID }),
+    ).resolves.toBeNull();
+    releaseRetry();
+    await handled;
+
+    await expect(
+      host.harness.callRpc("decision.get", { threadId: THREAD_ID }),
+    ).resolves.toMatchObject({
+      requestId: REQUEST_ID,
+      decision: { kind: "retry", reason: "Provider overloaded" },
+    });
     await host.harness.dispose();
   });
 
@@ -702,7 +757,7 @@ describe("provider retry plugin", () => {
     });
     expect(
       host.harness.inspection.sdk.callsTo("threads.queue.list")[0]?.[0],
-    ).toEqual({ threadId: THREAD_ID });
+    ).toEqual({ threadId: THREAD_ID, signal: expect.any(AbortSignal) });
     await host.harness.dispose();
   });
 
@@ -778,148 +833,6 @@ describe("provider retry plugin", () => {
       },
     });
     expect(host.deleted).toEqual([]);
-    await host.harness.dispose();
-  });
-});
-
-describe("asking the plugin that sent the failed turn", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(NOW_MS);
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  const SENDER = "automations";
-
-  function consentHost(answer: () => Promise<RetryConsent>) {
-    const asked: { pluginId: string; input: unknown }[] = [];
-    const host = createHost([], {
-      experimental_discoverRpc: async (query) =>
-        query?.pluginId === SENDER && query.method === retryConsentMethod
-          ? [
-              {
-                pluginId: SENDER,
-                displayName: "Automations",
-                method: retryConsentMethod,
-              },
-            ]
-          : [],
-      callRpc: async (args) => {
-        asked.push({ pluginId: args.pluginId, input: args.input });
-        return answer();
-      },
-    });
-    return { host, asked };
-  }
-
-  it("does not retry a turn its sender declines, and explains why", async () => {
-    const { host, asked } = consentHost(async () => ({
-      kind: "decline",
-      reason: "the automation runs again on its schedule",
-    }));
-    await plugin(host.bb);
-
-    const result = await host.harness.behavior.emitThreadEvent(
-      "turn.failed",
-      overloadedFailure({ originPluginId: SENDER }),
-    );
-
-    expect(result.errors).toEqual([]);
-    expect(host.retries).toEqual([]);
-    expect(asked).toEqual([
-      {
-        pluginId: SENDER,
-        input: {
-          threadId: THREAD_ID,
-          requestId: REQUEST_ID,
-          reason: "Provider overloaded",
-          sendAt: expect.any(Number),
-        },
-      },
-    ]);
-    expect((await host.harness.runCli(["explain", THREAD_ID])).stdout).toBe(
-      `${THREAD_ID}: Skipped: declined-by-sender (${SENDER}: the automation runs again on its schedule).\n`,
-    );
-    await host.harness.dispose();
-  });
-
-  it.each([
-    { label: "allows it", answer: async () => ({ kind: "allow" }) as const },
-    {
-      label: "cannot answer",
-      answer: async (): Promise<RetryConsent> => {
-        throw new Error("plugin unloaded");
-      },
-    },
-  ])("retries a turn when its sender $label", async ({ answer }) => {
-    const { host, asked } = consentHost(answer);
-    await plugin(host.bb);
-
-    await host.harness.behavior.emitThreadEvent(
-      "turn.failed",
-      overloadedFailure({ originPluginId: SENDER }),
-    );
-
-    expect(asked).toHaveLength(1);
-    expect(host.retries).toHaveLength(1);
-    expect(host.retries[0]?.reason).toBe("Provider overloaded");
-    await host.harness.dispose();
-  });
-
-  it("retries a turn when looking up its sender fails", async () => {
-    const host = createHost([], {
-      experimental_discoverRpc: async () => {
-        throw new Error("plugin host restarting");
-      },
-    });
-    await plugin(host.bb);
-
-    const result = await host.harness.behavior.emitThreadEvent(
-      "turn.failed",
-      overloadedFailure({ originPluginId: SENDER }),
-    );
-
-    expect(result.errors).toEqual([]);
-    expect(host.retries).toHaveLength(1);
-    await host.harness.dispose();
-  });
-
-  it.each([
-    { label: "a user", originPluginId: null },
-    { label: "a plugin with no consent method", originPluginId: "workflows" },
-  ])(
-    "retries a turn sent by $label without asking anyone",
-    async ({ originPluginId }) => {
-      const { host, asked } = consentHost(async () => ({
-        kind: "decline",
-        reason: "should not be asked",
-      }));
-      await plugin(host.bb);
-
-      await host.harness.behavior.emitThreadEvent(
-        "turn.failed",
-        overloadedFailure({ originPluginId }),
-      );
-
-      expect(asked).toEqual([]);
-      expect(host.retries).toHaveLength(1);
-      await host.harness.dispose();
-    },
-  );
-
-  it("does not ask the sender about a failure it would not retry anyway", async () => {
-    const { host, asked } = consentHost(async () => ({ kind: "allow" }));
-    await plugin(host.bb);
-
-    await host.harness.behavior.emitThreadEvent(
-      "turn.failed",
-      failure({ originPluginId: SENDER, errorInfo: null, rateLimits: null }),
-    );
-
-    expect(asked).toEqual([]);
-    expect(host.retries).toEqual([]);
     await host.harness.dispose();
   });
 });

@@ -62,7 +62,13 @@ describe("plugin command keybindings", () => {
       binding("plugin:second/open"),
     ];
     for (const ordered of [defaults, [...defaults].reverse()]) {
-      const result = resolvePluginCommandDefaults(ordered, [], false, "Linux", NO_BUNDLED);
+      const result = resolvePluginCommandDefaults(
+        ordered,
+        [],
+        false,
+        "Linux",
+        NO_BUNDLED,
+      );
       expect(applyAppKeybindingOverrides(result.defaults, [])).toEqual([]);
       expect(result.conflicts.get("plugin:first/open")).toEqual([
         "plugin:second/open",
@@ -71,7 +77,12 @@ describe("plugin command keybindings", () => {
   });
 
   it("keeps a plugin default whose context cannot overlap the core binding", () => {
-    const arrowLeft: AppShortcut = { ...shortcut, key: "ArrowLeft", mod: false, shift: false };
+    const arrowLeft: AppShortcut = {
+      ...shortcut,
+      key: "ArrowLeft",
+      mod: false,
+      shift: false,
+    };
     const questionPrevious: AppDefaultKeybinding = {
       ...binding("question.previous", arrowLeft),
       when: { all: ["mainSurface", "questionFocus"], none: ["modalOpen"] },
@@ -81,10 +92,72 @@ describe("plugin command keybindings", () => {
       when: { all: ["mainSurface"], none: ["modalOpen", "questionFocus"] },
     };
     const anywhere = binding("plugin:inbox/previous", arrowLeft);
-    const kept = resolvePluginCommandDefaults([questionPrevious, outsideQuestions], [], false, "Linux", NO_BUNDLED);
+    const kept = resolvePluginCommandDefaults(
+      [questionPrevious, outsideQuestions],
+      [],
+      false,
+      "Linux",
+      NO_BUNDLED,
+    );
     expect(kept.defaults[1]?.shortcut).toEqual(arrowLeft);
-    const dropped = resolvePluginCommandDefaults([questionPrevious, anywhere], [], false, "Linux", NO_BUNDLED);
+    const dropped = resolvePluginCommandDefaults(
+      [questionPrevious, anywhere],
+      [],
+      false,
+      "Linux",
+      NO_BUNDLED,
+    );
     expect(dropped.defaults[1]?.shortcut).toBeNull();
+  });
+
+  it("keeps page-scoped defaults from different plugins, which never fire together", () => {
+    const pageScoped = (command: KeyboardCommandId): AppDefaultKeybinding => ({
+      ...binding(command),
+      when: {
+        all: ["mainSurface", "pluginPage"],
+        none: ["modalOpen", "editableFocus"],
+      },
+    });
+    const result = resolvePluginCommandDefaults(
+      [
+        pageScoped("plugin:tasks/new-task"),
+        pageScoped("plugin:board/add-card"),
+        pageScoped("plugin:board/archive"),
+        binding("plugin:launcher/open"),
+      ],
+      [],
+      false,
+      "Linux",
+      NO_BUNDLED,
+    );
+    expect(result.defaults.map((entry) => entry.shortcut !== null)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(result.conflicts.get("plugin:tasks/new-task")).toEqual([
+      "plugin:launcher/open",
+    ]);
+    expect(result.conflicts.get("plugin:board/add-card")).toEqual([
+      "plugin:board/archive",
+      "plugin:launcher/open",
+    ]);
+
+    const withoutAppWide = resolvePluginCommandDefaults(
+      [
+        pageScoped("plugin:tasks/new-task"),
+        pageScoped("plugin:board/add-card"),
+      ],
+      [],
+      false,
+      "Linux",
+      NO_BUNDLED,
+    );
+    expect(withoutAppWide.conflicts.size).toBe(0);
+    expect(
+      withoutAppWide.defaults.every((entry) => entry.shortcut !== null),
+    ).toBe(true);
   });
 
   it("protects core bindings, comparing Mod to platform modifiers", () => {
@@ -92,7 +165,13 @@ describe("plugin command keybindings", () => {
       binding("thread.new", { ...shortcut, mod: false, meta: true }),
       binding("plugin:first/open"),
     ];
-    const mac = resolvePluginCommandDefaults(defaults, [], false, "MacIntel", NO_BUNDLED);
+    const mac = resolvePluginCommandDefaults(
+      defaults,
+      [],
+      false,
+      "MacIntel",
+      NO_BUNDLED,
+    );
     expect(mac.defaults[1]?.shortcut).toBeNull();
     expect(mac.defaults[0]?.shortcut).not.toBeNull();
     expect(

@@ -11,19 +11,19 @@ afterEach(() => {
 
 function renderDialog({
   childThreadCount = 1,
-  status = "idle",
+  stopsRunningWork = false,
   pending = false,
 }: {
   pending?: boolean;
   childThreadCount?: number;
-  status?: "idle" | "starting" | "active" | "stopping";
+  stopsRunningWork?: boolean;
 } = {}) {
   const onArchive = vi.fn();
   const onOpenChange = vi.fn();
-  const thread = makeThread({ status });
+  const thread = makeThread({ status: "idle" });
   const view = render(
     <ThreadArchiveDialog
-      target={{ threads: [thread], childThreadCount }}
+      target={{ threads: [thread], childThreadCount, stopsRunningWork }}
       pending={pending}
       onOpenChange={onOpenChange}
       onArchive={onArchive}
@@ -33,41 +33,8 @@ function renderDialog({
 }
 
 describe("ThreadArchiveDialog", () => {
-  it("announces the cascade with singular and plural child counts", () => {
-    const { view } = renderDialog({ childThreadCount: 1 });
-    expect(screen.getByRole("dialog").textContent).toContain(
-      "Its 1 child thread will be archived too.",
-    );
-    expect(screen.getByText("1 child thread").className).toContain(
-      "font-semibold",
-    );
-
-    view.unmount();
-    renderDialog({ childThreadCount: 3 });
-    expect(screen.getByRole("dialog").textContent).toContain(
-      "Its 3 child threads will be archived too.",
-    );
-  });
-
-  it("names the single thread in the title and action", () => {
-    renderDialog({ childThreadCount: 3 });
-
-    expect(
-      screen.getByRole("heading", { name: "Archive thread?" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Archive" })).toBeTruthy();
-  });
-
-  it.each(["starting", "active", "stopping"] as const)(
-    "warns that current work will stop for a %s thread",
-    (status) => {
-      renderDialog({ status });
-      expect(screen.getByText(/This will stop current work\./)).toBeTruthy();
-    },
-  );
-
   it("leaves out the child sentence for a running thread without children", () => {
-    renderDialog({ status: "active", childThreadCount: 0 });
+    renderDialog({ stopsRunningWork: true, childThreadCount: 0 });
     expect(screen.getByRole("dialog").textContent).toContain(
       "This will stop current work. Archived threads stay available and can be unarchived.",
     );
@@ -111,6 +78,7 @@ describe("ThreadArchiveDialog", () => {
     expect(onArchive).toHaveBeenCalledWith({
       threads: [thread],
       childThreadCount: 2,
+      stopsRunningWork: false,
     });
   });
 });

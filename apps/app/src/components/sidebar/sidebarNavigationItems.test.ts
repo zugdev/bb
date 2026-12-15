@@ -12,6 +12,7 @@ const rows = createSidebarNavigationRows([
       path: "inbox",
       title: "Inbox",
       icon: "Inbox",
+      hideFromNavigation: false,
     },
     panel: null,
   },

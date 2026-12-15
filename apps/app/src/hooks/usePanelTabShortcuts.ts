@@ -7,7 +7,7 @@ import {
   useAppCommandRunner,
   useIndexedAppCommandHandlers,
 } from "@/components/commands/AppCommandProvider";
-import { getFocusedAppPanelController } from "@/lib/app-fixed-tab-navigation";
+import { getFocusedAppPanelController } from "@/lib/app-navigation-host";
 
 const PANEL_TAB_SHORTCUT_PRIORITY = 1;
 

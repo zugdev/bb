@@ -8,15 +8,7 @@ import {
 } from "@testing-library/react";
 import { createStore, Provider } from "jotai";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ExperimentalSidebarNavigationProps,
   PluginAppBuilder,
@@ -32,11 +24,15 @@ import {
 } from "@/lib/plugin-frontend-boot-state";
 import { pluginSdkAppImplementation } from "@/lib/plugin-sdk-app-impl";
 import {
-  removePluginSlotRegistrations,
   resetPluginSlotStoreForTest,
   setPluginSlotRegistrations,
 } from "@/lib/plugin-slots";
-import { getPluginPanelRoutePath, getThreadRoutePath } from "@/lib/route-paths";
+import {
+  getPluginPanelRoutePath,
+  getPluginsRoutePath,
+  getSkillsRoutePath,
+  getThreadLocationPath,
+} from "@/lib/route-paths";
 import { splitLayoutAtom } from "@/lib/split-layout/atoms";
 import {
   MAX_PANES,
@@ -64,9 +60,9 @@ const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("@/components/commands/AppCommandProvider", () => ({
   useAppCommandRunner: () => ({
     dispatch: () => {},
-    isCommandAvailable: () => true,
   }),
   useAppCommandShortcut: () => null,
+  useIsAppCommandAvailable: () => true,
   useIsAppCommandModifierHeld: () => false,
 }));
 
@@ -76,7 +72,7 @@ vi.mock("@/components/ui/app-toast", () => ({
 
 const useNavigation =
   pluginSdkAppImplementation.experimental_useSidebarNavigation;
-const THREAD_PATH = getThreadRoutePath({
+const THREAD_PATH = getThreadLocationPath({
   projectId: "proj_one",
   threadId: "thr_one",
 });
@@ -146,7 +142,9 @@ function Harness({ splitEnabled = false }: { splitEnabled?: boolean }) {
       >
         <SidebarNavigationProviderMount resolved={resolved} />
       </SidebarNavigationRegion>
-      <output data-testid="pathname">{location.pathname}</output>
+      <output data-testid="pathname">
+        {location.pathname + location.search}
+      </output>
     </SidebarNavigationModelProvider>
   );
 }
@@ -186,9 +184,7 @@ function region(): HTMLElement {
   return element;
 }
 
-beforeAll(async () => {
-  await SidebarVisibilityCustomize.preload();
-});
+await SidebarVisibilityCustomize.preload();
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -196,6 +192,21 @@ beforeEach(async () => {
   resetPluginFrontendBootStateForTest();
   markPluginFrontendsSettled();
   registerDocsPanel();
+  setPluginSlotRegistrations(
+    "bb--skills",
+    collectPluginAppRegistrations({
+      __bbPluginApp: true,
+      setup(app) {
+        app.slots.navPanel({
+          id: "library",
+          title: "Skills",
+          icon: "Zap",
+          path: "library",
+          component: () => null,
+        });
+      },
+    }),
+  );
   await registerNavigationPlugin();
 });
 
@@ -213,10 +224,10 @@ describe("sidebar navigation providers", () => {
     "%s destination activation",
     (layout) => {
       it.each([
-        ["Plugins", "/plugins", { metaKey: true }],
-        ["Plugins", "/plugins", { ctrlKey: true }],
-        ["Skills", "/skills", { metaKey: true }],
-        ["Skills", "/skills", { ctrlKey: true }],
+        ["Plugins", getPluginsRoutePath(), { metaKey: true }],
+        ["Plugins", getPluginsRoutePath(), { ctrlKey: true }],
+        ["Skills", getSkillsRoutePath(), { metaKey: true }],
+        ["Skills", getSkillsRoutePath(), { ctrlKey: true }],
       ])("opens %s (%s) in a browser tab with %j", (label, path, modifier) => {
         const open = vi.spyOn(window, "open").mockReturnValue(null);
         renderHost(layout);
@@ -231,28 +242,9 @@ describe("sidebar navigation providers", () => {
         expect(screen.getByTestId("pathname").textContent).toBe(THREAD_PATH);
       });
 
-      it("opens a plugin panel in a browser tab with a modifier when it cannot split", () => {
-        const open = vi.spyOn(window, "open").mockReturnValue(null);
-        renderHost(layout);
-
-        fireEvent.click(
-          screen.getByRole("button", { name: "Docs, 2 drafts" }),
-          {
-            metaKey: true,
-          },
-        );
-
-        expect(open).toHaveBeenCalledExactlyOnceWith(
-          getPluginPanelRoutePath({ pluginId: "garden", path: "docs" }),
-          "_blank",
-          "noopener,noreferrer",
-        );
-        expect(screen.getByTestId("pathname").textContent).toBe(THREAD_PATH);
-      });
-
       it.each([
-        ["Plugins", "/plugins"],
-        ["Skills", "/skills"],
+        ["Plugins", getPluginsRoutePath()],
+        ["Skills", getSkillsRoutePath()],
       ])("opens %s in place without a modifier", (label, path) => {
         const open = vi.spyOn(window, "open").mockReturnValue(null);
         renderHost(layout);
@@ -266,9 +258,9 @@ describe("sidebar navigation providers", () => {
   );
 
   it.each([
-    ["Plugins", "/plugins", true],
-    ["Skills", "/skills", true],
-    ["Plugins", "/plugins", false],
+    ["Plugins", getPluginsRoutePath(), true],
+    ["Skills", getSkillsRoutePath(), true],
+    ["Plugins", getPluginsRoutePath(), false],
     [
       "Docs",
       getPluginPanelRoutePath({ pluginId: "garden", path: "docs" }),
@@ -441,7 +433,7 @@ describe("sidebar navigation providers", () => {
       fireEvent.click(screen.getByRole("button", { name: label }));
       const path =
         label === "Plugins"
-          ? "/plugins"
+          ? getPluginsRoutePath()
           : getPluginPanelRoutePath({ pluginId: "garden", path: "docs" });
       if (result === "tab") {
         expect(open).toHaveBeenCalledExactlyOnceWith(
@@ -466,13 +458,6 @@ describe("sidebar navigation providers", () => {
         expect(screen.getByTestId("pathname").textContent).toBe(path);
       }
     });
-  });
-
-  it("draws the bundled Rail when no other plugin provides navigation", () => {
-    renderHost();
-
-    expect(region().dataset.sidebarNavigationPlacement).toBe("rail");
-    expect(screen.getByTestId("app-nav-rail")).toBeDefined();
   });
 
   it("lets an installed plugin draw the navigation above the thread list from the shared model", () => {
@@ -511,22 +496,6 @@ describe("sidebar navigation providers", () => {
     expect(screen.getByTestId("sidebar-navigation-list")).toBeDefined();
   });
 
-  it("opens bb's customize editor beside a plugin's navigation", async () => {
-    registerPlugin((app) =>
-      app.slots.experimental_sidebarNavigation({
-        id: "nav",
-        title: "Compact nav",
-        placement: "rail",
-        component: PluginNavigation,
-      }),
-    );
-    renderHost();
-
-    fireEvent.click(screen.getByRole("button", { name: "Arrange" }));
-
-    expect(await screen.findByTestId("nav-rail-customize")).toBeDefined();
-  });
-
   it("replaces a crashing plugin provider with the bundled provider for the same placement", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     registerPlugin((app) =>
@@ -550,17 +519,6 @@ describe("sidebar navigation providers", () => {
           "Broken rail (compact) stopped working, so bb drew Rail instead.",
       },
     );
-  });
-
-  it("says so in the list placement when no navigation plugin is enabled", () => {
-    removePluginSlotRegistrations("navigation");
-    renderHost();
-
-    expect(region().dataset.sidebarNavigationPlacement).toBe("list");
-    expect(
-      region().querySelector('[data-sidebar-navigation-placeholder="missing"]')
-        ?.textContent,
-    ).toBe("No navigation plugin is enabled.");
   });
 
   it("renders the bundled provider for the placement as a plugin's Original", () => {

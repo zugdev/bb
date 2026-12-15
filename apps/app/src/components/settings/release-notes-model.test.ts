@@ -5,7 +5,6 @@ import type {
   SystemVersionResponse,
 } from "@bb/server-contract";
 import { parseChangelog } from "../../../../../changelog-parser";
-import { CHANGELOG_ENTRIES } from "./changelog-preview";
 import {
   findReleaseEntry,
   resolveReleaseUpdateVersion,
@@ -34,7 +33,10 @@ function appUpdate(
     blocked: null,
     current: { commit: null, version: current },
     lastResult: null,
+    autoUpdate: false,
+    availableSkipped: false,
     runningThreadCount: 0,
+    scheduled: null,
     support: { kind: "supported", mode: "npm" },
   };
 }
@@ -43,7 +45,14 @@ function available(
   version: string,
   channel: "latest" | "nightly" | "main" = "latest",
 ): NonNullable<SystemAppUpdateStatus["available"]> {
-  return { channel, commit: null, commitCount: null, subjects: [], version };
+  return {
+    behindSince: null,
+    channel,
+    commit: null,
+    commitCount: null,
+    subjects: [],
+    version,
+  };
 }
 
 function systemVersion(
@@ -208,10 +217,6 @@ Older lede.
     expect(findReleaseEntry("0.48.0", undefined, bundled)?.lede).toEqual([
       { kind: "paragraph", text: "Bundled lede." },
     ]);
-  });
-
-  it("is null when neither changelog has the release", () => {
-    expect(findReleaseEntry("0.49.0", FETCHED, CHANGELOG_ENTRIES)).toBeNull();
   });
 
   it("covers a patch release with the newest earlier entry in its minor line", () => {

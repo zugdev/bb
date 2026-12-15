@@ -1,4 +1,5 @@
-import { getStoredProviderSession, getThread, listEvents } from "@bb/db";
+import { getStoredProviderSession, getThread } from "@bb/db";
+import { listEvents } from "@bb/db/testing";
 import { turnRequestEventDataSchema } from "@bb/domain";
 import type { ProviderSessionsReadResult } from "@bb/host-daemon-contract";
 import { threadResponseSchema } from "@bb/server-contract";
@@ -118,14 +119,14 @@ function respondWithSession(
 }
 
 async function postImport(harness: TestAppHarness, hostId: string) {
-  return harness.app.request("/api/v1/threads/import", {
+  return harness.app.request("/api/v1/threads/import-provider-session", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ hostId, sessionId: SESSION_ID }),
   });
 }
 
-describe("POST /api/v1/threads/import", () => {
+describe("POST /api/v1/threads/import-provider-session", () => {
   it("writes the session's turns as history and claims its provider session", async () => {
     await withTestHarness(async (harness) => {
       const responder = respondWithSession(harness, PROJECT_PATH);

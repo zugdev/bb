@@ -1,15 +1,19 @@
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { ActivityMotion } from "@/components/ui/activity-motion";
 import type {
   ProjectPullRequest,
   PullRequestChecks,
   PullRequestReview,
 } from "bb-plugin-environment-git-worktree/pull-requests-contract";
 
-const CHECK_DOTS: Record<PullRequestChecks, { className: string; label: string }> = {
+const CHECK_DOTS: Record<
+  PullRequestChecks,
+  { className: string; label: string }
+> = {
   passing: { className: "bg-success", label: "Checks passed" },
   running: {
-    className: "animate-pulse bg-warning motion-reduce:animate-none",
+    className: "bg-warning",
     label: "Checks running",
   },
   failing: { className: "bg-destructive", label: "Checks failed" },
@@ -20,13 +24,21 @@ const REVIEW_ICONS: Record<
   PullRequestReview,
   { name: string; className: string; label: string }
 > = {
-  approved: { name: "Check", className: "text-success-foreground", label: "Approved" },
+  approved: {
+    name: "Check",
+    className: "text-success-foreground",
+    label: "Approved",
+  },
   "changes-requested": {
     name: "AlertCircle",
     className: "text-destructive-text",
     label: "Changes requested",
   },
-  pending: { name: "Eye", className: "text-muted-foreground/60", label: "Awaiting review" },
+  pending: {
+    name: "Eye",
+    className: "text-muted-foreground/60",
+    label: "Awaiting review",
+  },
 };
 
 export function PullRequestsSection({
@@ -88,7 +100,9 @@ export function PullRequestsSection({
                 aria-label={pr.isDraft ? "Draft" : "Ready for review"}
                 className={cn(
                   "size-4 shrink-0",
-                  pr.isDraft ? "text-muted-foreground" : "text-success-foreground",
+                  pr.isDraft
+                    ? "text-muted-foreground"
+                    : "text-success-foreground",
                 )}
               />
               <span className="min-w-0 flex-1 truncate">{pr.title}</span>
@@ -107,7 +121,9 @@ export function PullRequestsSection({
                   className={cn("size-3.5", review.className)}
                 />
               </span>
-              <span
+              <ActivityMotion
+                motion="pulse"
+                active={pr.checks === "running"}
                 role="img"
                 aria-label={dot.label}
                 title={dot.label}

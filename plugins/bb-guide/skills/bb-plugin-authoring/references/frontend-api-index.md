@@ -1,470 +1,237 @@
 # Frontend API symbol index
 
-Use this index to check public imports from `@get-bb/plugin-sdk/app`.
+Use this index to check public imports from `@get-bb/plugin-sdk/app`, `/next/app` and `/next/react`.
 Read the other frontend references for behavior, fields, and examples.
 Read the installed SDK declarations for the exact current signatures.
 
-## Runtime values
+## `@get-bb/plugin-sdk/app`
 
-- `experimental_Icon`
-- `experimental_ProviderIcon`
+### Runtime values
 
-- `definePluginApp`
-- `ThreadChat`
-- `Markdown`
-- `experimental_FileLink`
-- `UrlLink`
-- `experimental_NewThreadComposer`
-- `experimental_VoiceInputTextarea`
-- `experimental_ProviderModelPicker`
-- `experimental_PermissionModePicker`
-- `experimental_BranchPicker`
-- `experimental_useBranches`
-- `experimental_useCheckoutState`
-- `experimental_SourceCode`
-- `experimental_Diff`
-- `experimental_InfoSection`
-- `experimental_DetailRow`
-- `experimental_InfoList`
-- `experimental_InfoListRow`
-- `experimental_ThreadContextCardRow`
-- `useRpc`
-- `experimental_useRpcQuery`
-- `experimental_useRpcKeyedQuery`
-- `experimental_useRpcMutation`
-- `experimental_useRpcRefresh`
-- `useRealtime`
-- `useRealtimeConnectionState`
-- `useSettings`
-- `experimental_useExperiment`
-- `experimental_useThreadContextKind`
-- `useBbContext`
-- `experimental_usePluginId`
-- `experimental_useQuestionFormHost`
-- `useBbNavigate`
-- `experimental_useCanOpenFileExternally`
-- `experimental_useTabVisible`
-- `experimental_useOwnTab`
-- `experimental_useAppPanel`
-- `experimental_usePanelTabs`
-- `experimental_PanelTabIcon`
-- `experimental_useFixedTabTarget`
-- `useComposer`
-- `useComposers`
-- `experimental_useComposerRenderer`
-- `experimental_useThreadTitleDisplayText`
-- `experimental_useComposerContributions`
-- `experimental_useComposerMentionSearch`
-- `experimental_useComposerCommandSearch`
-- `experimental_ComposerRoot`
-- `experimental_VoiceInputButton`
-- `experimental_VoiceRecordingBar`
-- `experimental_FailedVoiceRecordings`
-- `experimental_ShortcutHint`
-- `experimental_useCommandShortcut`
-- `experimental_ProjectPicker`
-- `experimental_useHomepageSections`
-- `experimental_HomepageSection`
-- `experimental_useAddProject`
-- `experimental_useThreadSearch`
-- `experimental_ImageLightbox`
-- `experimental_PromptMentionIcon`
-- `experimental_describePromptMention`
-- `experimental_promptMentionClipboardAttributes`
-- `experimental_readPromptMentionClipboard`
-- `experimental_PluginIcon`
-- `experimental_ThreadTitleText`
-- `useComposerView`
-- `experimental_useSidebarThreads`
-- `experimental_useSidebarThreadActions`
-- `experimental_useArchiveEnvironmentThreads`
-- `experimental_useThreadActions`
-- `experimental_useThreadActionRegistrations`
-- `experimental_ThreadActionsMenu`
-- `experimental_ThreadActionsContextMenu`
-- `experimental_THREAD_ACTION_GROUPS`
-- `experimental_THREAD_CONTEXT_SEGMENT_GROUPS`
-- `experimental_THREAD_INFO_ROW_GROUPS`
-- `experimental_THREAD_INFO_SECTION_GROUPS`
-- `experimental_useSidebarThreadSplit`
-- `experimental_useSidebarNavigation` — the sidebar navigation items in the
-  user's saved order, the active item, Home state, and host actions to
-  activate, hide, reorder, and customize them
-- `experimental_useSidebarNavigationSplit` — drag-to-split support for one
-  navigation item
-- `experimental_SidebarNavigationIcon` — bb's artwork for a navigation item's
-  icon, including plugin branding
-- `useSidebarThreadDraft`
-- `useSidebarThreadDraftIds`
-- `useSidebarThreadRowStatus`
-- `useSidebarThreadRowStatuses`
-- `useSidebarSplitLayout`
-- `useSidebarThreadShortcut`
-- `ThreadTitle`
-- `experimental_ThreadStatusGlyph`
-- `experimental_resolveThreadStatus`
-- `experimental_ThreadRowMetadata`
-- `useEnvironmentProviders`
-- `useSdk`
-- `experimental_useProviders`
-- `experimental_useCodeTheme`
-- `experimental_getApplicationLinkApprovals`
-- `experimental_revokeApplicationLinkApproval`
-- `experimental_useServers`
-- `experimental_copyToClipboard`
-- `experimental_saveFile`
-- `experimental_haptic`
+`Markdown`, `ThreadChat`, `ThreadTitle`, `UrlLink`, `definePluginApp`, `experimental_BranchPicker`,
+`experimental_CollapsibleStackCard`, `experimental_ComposerRoot`, `experimental_DetailRow`,
+`experimental_Diff`, `experimental_FailedVoiceRecordings`, `experimental_FileLink`,
+`experimental_FilePreview`, `experimental_FollowUpComposer`, `experimental_HomepageSection`,
+`experimental_Icon`, `experimental_ImageLightbox`, `experimental_InfoList`,
+`experimental_InfoListRow`, `experimental_InfoSection`, `experimental_MESSAGE_ACTION_GROUPS`,
+`experimental_NewThreadComposer`, `experimental_PanelTabIcon`, `experimental_PermissionModePicker`,
+`experimental_PluginIcon`, `experimental_PluginRpcCallError`, `experimental_ProjectPicker`,
+`experimental_PromptMentionIcon`, `experimental_ProviderIcon`, `experimental_ProviderModelPicker`,
+`experimental_ShortcutHint`, `experimental_SidebarNavigationIcon`, `experimental_SourceCode`,
+`experimental_THREAD_ACTION_GROUPS`, `experimental_THREAD_CONTEXT_SEGMENT_GROUPS`,
+`experimental_THREAD_INFO_ROW_GROUPS`, `experimental_THREAD_INFO_SECTION_GROUPS`,
+`experimental_ThreadActionsContextMenu`, `experimental_ThreadActionsMenu`,
+`experimental_ThreadContextCardRow`, `experimental_ThreadInfo`,
+`experimental_ThreadInfoEnvironmentRows`, `experimental_ThreadRowMetadata`,
+`experimental_ThreadStatusGlyph`, `experimental_ThreadTitleText`, `experimental_VoiceInputButton`,
+`experimental_VoiceInputTextarea`, `experimental_VoiceRecordingBar`, `experimental_WideBlock`,
+`experimental_appendQuoteToDraft`, `experimental_copyToClipboard`,
+`experimental_describePromptMention`, `experimental_getApplicationLinkApprovals`,
+`experimental_haptic`, `experimental_hasServers`, `experimental_lazy`,
+`experimental_machineIconName`, `experimental_matchFileName`, `experimental_matchesShortcutKey`,
+`experimental_parseMcpElicitation`, `experimental_promptMentionClipboardAttributes`,
+`experimental_readPromptMentionClipboard`, `experimental_resolveThreadStatus`,
+`experimental_revokeApplicationLinkApproval`, `experimental_saveFile`,
+`experimental_searchPickerOptions`, `experimental_showErrorToast`, `experimental_sliceUtf16Head`,
+`experimental_threadDisplayTitle`, `experimental_useActiveComposer`, `experimental_useAddProject`,
+`experimental_useAppPanel`, `experimental_useArchiveEnvironmentThreads`, `experimental_useBranches`,
+`experimental_useCanOpenFileExternally`, `experimental_useCheckoutState`,
+`experimental_useCodeTheme`, `experimental_useCommandShortcut`,
+`experimental_useComposerCommandSearch`, `experimental_useComposerContributions`,
+`experimental_useComposerMentionSearch`, `experimental_useComposerRenderer`,
+`experimental_useConversationOutline`, `experimental_useEnvironment`, `experimental_useExperiment`,
+`experimental_useFixedTabTarget`, `experimental_useHomepageSections`, `experimental_useOwnTab`,
+`experimental_usePanelTabs`, `experimental_usePluginId`, `experimental_useProviders`,
+`experimental_useQuestionFormHost`, `experimental_useRpcKeyedQuery`, `experimental_useRpcMutation`,
+`experimental_useRpcQuery`, `experimental_useRpcRefresh`, `experimental_useServers`,
+`experimental_useSidebarNavigation`, `experimental_useSidebarNavigationSplit`,
+`experimental_useSidebarThreadSplit`, `experimental_useSidebarThreads`,
+`experimental_useTabVisible`, `experimental_useThread`, `experimental_useThreadActionRegistrations`,
+`experimental_useThreadActions`, `experimental_useThreadExtensionState`,
+`experimental_useThreadRequests`, `experimental_useThreadSearch`,
+`experimental_useThreadStorageFiles`, `experimental_useThreadTitleDisplayText`,
+`experimental_useTimelineViewport`, `experimental_validateMcpFormContent`, `useBbContext`,
+`useBbNavigate`, `useComposer`, `useComposers`, `useEnvironmentProviders`, `useRealtime`,
+`useRealtimeConnectionState`, `useRpc`, `useSdk`, `useSettings`, `useSidebarSplitLayout`,
+`useSidebarThreadDraft`, `useSidebarThreadDraftIds`, `useSidebarThreadRowStatus`,
+`useSidebarThreadRowStatuses`, `useSidebarThreadShortcut`
 
-## Type exports
+### Type exports
 
-- `ExperimentalRpcQueryState`
-- `ExperimentalRpcKeyedQueryState`
-- `ExperimentalRpcQueryOptions`
-- `ExperimentalRpcMutationOptions`, `ExperimentalRpcOptimisticCache`
-- `ExperimentalRpcMutationState`
+`BbContext`, `BbNavigate`, `BranchPickerProps`, `BranchesState`, `CheckoutState`,
+`CodeOverflowMode`, `ComposerAttachment`, `ComposerCustomization`, `ComposerDraft`,
+`ComposerDraftReplacement`, `ComposerDraftSnapshot`, `ComposerInsertOptions`, `ComposerInsertPart`,
+`ComposerMention`, `ComposerPlusMenuItem`, `ComposerRichTextSpec`, `ComposerSelection`,
+`ComposerSendMenuItem`, `ComposerSubmitOptions`, `DiffProps`, `DiffViewMode`,
+`ExperimentalAddProject`, `ExperimentalAppIcons`, `ExperimentalAppOverlayProps`,
+`ExperimentalAppOverlayRegistration`, `ExperimentalBadge`, `ExperimentalBadgeTone`,
+`ExperimentalClipboardContent`, `ExperimentalCodeFenceRendererProps`,
+`ExperimentalCodeFenceRendererRegistration`, `ExperimentalCodeFenceStatus`,
+`ExperimentalCollapsibleStackCardDismiss`, `ExperimentalCollapsibleStackCardProps`,
+`ExperimentalComposerAction`, `ExperimentalComposerActionContext`,
+`ExperimentalComposerAttachments`, `ExperimentalComposerClipboard`,
+`ExperimentalComposerCommandRegistration`, `ExperimentalComposerCommandSearch`,
+`ExperimentalComposerCommandSuggestion`, `ExperimentalComposerCommandSuggestionGroup`,
+`ExperimentalComposerCommandTrigger`, `ExperimentalComposerContribution`,
+`ExperimentalComposerContributions`, `ExperimentalComposerDecorationSource`,
+`ExperimentalComposerEditor`, `ExperimentalComposerEditorState`, `ExperimentalComposerEditorVoice`,
+`ExperimentalComposerHistory`, `ExperimentalComposerInput`, `ExperimentalComposerMentionSearch`,
+`ExperimentalComposerMentionSuggestion`, `ExperimentalComposerMentionSuggestionGroup`,
+`ExperimentalComposerMentionTarget`, `ExperimentalComposerMenuEntryProps`,
+`ExperimentalComposerMenuSelection`, `ExperimentalComposerPendingUpload`,
+`ExperimentalComposerPlusMenuContribution`, `ExperimentalComposerPopupContribution`,
+`ExperimentalComposerPopupProps`, `ExperimentalComposerPopupRegistration`,
+`ExperimentalComposerPromptAction`, `ExperimentalComposerProps`, `ExperimentalComposerRegistration`,
+`ExperimentalComposerRendererApi`, `ExperimentalComposerRootProps`,
+`ExperimentalComposerSearchQuery`, `ExperimentalComposerSendMenuContribution`,
+`ExperimentalComposerSubmission`, `ExperimentalComposerThreadLink`,
+`ExperimentalComposerThreadLinkTarget`, `ExperimentalComposerThreadLinks`,
+`ExperimentalComposerThreadRelation`, `ExperimentalComposerVoice`,
+`ExperimentalConversationOutline`, `ExperimentalConversationOutlineItem`,
+`ExperimentalDetailRowProps`, `ExperimentalDiffFileContent`, `ExperimentalDiffFullFileContents`,
+`ExperimentalDroppedThreadMention`, `ExperimentalEnvironment`, `ExperimentalEnvironmentHost`,
+`ExperimentalEnvironmentState`, `ExperimentalFailedVoiceRecording`,
+`ExperimentalFailedVoiceRecordingsProps`, `ExperimentalFileLinkProps`, `ExperimentalFileLocation`,
+`ExperimentalFileOpenOptions`, `ExperimentalFilePreviewFile`, `ExperimentalFilePreviewOptions`,
+`ExperimentalFilePreviewProps`, `ExperimentalFixedTabTargetContract`,
+`ExperimentalFixedTabTargetState`, `ExperimentalHapticKind`, `ExperimentalHomepageSectionInfo`,
+`ExperimentalHomepageSectionProps`, `ExperimentalIconProps`, `ExperimentalIconRegistration`,
+`ExperimentalImageLightboxProps`, `ExperimentalInfoListProps`, `ExperimentalInfoListRowProps`,
+`ExperimentalInfoSectionProps`, `ExperimentalLazyComponent`, `ExperimentalLiveFileTarget`,
+`ExperimentalMachineIconInput`, `ExperimentalMessageAction`, `ExperimentalMessageActionDataInput`,
+`ExperimentalMessageActionInvocation`, `ExperimentalMessageActionItemInput`,
+`ExperimentalMessageActionPlacement`, `ExperimentalMessageActionRunInput`,
+`ExperimentalMessageActionSelectionInput`, `ExperimentalMessageActionSurface`,
+`ExperimentalMessageClipboardPayload`, `ExperimentalMessageMetadataContext`,
+`ExperimentalMessageMetadataPlacement`, `ExperimentalMessageMetadataProps`,
+`ExperimentalMessageMetadataRegistration`, `ExperimentalOpenTabOptions`, `ExperimentalOwnTab`,
+`ExperimentalOwnTabPane`, `ExperimentalOwnTabTarget`, `ExperimentalPageBreadcrumb`,
+`ExperimentalPageTitle`, `ExperimentalPanelController`, `ExperimentalPanelTab`,
+`ExperimentalPanelTabDetail`, `ExperimentalPanelTabIconProps`, `ExperimentalPanelTabs`,
+`ExperimentalPermissionModePickerProps`, `ExperimentalPluginActionContext`,
+`ExperimentalPluginBrowserPage`, `ExperimentalPluginBrowserPageEvaluateOptions`,
+`ExperimentalPluginBrowserPageWorld`, `ExperimentalPluginBrowserToolbarActionProps`,
+`ExperimentalPluginBrowserToolbarActionRegistration`, `ExperimentalPluginFixedTabReference`,
+`ExperimentalPluginIconProps`, `ExperimentalPluginPanelPage`, `ExperimentalProjectPickerProps`,
+`ExperimentalPromptMentionClipboardPill`, `ExperimentalPromptMentionIconProps`,
+`ExperimentalPromptMentionPresentation`, `ExperimentalProviderIconProps`,
+`ExperimentalProviderModelPickerProps`, `ExperimentalProviderModelPickerRouting`,
+`ExperimentalProviderModelPickerValue`, `ExperimentalQuestionFormAction`,
+`ExperimentalQuestionFormHost`, `ExperimentalQuestionShortcut`, `ExperimentalRpcKeyedMethod`,
+`ExperimentalRpcKeyedQueryState`, `ExperimentalRpcKeyedValue`, `ExperimentalRpcMutationOptions`,
+`ExperimentalRpcMutationState`, `ExperimentalRpcOptimisticCache`, `ExperimentalRpcQueryOptions`,
+`ExperimentalRpcQueryState`, `ExperimentalSaveFileOutcome`, `ExperimentalSaveFileRequest`,
+`ExperimentalSearchPickerOptionsArgs`, `ExperimentalServer`, `ExperimentalServers`,
+`ExperimentalSettingsSection`, `ExperimentalSettingsTarget`, `ExperimentalShortcutHintProps`,
+`ExperimentalShortcutKeyEvent`, `ExperimentalShortcutPresentation`, `ExperimentalSidebarFooter`,
+`ExperimentalSidebarFooterActionContext`, `ExperimentalSidebarFooterActionRegistration`,
+`ExperimentalSidebarFooterDisclosureController`, `ExperimentalSidebarFooterDisclosureProps`,
+`ExperimentalSidebarFooterDisclosureRegistration`, `ExperimentalSidebarFooterItemBase`,
+`ExperimentalSidebarFooterItemRegistration`, `ExperimentalSidebarHeaderProps`,
+`ExperimentalSidebarNavigationAction`, `ExperimentalSidebarNavigationActions`,
+`ExperimentalSidebarNavigationActivationOptions`, `ExperimentalSidebarNavigationIcon`,
+`ExperimentalSidebarNavigationIconProps`, `ExperimentalSidebarNavigationItem`,
+`ExperimentalSidebarNavigationPlacement`, `ExperimentalSidebarNavigationProps`,
+`ExperimentalSidebarNavigationRegistration`, `ExperimentalSidebarNavigationShortcut`,
+`ExperimentalSidebarNavigationSplit`, `ExperimentalSidebarNavigationSplitOptions`,
+`ExperimentalSidebarNavigationState`, `ExperimentalSidebarNavigationTarget`,
+`ExperimentalTabContext`, `ExperimentalTabReference`, `ExperimentalTabRegistration`,
+`ExperimentalTabTargetReference`, `ExperimentalThread`, `ExperimentalThreadActionTabProps`,
+`ExperimentalThreadChatMessageAction`, `ExperimentalThreadComposerOverlayProps`,
+`ExperimentalThreadComposerOverlayRegistration`, `ExperimentalThreadContextCardProps`,
+`ExperimentalThreadContextCardRowProps`, `ExperimentalThreadContextCardRowRegistration`,
+`ExperimentalThreadContextCardSectionRegistration`, `ExperimentalThreadContextItemBanner`,
+`ExperimentalThreadContextItemCard`, `ExperimentalThreadContextItemRegistration`,
+`ExperimentalThreadContextSegmentInput`, `ExperimentalThreadContextSegmentProps`,
+`ExperimentalThreadContextSegmentReference`, `ExperimentalThreadContextSegmentRegistration`,
+`ExperimentalThreadDisplayTitleInput`, `ExperimentalThreadEnvironment`,
+`ExperimentalThreadHeaderLeadingProps`, `ExperimentalThreadHeaderLeadingRegistration`,
+`ExperimentalThreadHeaderRowProps`, `ExperimentalThreadHeaderRowRegistration`,
+`ExperimentalThreadHeaderTitleProps`, `ExperimentalThreadHeaderTitleRegistration`,
+`ExperimentalThreadHeaderTrailingProps`, `ExperimentalThreadHeaderTrailingRegistration`,
+`ExperimentalThreadInfoEnvironmentRowId`, `ExperimentalThreadInfoEnvironmentRowsProps`,
+`ExperimentalThreadInfoProps`, `ExperimentalThreadInfoRowRegistration`,
+`ExperimentalThreadInfoSectionRegistration`, `ExperimentalThreadRailOutlineProps`,
+`ExperimentalThreadRailOutlineRegistration`, `ExperimentalThreadRailProps`,
+`ExperimentalThreadRailRegistration`, `ExperimentalThreadRequests`,
+`ExperimentalThreadRowMetadataDataInput`, `ExperimentalThreadRowMetadataLineProps`,
+`ExperimentalThreadRowMetadataProps`, `ExperimentalThreadRowMetadataRegistration`,
+`ExperimentalThreadSearch`, `ExperimentalThreadSearchModeRegistration`,
+`ExperimentalThreadSearchModeSearch`, `ExperimentalThreadState`, `ExperimentalThreadStorageFile`,
+`ExperimentalThreadStorageFilesOptions`, `ExperimentalThreadStorageFilesState`,
+`ExperimentalThreadTabActionContext`, `ExperimentalThreadTabProps`,
+`ExperimentalThreadTitleTextProps`, `ExperimentalTimelineViewport`, `ExperimentalVoiceDelivery`,
+`ExperimentalVoiceInputButtonProps`, `ExperimentalVoiceInputTextareaProps`,
+`ExperimentalVoiceLevels`, `ExperimentalVoiceRecordingBarProps`, `ExperimentalWideBlockProps`,
+`FollowUpComposerProps`, `FollowUpRequest`, `JsonValue`, `MarkdownProps`, `McpElicitation`,
+`McpElicitationResponse`, `McpFormContent`, `McpFormField`, `McpFormValidation`,
+`NewThreadComposerProps`, `NewThreadRequest`, `PluginAppBuilder`, `PluginAppCommands`,
+`PluginAppComposer`, `PluginAppContentScripts`, `PluginAppDefinition`, `PluginAppSetup`,
+`PluginAppSlots`, `PluginBoundThreadAction`, `PluginBoundThreadsArea`, `PluginBrowserBbSdk`,
+`PluginCodeThemeData`, `PluginCodeThemeState`, `PluginCodeThemeTokenRule`, `PluginCommandContext`,
+`PluginCommandRegistration`, `PluginCommandShortcut`, `PluginComposerApi`, `PluginComposerMention`,
+`PluginComposerScope`, `PluginComposerTextEffect`, `PluginComposerThreadRowStatus`,
+`PluginContentScriptContext`, `PluginContentScriptDisposer`, `PluginContentScriptRegistration`,
+`PluginDiffRendererProps`, `PluginDiffRendererRegistration`, `PluginEnvironmentProvider`,
+`PluginEnvironmentProviderInputsChange`, `PluginEnvironmentProviderInputsProps`,
+`PluginEnvironmentProviderInputsRegistration`, `PluginEnvironmentProvidersState`,
+`PluginFileOpenerProps`, `PluginFileOpenerRegistration`, `PluginFileOpenerSource`,
+`PluginHomepageSectionProps`, `PluginHomepageSectionRegistration`,
+`PluginMachineProviderInputsChange`, `PluginMachineProviderInputsProps`,
+`PluginMachineProviderInputsRegistration`, `PluginMessageActionContext`,
+`PluginMessageActionRegistration`, `PluginMessageDirectiveMessage`,
+`PluginMessageDirectiveOpenWorkspaceFile`, `PluginMessageDirectiveProps`,
+`PluginMessageDirectiveRegistration`, `PluginNavPanelProps`, `PluginNavPanelRegistration`,
+`PluginNewThreadPanelActionContext`, `PluginNewThreadPanelActionRegistration`,
+`PluginNewThreadPanelProps`, `PluginPendingInteractionProps`,
+`PluginPendingInteractionRegistration`, `PluginPendingInteractionView`,
+`PluginProviderIconRegistration`, `PluginProvidersState`, `PluginRealtimeConnectionState`,
+`PluginRpcCallArgs`, `PluginRpcClient`, `PluginRpcContract`, `PluginRpcError`, `PluginRpcErrorCode`,
+`PluginRpcHandlers`, `PluginRpcIssuePathSegment`, `PluginRpcMethodContract`, `PluginRpcResult`,
+`PluginRpcValidationIssue`, `PluginSdkApp`, `PluginSettingsSectionProps`,
+`PluginSettingsSectionRegistration`, `PluginSettingsState`, `PluginSidebarFooterActionContext`,
+`PluginSidebarFooterActionProps`, `PluginSidebarFooterActionRegistration`, `PluginSidebarProject`,
+`PluginSidebarSection`, `PluginSidebarSplitLayout`, `PluginSidebarSplitPane`, `PluginSidebarThread`,
+`PluginSidebarThreadActivity`, `PluginSidebarThreadDraftState`, `PluginSidebarThreadIndicator`,
+`PluginSidebarThreadRowStatus`, `PluginSidebarThreadShortcut`, `PluginSidebarThreadSplit`,
+`PluginSidebarThreadSplitOptions`, `PluginSidebarThreadsState`, `PluginSourceCodeRendererProps`,
+`PluginSourceCodeRendererRegistration`, `PluginThreadAction`, `PluginThreadActionBulkItemInput`,
+`PluginThreadActionChoice`, `PluginThreadActionChoices`, `PluginThreadActionDataInput`,
+`PluginThreadActionEntry`, `PluginThreadActionItemInput`, `PluginThreadActionPlacement`,
+`PluginThreadActionRegistration`, `PluginThreadActionRegistrationInfo`,
+`PluginThreadActionRunInput`, `PluginThreadActionTarget`, `PluginThreadActionsContextMenuProps`,
+`PluginThreadActionsInlineItem`, `PluginThreadActionsMenuProps`, `PluginThreadActionsOptions`,
+`PluginThreadActionsTriggerProps`, `PluginThreadListProps`, `PluginThreadListRegistration`,
+`PluginThreadStatus`, `PluginThreadStatusGlyphProps`, `PluginThreadStatusInput`,
+`PluginThreadStatusThread`, `PluginThreadTitleProps`, `PluginTimelineRendererProps`,
+`PluginTimelineRendererRegistration`, `PluginTimelineRendererRow`, `PluginTimelineRowPresentation`,
+`PluginTimelineRowStatus`, `ReadonlyJsonValue`, `SourceCodeLineRange`, `SourceCodeProps`,
+`StandardSchemaV1`, `StandardSchemaV1InferInput`, `StandardSchemaV1InferOutput`,
+`StandardSchemaV1Issue`, `StandardSchemaV1Result`, `ThreadChatMessageReference`, `ThreadChatProps`,
+`UrlLinkProps`, `UseBranchesArgs`, `UseCheckoutStateArgs`
 
-- `ExperimentalAppIcons`
-- `ExperimentalIconRegistration`
-- `ExperimentalIconProps`
-- `ExperimentalProviderIconProps`
+## `@get-bb/plugin-sdk/next/app`
 
-- `PluginHomepageSectionProps`
-- `PluginSettingsSectionProps`
-- `ExperimentalAppOverlayProps`
-- `PluginNavPanelProps`
-- `PluginNewThreadPanelProps`
-- `PluginPendingInteractionView`
-- `PluginPendingInteractionProps`
-- `ExperimentalQuestionFormAction`
-- `ExperimentalQuestionFormHost`
-- `ExperimentalQuestionShortcut`
-- `BranchPickerProps`
-- `UseBranchesArgs`
-- `BranchesState`
-- `UseCheckoutStateArgs`
-- `CheckoutState`
-- `PluginEnvironmentProviderInputsChange`
-- `PluginEnvironmentProviderInputsProps`
-- `PluginEnvironmentProviderInputsRegistration`
-- `PluginMachineProviderInputsChange`
-- `PluginMachineProviderInputsProps`
-- `PluginMachineProviderInputsRegistration`
-- `PluginSidebarFooterActionProps`
-- `ExperimentalSidebarFooterDisclosureProps`
-- `PluginThreadListProps`
-- `ExperimentalThreadInfoProps`
-- `ExperimentalThreadEnvironment`
-- `ExperimentalThreadContextSegmentInput`
-- `ExperimentalThreadContextSegmentProps`
-- `ExperimentalThreadContextSegmentReference`
-- `ExperimentalThreadRowMetadataProps`
-- `ExperimentalThreadRowMetadataLineProps`
-- `ExperimentalInfoSectionProps`
-- `ExperimentalDetailRowProps`
-- `ExperimentalInfoListProps`
-- `ExperimentalInfoListRowProps`
-- `ExperimentalPluginBrowserToolbarActionProps`
-- `ExperimentalPluginBrowserPage`
-- `ExperimentalPluginBrowserPageEvaluateOptions`
-- `ExperimentalPluginBrowserPageWorld`
-- `PluginFileOpenerSource`
-- `PluginFileOpenerProps`
-- `CodeOverflowMode`
-- `DiffViewMode`
-- `SourceCodeLineRange`
-- `ExperimentalDiffFileContent`
-- `ExperimentalDiffFullFileContents`
-- `SourceCodeProps`
-- `DiffProps`
-- `PluginSourceCodeRendererProps`
-- `PluginDiffRendererProps`
-- `PluginMessageDirectiveMessage`
-- `PluginMessageDirectiveOpenWorkspaceFile`
-- `PluginMessageDirectiveProps`
-- `ExperimentalCodeFenceRendererProps`
-- `PluginHomepageSectionRegistration`
-- `PluginSettingsSectionRegistration`
-- `ExperimentalAppOverlayRegistration`
-- `ExperimentalFixedTabTargetContract`
-- `ExperimentalPluginFixedTabReference`
-- `PluginNavPanelRegistration`
-- `ExperimentalPageTitle`
-- `ExperimentalPageBreadcrumb`
-- `ExperimentalBadge`
-- `ExperimentalBadgeTone`
-- `PluginNewThreadPanelActionContext`
-- `PluginNewThreadPanelActionRegistration`
-- `PluginPendingInteractionRegistration`
-- `PluginSidebarFooterActionContext`
-- `PluginSidebarFooterActionRegistration`
-- `ExperimentalSidebarFooterActionContext`
-- `ExperimentalSidebarFooterItemBase`
-- `ExperimentalSidebarFooterActionRegistration`
-- `ExperimentalSidebarFooterDisclosureRegistration`
-- `ExperimentalSidebarFooterItemRegistration`
-- `ExperimentalSidebarFooterDisclosureController`
-- `ExperimentalSidebarFooter`
-- `PluginSidebarThreadIndicator`
-- `PluginSidebarThreadActivity`
-- `PluginSidebarThread`
-- `PluginSidebarProject`
-- `PluginSidebarSection`
-- `PluginSidebarThreadsState`
-- `PluginProvidersState`
-- `PluginCodeThemeTokenRule`
-- `PluginCodeThemeData`
-- `PluginCodeThemeState`
-- `ExperimentalServer`
-- `ExperimentalServers`
-- `ExperimentalClipboardContent`
-- `ExperimentalSaveFileRequest`
-- `ExperimentalSaveFileOutcome`
-- `PluginSidebarThreadDraftState`
-- `PluginSidebarThreadRowStatus`
-- `PluginSidebarThreadShortcut`
-- `PluginThreadTitleProps`
-- `PluginThreadStatusGlyphProps`
-- `PluginThreadStatusInput`
-- `PluginThreadStatusThread`
-- `PluginThreadStatus`
-- `PluginEnvironmentProvider`
-- `PluginEnvironmentProvidersState`
-- `PluginBoundThreadsArea`
-- `PluginBrowserBbSdk`
-- `ExperimentalThreadContextSegmentRegistration`
-- `ExperimentalThreadInfoRowRegistration`
-- `ExperimentalThreadRowMetadataRegistration`
-- `ExperimentalThreadInfoSectionRegistration`
-- `ExperimentalThreadContextCardRowRegistration`
-- `ExperimentalThreadContextCardSectionRegistration`
-- `ExperimentalThreadContextKind`
-- `ExperimentalThreadContextCardProps`
-- `ExperimentalThreadContextCardRowProps`
-- `ExperimentalThreadHeaderLeadingProps`
-- `ExperimentalThreadHeaderLeadingRegistration`
-- `ExperimentalThreadHeaderTrailingProps`
-- `ExperimentalThreadHeaderTrailingRegistration`
-- `ExperimentalThreadComposerOverlayProps`
-- `ExperimentalThreadComposerOverlayRegistration`
-- `ExperimentalOwnTab`
-- `ExperimentalOwnTabPane`
-- `ExperimentalOwnTabTarget`
-- `PluginThreadActionTarget`
-- `PluginThreadActionChoice`
-- `PluginThreadActionChoices`
-- `PluginThreadActionRunInput`
-- `PluginThreadAction`
-- `PluginThreadActionDataInput`
-- `PluginThreadActionItemInput`
-- `PluginThreadActionBulkItemInput`
-- `PluginThreadActionRegistration`
-- `PluginThreadActionPlacement`
-- `PluginBoundThreadAction`
-- `PluginThreadActionEntry`
-- `PluginThreadActionRegistrationInfo`
-- `PluginThreadActionsOptions`
-- `PluginThreadActionsInlineItem`
-- `PluginThreadActionsTriggerProps`
-- `PluginThreadActionsMenuProps`
-- `PluginThreadActionsContextMenuProps`
-- `ExperimentalPluginBrowserToolbarActionRegistration`
-- `PluginSidebarSplitPane`
-- `PluginSidebarSplitLayout`
-- `PluginSidebarThreadSplit`
-- `PluginSidebarThreadSplitOptions`
-- `PluginThreadListRegistration`
-- `ExperimentalSidebarNavigationShortcut`
-- `ExperimentalSidebarNavigationAction`
-- `ExperimentalSidebarNavigationIcon`
-- `ExperimentalSidebarNavigationItem`
-- `ExperimentalSidebarNavigationActivationOptions`
-- `ExperimentalSidebarNavigationTarget`
-- `ExperimentalSidebarNavigationActions`
-- `ExperimentalSidebarNavigationState`
-- `ExperimentalSidebarNavigationSplit`
-- `ExperimentalSidebarNavigationSplitOptions`
-- `ExperimentalSidebarNavigationIconProps`
-- `ExperimentalSidebarNavigationPlacement`
-- `ExperimentalSidebarNavigationProps`
-- `ExperimentalSidebarNavigationRegistration`
-- `ExperimentalSidebarHeaderProps`
-- `PluginFileOpenerRegistration`
-- `PluginSourceCodeRendererRegistration`
-- `PluginDiffRendererRegistration`
-- `PluginMessageDirectiveRegistration`
-- `ExperimentalCodeFenceRendererRegistration`
-- `ExperimentalCodeFenceStatus`
-- `ThreadChatMessageReference`
-- `PluginMessageActionContext`
-- `PluginMessageActionRegistration`
-- `ExperimentalMessageMetadataContext`
-- `ExperimentalMessageMetadataPlacement`
-- `ExperimentalMessageMetadataProps`
-- `ExperimentalMessageMetadataRegistration`
-- `PluginAppCommands`
-- `PluginCommandContext`
-- `PluginCommandShortcut`
-- `PluginCommandRegistration`
-- `ExperimentalComposerCommandRegistration`
-- `PluginProviderIconRegistration`
-- `PluginTimelineRowPresentation`
-- `PluginTimelineRowStatus`
-- `PluginTimelineRendererRow`
-- `PluginTimelineRendererProps`
-- `PluginTimelineRendererRegistration`
-- `PluginAppSlots`
-- `PluginAppComposer`
-- `PluginContentScriptContext`
-- `PluginContentScriptDisposer`
-- `PluginContentScriptRegistration`
-- `PluginAppContentScripts`
-- `PluginAppBuilder`
-- `PluginAppSetup`
-- `PluginAppDefinition`
-- `PluginRpcClient`
-- `PluginSettingsState`
-- `PluginRealtimeConnectionState`
-- `PluginComposerScope`
-- `ComposerCustomization`
-- `ExperimentalComposerPopupRegistration`
-- `ComposerPlusMenuItem`
-- `ComposerSendMenuItem`
-- `ComposerSubmitOptions`
-- `ComposerSelection`
-- `ExperimentalComposerProps`
-- `ExperimentalComposerRegistration`
-- `ExperimentalComposerSubmission`
-- `ExperimentalComposerAction`
-- `ExperimentalComposerSubmitOptions`
-- `ExperimentalComposerSelection`
-- `ExperimentalComposerCommandTrigger`
-- `ExperimentalComposerSearchQuery`
-- `ExperimentalComposerThreadRelation`
-- `ExperimentalComposerMentionSuggestion`
-- `ExperimentalComposerMentionSuggestionGroup`
-- `ExperimentalComposerMentionSearch`
-- `ExperimentalComposerCommandSuggestion`
-- `ExperimentalComposerCommandSuggestionGroup`
-- `ExperimentalComposerCommandSearch`
-- `ExperimentalComposerPendingUpload`
-- `ExperimentalComposerAttachments`
-- `ExperimentalComposerHistory`
-- `ExperimentalVoiceDelivery`
-- `ExperimentalFailedVoiceRecording`
-- `ExperimentalComposerVoice`
-- `ExperimentalComposerPromptAction`
-- `ExperimentalComposerInput`
-- `ExperimentalComposerThreadLinks`
-- `ExperimentalComposerClipboard`
-- `ExperimentalComposerView`
-- `ExperimentalComposerContribution`
-- `ExperimentalComposerPlusMenuContribution`
-- `ExperimentalComposerSendMenuContribution`
-- `ExperimentalComposerPopupContribution`
-- `ExperimentalComposerDecorationSource`
-- `ExperimentalComposerEditorState`
-- `ExperimentalComposerEditor`
-- `ExperimentalComposerEditorVoice`
-- `ExperimentalComposerRootProps`
-- `ExperimentalComposerThreadLinkTarget`
-- `ExperimentalComposerThreadLink`
-- `ExperimentalDroppedThreadMention`
-- `ExperimentalShortcutPresentation`
-- `ExperimentalMessageClipboardPayload`
-- `ExperimentalComposerRendererApi`
-- `ExperimentalComposerContributions`
-- `ExperimentalComposerPopupProps`
-- `ExperimentalComposerMenuSelection`
-- `ExperimentalComposerMenuEntryProps`
-- `ExperimentalVoiceInputButtonProps`
-- `ExperimentalVoiceRecordingBarProps`
-- `ExperimentalFailedVoiceRecordingsProps`
-- `ExperimentalShortcutHintProps`
-- `ExperimentalProjectPickerProps`
-- `ExperimentalHomepageSectionInfo`
-- `ExperimentalHomepageSectionProps`
-- `ExperimentalAddProject`
-- `ExperimentalThreadSearch`
-- `ExperimentalImageLightboxProps`
-- `ExperimentalPromptMentionIconProps`
-- `ExperimentalPromptMentionPresentation`
-- `ExperimentalPromptMentionClipboardPill`
-- `ExperimentalPluginIconProps`
-- `ExperimentalThreadTitleTextProps`
-- `ComposerRichTextSpec`
-- `ComposerDraft`
-- `ComposerDraftSnapshot`
-- `ComposerDraftReplacement`
-- `ComposerAttachment`
-- `ComposerMention`
-- `ExperimentalComposerMentionTarget`
-- `ComposerInsertPart`
-- `ComposerInsertOptions`
-- `PluginComposerTextEffect`
-- `PluginComposerThreadRowStatus`
-- `PluginComposerMention`
-- `PluginComposerApi`
-- `ThreadChatMessageAction`
-- `ThreadChatProps`
-- `ExperimentalProviderModelPickerValue`
-- `ExperimentalProviderModelPickerRouting`
-- `ExperimentalProviderModelPickerProps`
-- `ExperimentalPermissionModePickerProps`
-- `NewThreadRequest`
-- `NewThreadComposerProps`
-- `ExperimentalVoiceInputTextareaProps`
-- `MarkdownProps`
-- `UrlLinkProps`
-- `ExperimentalLiveFileTarget`
-- `ExperimentalFileLocation`
-- `ExperimentalFileOpenOptions`
-- `ExperimentalFileLinkProps`
-- `ExperimentalFixedTabTargetState`
-- `ExperimentalTabRegistration`
-- `ExperimentalTabContext`
-- `ExperimentalTabReference`
-- `ExperimentalOpenTabOptions`
-- `ExperimentalTabTargetReference`
-- `ExperimentalThreadActionTabProps`
-- `ExperimentalThreadTabProps`
-- `ExperimentalThreadTabActionContext`
-- `ExperimentalPanelController`
-- `ExperimentalPanelTab`
-- `ExperimentalPanelTabDetail`
-- `ExperimentalPanelTabs`
-- `ExperimentalPanelTabIconProps`
-- `BbContext`
-- `BbNavigate`
-- `PluginSdkApp`
-- `JsonValue`
-- `ReadonlyJsonValue`
-- `PluginRpcCallArgs`
-- `PluginRpcContract`
-- `PluginRpcError`
-- `PluginRpcErrorCode`
-- `PluginRpcHandlers`
-- `PluginRpcIssuePathSegment`
-- `PluginRpcMethodContract`
-- `PluginRpcResult`
-- `PluginRpcValidationIssue`
-- `StandardSchemaV1`
-- `StandardSchemaV1InferInput`
-- `StandardSchemaV1InferOutput`
-- `StandardSchemaV1Issue`
-- `StandardSchemaV1Result`
+### Runtime values
 
-## Live RPC client types
+`appOverlay`, `codeFenceRenderer`, `command`, `composer`, `composerCommand`,
+`composerCustomization`, `defineInteraction`, `defineSlot`, `dialogs`, `fileOpener`,
+`homepageSection`, `interactions`, `mentions`, `messageDirective`, `navigate`, `navigation`,
+`settingsSection`, `sidebar`, `sidebarFooter`, `tab`, `threadAction`, `threadContextItem`,
+`threadInfoRow`, `threadInfoSection`, `threadRowMetadata`
 
-- `ExperimentalRpcKeyedMethod`, `ExperimentalRpcKeyedValue`
-- `experimental_PluginRpcCallError`
+### Type exports
 
-The keyed method and row types are inferred from the `contract` option.
-Read-state and error behavior is documented in [Frontend hooks and UI](frontend-hooks-and-ui.md).
+`AppOutlet`, `AppSlots`, `CodeFenceRendererProps`, `CommandContext`, `CommandRegistration`,
+`ComposerCommandRegistration`, `ComposerCustomization`, `ComposerTarget`, `FileOpenerProps`,
+`FileOpenerRegistration`, `FileOpenerSource`, `Interaction`, `InteractionOptions`,
+`InteractionProps`, `InteractionResult`, `Interactions`, `MentionContext`, `MentionProvider`,
+`MentionSearch`, `Mentions`, `MessageDirectiveProps`, `SidebarFooterAction`,
+`SidebarFooterController`, `SidebarFooterDisclosureProps`, `Slot`, `ThreadActionDataInput`,
+`ThreadActionRegistration`
 
-## Context-scoped tabs
+## `@get-bb/plugin-sdk/next/react`
 
-For `app.slots.experimental_tab`, `ExperimentalTabRegistration`,
-`ExperimentalTabReference`, `ExperimentalTabContext`, and
-`experimental_useAppPanel().openTab`, see
-[Thread side-panel tabs in the Plugin Guide](https://getbb.app/plugin-guide#surface-thread-panel).
-Source upgrades are in [Tab API migration](frontend-registration.md#tab-api-migration).
+### Runtime values
+
+`createContextHook`, `useObserve`, `usePluginContext`, `useService`

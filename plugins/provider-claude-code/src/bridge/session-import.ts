@@ -202,6 +202,7 @@ export function splitClaudeTranscript(
         translator: createClaudeDeltaTranslator({
           ...(cwd !== null ? { cwd } : {}),
           sandboxEnabled: false,
+          commandDescriptionsEnabled: false,
         }),
       };
       continue;

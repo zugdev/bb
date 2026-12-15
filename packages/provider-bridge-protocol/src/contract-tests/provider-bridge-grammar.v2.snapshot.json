@@ -122,7 +122,8 @@
       "summary": "optional",
       "details": "optional",
       "category": "optional",
-      "vouchedTurn": "optional"
+      "vouchedTurn": "optional",
+      "mcpSignIn": "optional"
     },
     "session.ended": {
       "kind": "required"
@@ -201,12 +202,15 @@
       "usage": "optional",
       "summary": "optional",
       "error": "optional",
-      "outputFile": "optional"
+      "outputFile": "optional",
+      "script": "optional",
+      "stoppable": "optional"
     },
     "command": {
       "type": "required",
       "command": "required",
       "cwd": "required",
+      "description": "optional",
       "aggregatedOutput": "optional",
       "exitCode": "optional",
       "durationMs": "optional"
@@ -308,7 +312,8 @@
     "steerMode": "default",
     "skills": "default",
     "commands": "default",
-    "sessions": "default"
+    "sessions": "default",
+    "mcpServers": "default"
   },
   "recoveryNotification": {
     "threadId": "optional",
@@ -328,6 +333,7 @@
     "sessions/read",
     "skills/configure",
     "thread/archive",
+    "thread/backgroundTask/stop",
     "thread/discard",
     "thread/fork",
     "thread/goal/clear",
@@ -341,6 +347,7 @@
   ],
   "notificationMethods": [
     "error",
+    "notifications/cancelled",
     "provider/raw",
     "provider/recovery",
     "session/replaced",

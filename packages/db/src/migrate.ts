@@ -1280,6 +1280,81 @@ function restoreStagedThreadStorageDeletedAtColumn(db: DbConnection): void {
   );
 }
 
+const RETIRED_FORK_THREAD_COLUMN_MIGRATION_WHENS = [
+  1793726477395, 1794210444594, 1794894743735, 1794932106600,
+] as const;
+const STAGED_FORK_THREAD_COLUMNS_TABLE = "_bb_fork_thread_columns_pending";
+
+function stageRetiredForkThreadColumns(db: DbConnection): void {
+  if (
+    !tableExists(db, "__drizzle_migrations") ||
+    !tableExists(db, "threads") ||
+    tableExists(db, STAGED_FORK_THREAD_COLUMNS_TABLE)
+  ) {
+    return;
+  }
+  const appliedCreatedAts = readAppliedMigrationCreatedAts(db);
+  if (
+    !RETIRED_FORK_THREAD_COLUMN_MIGRATION_WHENS.some((when) =>
+      appliedCreatedAts.has(when),
+    )
+  ) {
+    return;
+  }
+  const forkColumns = (
+    ["last_user_message_at", "snoozed_until", "incognito"] as const
+  ).filter((column) => columnExists(db, "threads", column));
+  const selectedValue = (column: (typeof forkColumns)[number]): string =>
+    forkColumns.includes(column) ? column : "NULL";
+
+  const stage = db.$client.transaction(() => {
+    db.$client.exec(`
+      CREATE TABLE ${STAGED_FORK_THREAD_COLUMNS_TABLE} (
+        id TEXT PRIMARY KEY NOT NULL,
+        last_user_message_at INTEGER,
+        snoozed_until INTEGER,
+        incognito INTEGER
+      );
+      INSERT INTO ${STAGED_FORK_THREAD_COLUMNS_TABLE} (id, last_user_message_at, snoozed_until, incognito)
+      SELECT id, ${selectedValue("last_user_message_at")}, ${selectedValue("snoozed_until")}, ${selectedValue("incognito")}
+      FROM threads;
+    `);
+    for (const column of forkColumns) {
+      db.$client.exec(`ALTER TABLE threads DROP COLUMN ${column}`);
+    }
+    db.$client
+      .prepare(
+        `DELETE FROM __drizzle_migrations WHERE created_at IN (${RETIRED_FORK_THREAD_COLUMN_MIGRATION_WHENS.map(() => "?").join(", ")})`,
+      )
+      .run(...RETIRED_FORK_THREAD_COLUMN_MIGRATION_WHENS);
+  });
+  stage();
+}
+
+function restoreStagedForkThreadColumns(db: DbConnection): void {
+  if (
+    !tableExists(db, STAGED_FORK_THREAD_COLUMNS_TABLE) ||
+    !columnExists(db, "threads", "last_user_message_at") ||
+    !columnExists(db, "threads", "snoozed_until") ||
+    !columnExists(db, "threads", "incognito")
+  ) {
+    return;
+  }
+  const restore = db.$client.transaction(() => {
+    db.$client.exec(`
+      UPDATE threads
+      SET
+        last_user_message_at = COALESCE(staged.last_user_message_at, threads.last_user_message_at),
+        snoozed_until = staged.snoozed_until,
+        incognito = COALESCE(staged.incognito, threads.incognito)
+      FROM ${STAGED_FORK_THREAD_COLUMNS_TABLE} AS staged
+      WHERE staged.id = threads.id;
+      DROP TABLE ${STAGED_FORK_THREAD_COLUMNS_TABLE};
+    `);
+  });
+  restore();
+}
+
 function seedKeepAwakePluginConfiguration(db: DbConnection): void {
   if (
     !tableExists(db, "app_settings") ||
@@ -1453,12 +1528,14 @@ export function migrate(db: DbConnection, options: MigrateOptions = {}): void {
     );
     const stagedThreadStorageDeletedAt =
       stageExistingThreadStorageDeletedAtColumn(db, migrationsFolder);
+    stageRetiredForkThreadColumns(db);
     try {
       drizzleMigrate(db, { migrationsFolder });
     } finally {
       if (stagedConnectMachineId) restoreStagedConnectMachineIdColumn(db);
       if (stagedThreadStorageDeletedAt)
         restoreStagedThreadStorageDeletedAtColumn(db);
+      restoreStagedForkThreadColumns(db);
     }
     applyReorderedCleanupMigrations(db, migrationsFolder);
     seedKeepAwakePluginConfiguration(db);

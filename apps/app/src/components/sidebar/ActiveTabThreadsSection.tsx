@@ -10,7 +10,7 @@ import {
 import { listPanes } from "@/lib/split-layout";
 import { splitLayoutAtom } from "@/lib/split-layout/atoms";
 import { isOwnedTab, splitTabsAtom } from "@/lib/split-layout/tabs";
-import { getThreadRoutePath, PINNED_TAB_ROUTE_PATH } from "@/lib/route-paths";
+import { getThreadLocationPath, PINNED_TAB_ROUTE_PATH } from "@/lib/route-paths";
 import { getThreadDisplayTitle } from "@/lib/thread-title";
 import { useDefaultRequestRename } from "@/lib/thread-actions/thread-action-registry";
 import { threadDot } from "@/components/thread/thread-dot";
@@ -65,7 +65,7 @@ export function ActiveTabThreadsSection({
                 pane.paneId === focusedPaneId && "bg-sidebar-accent",
               )}
               onClick={() => {
-                navigate(getThreadRoutePath(content));
+                navigate(getThreadLocationPath(content));
                 onNavigate();
               }}
               onDoubleClick={() => requestRename(content.threadId)}

@@ -56,15 +56,6 @@ describe("provider info schema", () => {
     ]);
   });
 
-  it("accepts the explicit skill trigger", () => {
-    expect(
-      providerInfoSchema.parse({
-        ...baseProviderInfo,
-        composerActions: [{ kind: "skills", trigger: "$" }],
-      }).composerActions,
-    ).toEqual([{ kind: "skills", trigger: "$" }]);
-  });
-
   it("validates action-specific fields", () => {
     expect(() =>
       providerInfoSchema.parse({

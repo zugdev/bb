@@ -3,21 +3,31 @@ import type { ExperimentalThreadSearchModeSearch } from "@get-bb/plugin-sdk/app"
 import type { ExperimentalThreadSearchModeSlot } from "@/lib/plugin-slots";
 import { PluginSlotMount } from "@/components/plugin/PluginSlotMount";
 
-function SearchHookSource({
-  useSearch,
-  searchRef,
-}: {
-  useSearch: ExperimentalThreadSearchModeSlot["useSearch"];
+type SearchHookSourceProps = {
   searchRef: RefObject<ExperimentalThreadSearchModeSearch | null>;
-}) {
-  const search = useSearch();
-  useLayoutEffect(() => {
-    searchRef.current = search;
-    return () => {
-      searchRef.current = null;
-    };
-  }, [search, searchRef]);
-  return null;
+};
+
+const searchHookSources = new WeakMap<
+  ExperimentalThreadSearchModeSlot,
+  { Source: (props: SearchHookSourceProps) => null }
+>();
+
+function searchHookSource(mode: ExperimentalThreadSearchModeSlot) {
+  const existing = searchHookSources.get(mode);
+  if (existing !== undefined) return existing;
+  function SearchHookSource({ searchRef }: SearchHookSourceProps) {
+    const search = mode.useSearch();
+    useLayoutEffect(() => {
+      searchRef.current = search;
+      return () => {
+        searchRef.current = null;
+      };
+    }, [search, searchRef]);
+    return null;
+  }
+  const host = { Source: SearchHookSource };
+  searchHookSources.set(mode, host);
+  return host;
 }
 
 export function threadSearchModeKey(mode: ExperimentalThreadSearchModeSlot) {
@@ -31,6 +41,7 @@ export function ThreadSearchModeSource({
   mode: ExperimentalThreadSearchModeSlot;
   searchRef: RefObject<ExperimentalThreadSearchModeSearch | null>;
 }) {
+  const host = searchHookSource(mode);
   return (
     <PluginSlotMount
       key={`${threadSearchModeKey(mode)}/${mode.generation}`}
@@ -39,7 +50,7 @@ export function ThreadSearchModeSource({
       slotId={mode.id}
       crashFallback={null}
     >
-      <SearchHookSource useSearch={mode.useSearch} searchRef={searchRef} />
+      <host.Source searchRef={searchRef} />
     </PluginSlotMount>
   );
 }

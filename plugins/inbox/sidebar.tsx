@@ -16,7 +16,7 @@ import { cn } from "@bb/shared-ui/lib/utils";
 import { CHROME_SECTION_LABEL_CLASS } from "@bb/shared-ui/chrome-style-tokens";
 import { formatCompactRelativeTime } from "@bb/shared-ui/info-list-row";
 import {
-  actionTarget,
+  useActionTarget,
   ARCHIVE_ACTION_KEYS,
   INBOX_PANEL_PATH,
   InboxProjectLabel,
@@ -35,6 +35,7 @@ import {
   type ThreadDescendants,
   type ThreadDot,
 } from "./queue";
+import { ActivityMotion } from "@/components/ui/activity-motion";
 
 interface InboxSectionSpec {
   key: keyof InboxSections;
@@ -73,11 +74,9 @@ function ThreadStatusDot({ dot }: { dot: ThreadDot | null }) {
       className="relative inline-flex size-2 shrink-0"
     >
       {dot === "working" ? (
-        <span
-          className={cn(
-            "absolute inset-0 animate-ping rounded-full opacity-60 motion-reduce:animate-none",
-            className,
-          )}
+        <ActivityMotion
+          motion="pulse"
+          className={cn("absolute inset-0 rounded-full opacity-60", className)}
         />
       ) : null}
       <span className={cn("relative size-2 rounded-full", className)} />
@@ -442,7 +441,7 @@ function InboxRow({
   dot: ThreadDot | null;
   onOpen: (event: MouseEvent) => void;
 }) {
-  const target = useMemo(() => actionTarget(thread), [thread]);
+  const target = useActionTarget(thread);
   return (
     <li className="group relative pointer-coarse:flex pointer-coarse:items-center">
       <button

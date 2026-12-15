@@ -9,14 +9,14 @@ import {
   type ThreadDot,
   type ThreadDescendants,
 } from "@/components/thread/thread-dot";
+import { ActivityMotion } from "@bb/shared-ui/activity-motion";
 
-const STATUS_DOTS: Record<ThreadDot, { className: string; label: string }> =
-  {
-    working: { className: "bg-muted-foreground", label: "Working" },
-    done: { className: "bg-success", label: "Finished, unread" },
-    waiting: { className: "bg-warning", label: "Waiting for you" },
-    failed: { className: "bg-destructive", label: "Failed" },
-  };
+const STATUS_DOTS: Record<ThreadDot, { className: string; label: string }> = {
+  working: { className: "bg-muted-foreground", label: "Working" },
+  done: { className: "bg-success", label: "Finished, unread" },
+  waiting: { className: "bg-warning", label: "Waiting for you" },
+  failed: { className: "bg-destructive", label: "Failed" },
+};
 
 const DOT_PRIORITY: readonly ThreadDot[] = [
   "waiting",
@@ -47,9 +47,10 @@ export function ThreadStatusDot({
       className={cn("relative inline-flex size-2 shrink-0", className)}
     >
       {dot === "working" ? (
-        <span
+        <ActivityMotion
+          motion="pulse"
           className={cn(
-            "absolute inset-0 animate-ping rounded-full opacity-60 motion-reduce:animate-none",
+            "absolute inset-0 rounded-full opacity-60",
             colorClassName,
           )}
         />

@@ -10,12 +10,14 @@ export {
   safeAreaInsetsSchema,
   type BridgeServer,
   type NativeCapability,
+  type NativeDeviceAccessMode,
   type NativeShellHandshake,
   type SafeAreaInsets,
 } from "./handshake.js";
 export {
   type HapticKind,
   type NativeScreen,
+  type PageCapability,
   parsePageToShellMessage,
   type BridgeSharePayload,
   type PageToShellMessage,

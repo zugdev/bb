@@ -22,7 +22,7 @@ export const NODE_ESM_REQUIRE_BANNER = [
 ].join("\n");
 
 export const PLUGIN_TOOLCHAIN_PINS = {
-  esbuild: "0.28.1",
+  esbuild: "0.28.2",
   "@tailwindcss/node": "4.3.0",
   "@tailwindcss/oxide": "4.3.0",
   tailwindcss: "4.3.0",
@@ -33,6 +33,31 @@ export interface PluginBuildToolchain {
   tailwindNode: string;
   tailwindOxide: string;
   tailwindCssDir: string;
+}
+
+interface NpmCli {
+  node: string;
+  cli: string;
+}
+
+function resolveNpmCli(): NpmCli {
+  try {
+    return { node: process.execPath, cli: hostToolchain.bundledNpmCli() };
+  } catch (error) {
+    if (!(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "MODULE_NOT_FOUND"
+    ))
+      throw error;
+  }
+  const installed = hostToolchain.npmCli();
+  if (installed === null) {
+    throw new Error(
+      "could not find npm to install the plugin build toolchain; put npm on PATH",
+    );
+  }
+  return installed;
 }
 
 function pinKey(): string {
@@ -152,6 +177,7 @@ export async function resolvePluginBuildToolchain(
     if (cached !== null) return cached;
   }
 
+  const npm = resolveNpmCli();
   options?.onFetchStart?.();
   const startedAt = Date.now();
   const staging = `${dir}.staging-${randomUUID()}`;
@@ -162,9 +188,9 @@ export async function resolvePluginBuildToolchain(
       `${JSON.stringify({ name: "bb-plugin-toolchain", private: true, version: "0.0.0" }, null, 2)}\n`,
     );
     await run(
-      process.execPath,
+      npm.node,
       [
-        hostToolchain.bundledNpmCli(),
+        npm.cli,
         "install",
         "--prefix",
         staging,

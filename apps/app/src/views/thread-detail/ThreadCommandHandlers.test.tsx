@@ -3,24 +3,29 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import { createStore, Provider } from "jotai";
 import type { Thread } from "@bb/domain";
-import { makeThread as makeThreadFixture } from "@bb/test-helpers/domain-fixtures";
+import {
+  makeThread as makeThreadFixture,
+  makeThreadListEntry,
+} from "@bb/test-helpers/domain-fixtures";
 import { defaultAppSettings } from "@bb/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppCommandProvider } from "@/components/commands/AppCommandProvider";
 import { PaneContext, type PaneContextValue } from "./PaneContext";
 import { threadQueryKey } from "@/hooks/queries/query-keys";
 import { CORE_THREAD_ACTIONS } from "@/lib/thread-actions/core-thread-actions";
-import { toThreadActionTarget } from "@/lib/thread-actions/thread-action-target";
 import {
   ThreadActionCollectors,
   resetThreadActionRegistryForTest,
 } from "@/lib/thread-actions/thread-action-registry";
 import { PaneThreadActionCommandHandler } from "./PaneThreadActionCommandHandler";
+import { threadRequestsAtom } from "@/lib/thread-requests";
+import { holdSidebarThreads } from "@/test/fixtures/related-threads";
 
-const mocks = vi.hoisted(() => ({
-  requestArchiveThreads: vi.fn<(threads: readonly Thread[]) => void>(),
-  requestDeleteThreads: vi.fn(),
+const threadRequests = vi.hoisted(() => ({
+  requestArchive: vi.fn(async (_threadIds: readonly string[]) => {}),
+  requestDelete: vi.fn(async (_threadIds: readonly string[]) => {}),
 }));
 const sdkThreads = vi.hoisted(() => ({
   pin: vi.fn(),
@@ -72,15 +77,12 @@ vi.mock("@/components/sidebar/threadListProvider", async (importOriginal) => ({
   useShowsBundledThreadList: () => threadListState.showsBundledList,
 }));
 
-vi.mock("@/components/thread/ThreadActionsProvider", () => ({
-  useThreadActions: () => mocks,
-}));
-
 vi.mock("@/hooks/queries/system-queries", () => ({
   useSystemConfig: () => ({
     data: {
       generalSettings: defaultAppSettings,
       keybindings: testState.keybindings,
+      experiments: { sidebarPagination: false },
     },
   }),
 }));
@@ -141,38 +143,42 @@ function SplitHandlers({
   for (const thread of [firstPaneThread, secondThread]) {
     queryClient.setQueryData(threadQueryKey(thread.id), thread);
   }
+  holdSidebarThreads(
+    queryClient,
+    [firstPaneThread, secondThread].map((thread) =>
+      makeThreadListEntry(thread),
+    ),
+  );
   return (
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <ThreadActionCollectors
-          coreRegistrations={CORE_THREAD_ACTIONS}
-          requestRename={() => {}}
-        />
-        <AppCommandProvider>
-          <PaneContext.Provider
-            value={paneContext(
-              "pane-first",
-              focusedThreadId === firstPaneThread.id,
-              requestFocus && (() => requestFocus("pane-first")),
-            )}
-          >
-            <PaneThreadActionCommandHandler
-              thread={toThreadActionTarget(firstPaneThread, null)}
-            />
-          </PaneContext.Provider>
-          <PaneContext.Provider
-            value={paneContext(
-              "pane-second",
-              focusedThreadId === secondThread.id,
-              requestFocus && (() => requestFocus("pane-second")),
-            )}
-          >
-            <PaneThreadActionCommandHandler
-              thread={toThreadActionTarget(secondThread, null)}
-            />
-          </PaneContext.Provider>
-        </AppCommandProvider>
-      </MemoryRouter>
+      <Provider store={store}>
+        <MemoryRouter>
+          <ThreadActionCollectors
+            coreRegistrations={CORE_THREAD_ACTIONS}
+            requestRename={() => {}}
+          />
+          <AppCommandProvider>
+            <PaneContext.Provider
+              value={paneContext(
+                "pane-first",
+                focusedThreadId === firstPaneThread.id,
+                requestFocus && (() => requestFocus("pane-first")),
+              )}
+            >
+              <PaneThreadActionCommandHandler thread={firstPaneThread} />
+            </PaneContext.Provider>
+            <PaneContext.Provider
+              value={paneContext(
+                "pane-second",
+                focusedThreadId === secondThread.id,
+                requestFocus && (() => requestFocus("pane-second")),
+              )}
+            >
+              <PaneThreadActionCommandHandler thread={secondThread} />
+            </PaneContext.Provider>
+          </AppCommandProvider>
+        </MemoryRouter>
+      </Provider>
     </QueryClientProvider>
   );
 }
@@ -191,9 +197,9 @@ const PANE_COMMANDS = [
     command: "thread.archive",
     letter: "A",
     targets: () =>
-      mocks.requestArchiveThreads.mock.calls.flatMap(([threads]) =>
-        threads.map((thread) => thread.id),
-      ),
+      threadRequests.requestArchive.mock.calls.flatMap(([threadIds]) => [
+        ...threadIds,
+      ]),
   },
   {
     command: "thread.pin",
@@ -208,7 +214,11 @@ const PANE_COMMANDS = [
   },
 ] as const;
 
+let store: ReturnType<typeof createStore>;
+
 beforeEach(() => {
+  store = createStore();
+  store.set(threadRequestsAtom, threadRequests);
   sdkThreads.pin.mockImplementation(async ({ threadId }) => ({
     ...makeThread(threadId, threadId),
     pinnedAt: 9,
@@ -287,7 +297,7 @@ describe("pane thread action command handler", () => {
     pressShortcut("A");
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(mocks.requestArchiveThreads).not.toHaveBeenCalled();
+    expect(threadRequests.requestArchive).not.toHaveBeenCalled();
   });
 
   it("focuses an unfocused thread pane and archives it when no thread pane is focused", async () => {
@@ -299,11 +309,11 @@ describe("pane thread action command handler", () => {
     pressShortcut("A");
 
     await waitFor(() =>
-      expect(mocks.requestArchiveThreads).toHaveBeenCalledTimes(1),
+      expect(threadRequests.requestArchive).toHaveBeenCalledTimes(1),
     );
     const [paneId] = requestFocus.mock.calls[0] ?? [];
-    const [archived] = mocks.requestArchiveThreads.mock.calls[0] ?? [];
-    expect(archived?.map((thread) => thread.id)).toEqual([
+    const [archived] = threadRequests.requestArchive.mock.calls[0] ?? [];
+    expect(archived).toEqual([
       paneId === "pane-first" ? firstThread.id : secondThread.id,
     ]);
   });
@@ -322,7 +332,7 @@ describe("pane thread action command handler", () => {
     pressShortcut("A");
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(mocks.requestArchiveThreads).not.toHaveBeenCalled();
+    expect(threadRequests.requestArchive).not.toHaveBeenCalled();
     expect(requestFocus).not.toHaveBeenCalled();
   });
 });

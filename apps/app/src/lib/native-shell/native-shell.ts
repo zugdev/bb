@@ -11,6 +11,7 @@ import {
   type NativeScreen,
   type NativeCapability,
   type NativeShellHandshake,
+  type PageCapability,
   type SafeAreaInsets,
   type ShellToPageEvent,
 } from "@bb/mobile-bridge";
@@ -68,7 +69,7 @@ function pickHandshakeFields(bridge: NativeBridgeGlobal): unknown {
     safeArea: source.safeArea,
     capabilities: source.capabilities,
     nativeDownloads: source.nativeDownloads,
-    voiceRecording: source.voiceRecording,
+    deviceAccess: source.deviceAccess,
   };
 }
 
@@ -145,6 +146,12 @@ export function shellReportReady(path: string): void {
   getNativeShell()?.post({ type: "ready", path });
 }
 
+export function shellReportCapabilities(
+  capabilities: readonly PageCapability[],
+): void {
+  getNativeShell()?.post({ type: "capabilities", capabilities });
+}
+
 export function shellReportPath(title: string, path: string): void {
   getNativeShell()?.post({ type: "title", title, path });
 }
@@ -152,4 +159,10 @@ export function shellReportPath(title: string, path: string): void {
 export function shellHaptic(kind: HapticKind): void {
   const shell = getNativeShell();
   if (shell?.has("haptic")) shell.post({ type: "haptic", kind });
+}
+
+export function shellSetBadge(count: number): void {
+  const shell = getNativeShell();
+  if (shell === null || !shell.has("badge")) return;
+  shell.post({ type: "badge", count });
 }

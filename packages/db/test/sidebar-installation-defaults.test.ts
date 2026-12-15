@@ -10,6 +10,7 @@ import {
 } from "../src/index.js";
 import {
   dropPluginEnabledFollowsDefaultColumn,
+  rewindPluginSourceInstalls,
   dropIdleLifecycleIndexes,
   rewindThreadPruningWork,
   dropMarketplaceSourceGitSubdirectoryColumn,
@@ -18,9 +19,27 @@ import {
   dropThreadLastUserMessageAtColumn,
   dropThreadSnoozedUntilColumn,
   dropThreadIncognitoColumn,
+  dropPluginFailureLabelColumns,
+  dropAccessCredentialsTable,
+  dropPluginMarketplaceEnabledColumn,
+  rewindMachineTeardownRecoveryColumns,
+  dropEnvironmentHoldColumns,
+  dropForkHistoryCopyIndex,
+  dropQueuedMessageRecheckAtColumn,
+  dropProjectFolderSchema,
+  dropThreadSearchOrderIndex,
+  rewindThreadFailureKindColumn,
+  rewindHostOwnerThreadColumn,
+  rewindHostMachineKindColumns,
+  rewindThreadPurgeStartedColumn,
+  dropQueuedMessageSourcesAndCompactFirstColumns,
+  dropThreadRunStateTables,
+  dropServerAccessRouteTables,
+  dropThreadStatusChangedAtColumn,
   dropQueuedMessageEditHeldUntilColumn,
 } from "./helpers/rewind.js";
 
+import { getOwnerUserId } from "../src/data/users.js";
 const SIDEBAR_INSTALLATION_DEFAULTS_MIGRATION_TIMESTAMP = 1790009314673;
 
 it("leaves a fresh migrated database without an installation override", () => {
@@ -60,6 +79,7 @@ describe.each(["project", "thread", "preference"] as const)(
             );
           } else if (kind === "thread") {
             createThread(db, noopNotifier, {
+              createdByUserId: getOwnerUserId(db),
               projectId: PERSONAL_PROJECT_ID,
               providerId: "test-provider",
             });
@@ -92,6 +112,7 @@ describe.each(["project", "thread", "preference"] as const)(
           db.$client.exec("DROP TABLE ui_preference_defaults");
           dropIdleLifecycleIndexes(db);
           rewindThreadPruningWork(db);
+          rewindPluginSourceInstalls(db);
           dropPluginEnabledFollowsDefaultColumn(db);
           dropQueuedMessageEditHeldUntilColumn(db);
           dropMarketplaceSourceGitSubdirectoryColumn(db);
@@ -100,6 +121,23 @@ describe.each(["project", "thread", "preference"] as const)(
           dropThreadLastUserMessageAtColumn(db);
           dropThreadSnoozedUntilColumn(db);
           dropThreadIncognitoColumn(db);
+          dropThreadStatusChangedAtColumn(db);
+          dropThreadRunStateTables(db);
+          dropServerAccessRouteTables(db);
+          dropPluginFailureLabelColumns(db);
+          rewindMachineTeardownRecoveryColumns(db);
+          dropAccessCredentialsTable(db);
+          dropPluginMarketplaceEnabledColumn(db);
+          dropQueuedMessageRecheckAtColumn(db);
+          dropProjectFolderSchema(db);
+          dropForkHistoryCopyIndex(db);
+          dropEnvironmentHoldColumns(db);
+          dropThreadSearchOrderIndex(db);
+          rewindThreadFailureKindColumn(db);
+          rewindHostOwnerThreadColumn(db);
+          rewindHostMachineKindColumns(db);
+          rewindThreadPurgeStartedColumn(db);
+          dropQueuedMessageSourcesAndCompactFirstColumns(db);
           db.$client
             .prepare("DELETE FROM __drizzle_migrations WHERE created_at >= ?")
             .run(SIDEBAR_INSTALLATION_DEFAULTS_MIGRATION_TIMESTAMP);

@@ -180,10 +180,21 @@ export function SecondaryPanelLayout({
     compactDrawerContentSettleFrameRef.current = null;
   }, []);
 
+  const [settleInputs, setSettleInputs] = useState({
+    open,
+    renderAsDrawer,
+    resetKey,
+  });
+  if (
+    settleInputs.open !== open ||
+    settleInputs.renderAsDrawer !== renderAsDrawer ||
+    settleInputs.resetKey !== resetKey
+  ) {
+    setSettleInputs({ open, renderAsDrawer, resetKey });
+    setIsCompactDrawerContentSettled(false);
+  }
   useLayoutEffect(() => {
     cancelCompactDrawerContentSettleFrame();
-    // oxlint-disable-next-line react/set-state-in-effect
-    setIsCompactDrawerContentSettled(false);
   }, [cancelCompactDrawerContentSettleFrame, open, renderAsDrawer, resetKey]);
 
   useLayoutEffect(
@@ -337,9 +348,7 @@ export function SecondaryPanelLayout({
           data-split-resize-grid-root=""
           direction="horizontal"
           className="@container h-full min-w-0 flex-1"
-          style={{
-            overflow: "clip",
-          }}
+          style={{ overflow: "clip" }}
         >
           <Panel
             id={mainPanelId}

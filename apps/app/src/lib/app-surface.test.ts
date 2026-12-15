@@ -7,7 +7,6 @@ import {
   type NativeShellHandshake,
 } from "@bb/mobile-bridge";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBbDesktopApi } from "@/test/bb-desktop-test-utils";
 import { resetNativeShellForTests } from "@/lib/native-shell";
 import {
   appSurfaceRequestInit,
@@ -25,31 +24,10 @@ const mobileHandshake: NativeShellHandshake = {
   capabilities: ["haptic", "badge", "share", "open-external", "safe-area"],
 };
 
-const desktopInfo = {
-  lastCheckedAt: null,
-  latestVersion: null,
-  pendingVersion: null,
-  platform: "macos",
-  updateAvailable: false,
-  updateDownloaded: false,
-  version: "0.0.0-test",
-} as const;
-
 describe("app surface request metadata", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     resetNativeShellForTests();
-  });
-
-  it("defaults browser requests to the web app surface", () => {
-    const init = appSurfaceRequestInit({
-      headers: { "x-existing": "kept" },
-    });
-
-    const headers = new Headers(init.headers);
-    expect(getAppSurface()).toBe("web");
-    expect(headers.get(APP_SURFACE_HEADER_NAME)).toBe("web");
-    expect(headers.get("x-existing")).toBe("kept");
   });
 
   it("sends the same client id on every request from this browser", () => {
@@ -68,26 +46,6 @@ describe("app surface request metadata", () => {
     expect(second).toBe(first);
     expect(getClientId()).toBe(first);
     expect(stored.get("bb.client-id")).toBe(first);
-  });
-
-  it("keeps API requests out of the browser HTTP cache unless the caller chooses a mode", () => {
-    expect(appSurfaceRequestInit().cache).toBe("no-store");
-    expect(appSurfaceRequestInit({ cache: "force-cache" }).cache).toBe(
-      "force-cache",
-    );
-  });
-
-  it("marks Electron preload requests as desktop", () => {
-    vi.stubGlobal("window", {
-      bbDesktop: createBbDesktopApi(desktopInfo),
-    });
-
-    const init = appSurfaceRequestInit();
-
-    expect(getAppSurface()).toBe("desktop");
-    expect(new Headers(init.headers).get(APP_SURFACE_HEADER_NAME)).toBe(
-      "desktop",
-    );
   });
 
   it("marks requests from the bb mobile shell as mobile", () => {

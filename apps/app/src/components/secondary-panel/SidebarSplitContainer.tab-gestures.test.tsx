@@ -13,6 +13,7 @@ const descriptors = ["alpha.ts", "beta.ts"].map((label) => ({
 }));
 
 afterEach(() => {
+  fireEvent.click(document.body);
   cleanup();
   window.localStorage.clear();
   vi.restoreAllMocks();
@@ -28,6 +29,7 @@ function renderTabs() {
     <TooltipProvider>
       <aside>
         <SidebarSplitContainer
+          isTabListReady
           activeTabId="alpha.ts"
           isFullScreen={false}
           onActivateTab={() => {}}
@@ -93,7 +95,7 @@ function pressAndRelease(target: HTMLElement, deltaY: number) {
   fireEvent.click(target);
 }
 
-it.each([5, 8])(
+it.each([5, 8, 9, 16])(
   "selects a tab clicked with %spx of jitter without reordering or splitting",
   (deltaY) => {
     const { onSelect, onReorder } = renderTabs();
@@ -111,9 +113,9 @@ it("closes a tab whose close press moves vertically without splitting", () => {
   expect(screen.queryAllByRole("separator")).toHaveLength(0);
 });
 
-it("splits a tab dragged 16px vertically", () => {
+it("splits a tab dragged down out of the tab strip", () => {
   const { onSelect, onClose } = renderTabs();
-  pressAndRelease(screen.getByRole("button", { name: "beta.ts" }), 16);
+  pressAndRelease(screen.getByRole("button", { name: "beta.ts" }), 30);
   expect(screen.getAllByRole("separator")).toHaveLength(1);
   expect(onSelect).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();

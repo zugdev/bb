@@ -9,7 +9,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { makeThreadListEntry } from "@bb/test-helpers/domain-fixtures";
+import { buildBridgeInjectionScript } from "@bb/mobile-bridge";
 import { defaultAppSettings } from "@bb/domain";
+import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { Popover, PopoverContent, PopoverTrigger } from "@bb/shared-ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@bb/shared-ui/tooltip";
 import { createPortal } from "react-dom";
@@ -19,6 +21,7 @@ import {
 } from "@/lib/plugin-slots";
 import { resetAllCrashedPluginSlotsForTest } from "@/components/plugin/PluginSlotMount";
 import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
+import { resetNativeShellForTests } from "@/lib/native-shell";
 import {
   useEffect,
   type MouseEvent as ReactMouseEvent,
@@ -28,8 +31,8 @@ import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppCommandProvider } from "@/components/commands/AppCommandProvider";
 import { AppLayout } from "./AppLayout";
-import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { setCompactSecondaryPanelPresentation } from "@/components/ui/secondary-panel-shelf-visibility";
+import { beginSplitDrag } from "@/lib/split-drag";
 
 import { createQueryClientTestHarness } from "@/test/queryClientTestHarness";
 
@@ -49,7 +52,10 @@ const useThreadDetailBootstrapMock = vi.hoisted(() =>
 
 const sidebarThreadsMock = vi.hoisted(() => {
   const threads: import("@bb/domain").ThreadListEntry[] = [];
-  return { threads };
+  return {
+    threads,
+    page: undefined as import("@bb/server-contract").SidebarBootstrapResponse["page"],
+  };
 });
 
 const SIDEBAR_WIDTH_STORAGE_KEY = "bb.sidebar.width";
@@ -184,6 +190,7 @@ vi.mock("@/hooks/queries/sidebar-navigation-query", () => ({
         updatedAt: 1,
       },
       projects: [],
+      page: sidebarThreadsMock.page,
     },
     isError: false,
     isSuccess: true,
@@ -192,6 +199,7 @@ vi.mock("@/hooks/queries/sidebar-navigation-query", () => ({
 
 vi.mock("@/hooks/queries/thread-queries", () => ({
   useArchivedThreads: () => ({ data: undefined }),
+  useChildThreads: () => ({ data: undefined }),
   didThreadDetailBootstrapRefreshAfterMount: () => true,
   useThread: () => ({ data: undefined }),
   useThreadDetailBootstrap: useThreadDetailBootstrapMock,
@@ -246,6 +254,7 @@ function renderLayout(initialPath = "/", children: ReactNode = null) {
 
 beforeEach(() => {
   sidebarThreadsMock.threads = [];
+  sidebarThreadsMock.page = undefined;
   window.localStorage.clear();
   window.sessionStorage.clear();
   useThreadDetailBootstrapMock.mockReset();
@@ -356,6 +365,55 @@ describe("mobile workspace sidebar access", () => {
 });
 
 describe("AppLayout Back to app", () => {
+  it.each([...SECONDARY_ROUTES, "/plugins/drag-test/panel"])(
+    "keeps %s open when a split drag cancels sidebar reordering",
+    (route) => {
+      setPluginSlotRegistrations(
+        "drag-test",
+        makePluginRegistrationSet({
+          navPanels: [
+            {
+              id: "panel",
+              title: "Drag test",
+              path: "panel",
+              icon: "House",
+              component: () => null,
+              experimental_sidebar: () => null,
+            },
+          ],
+        }),
+      );
+      renderLayout(route);
+      const originalElementsFromPoint = document.elementsFromPoint;
+      document.elementsFromPoint = () => [];
+      const onEnd = vi.fn();
+      try {
+        beginSplitDrag({
+          ghostLabel: "Panel tab",
+          cancelSidebarReorderOnEngage: true,
+          shouldEngage: () => true,
+          decide: () => null,
+          onDrop: vi.fn(),
+          onEnd,
+        });
+        fireEvent.pointerMove(window, { clientX: 500, clientY: 300 });
+        expect(screen.getByTestId("location").textContent).toBe(route);
+        expect(document.body.style.cursor).toBe("grabbing");
+
+        fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+        expect(onEnd).toHaveBeenCalledWith({ dropped: false });
+        expect(screen.getByTestId("location").textContent).toBe(route);
+
+        fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+        expect(screen.getByTestId("location").textContent).toBe("/");
+      } finally {
+        fireEvent.pointerCancel(window);
+        fireEvent.click(document.body);
+        document.elementsFromPoint = originalElementsFromPoint;
+      }
+    },
+  );
+
   it.each(SECONDARY_ROUTES)(
     "returns from %s with the remembered query and hash, then releases Escape",
     (route) => {
@@ -664,6 +722,64 @@ describe("AppLayout plugin overlay contexts", () => {
   );
 });
 
+it("badges the phone app with the number of threads waiting for input", async () => {
+  const posted: unknown[] = [];
+  vi.stubGlobal("ReactNativeWebView", {
+    postMessage: (raw: string) => posted.push(JSON.parse(raw)),
+  });
+  // eslint-disable-next-line no-new-func
+  new Function(
+    "window",
+    buildBridgeInjectionScript({
+      bridgeVersion: 1,
+      appVersion: "0.39.0",
+      platform: "ios",
+      profileMode: "connect",
+      secureContext: true,
+      safeArea: { top: 0, right: 0, bottom: 0, left: 0 },
+      capabilities: ["badge"],
+    }),
+  )(window);
+  resetNativeShellForTests();
+  const badges = () =>
+    posted.filter(
+      (message): message is { type: "badge"; count: number } =>
+        typeof message === "object" &&
+        message !== null &&
+        "type" in message &&
+        message.type === "badge",
+    );
+  try {
+    sidebarThreadsMock.threads = [
+      makeThreadListEntry({ id: "pending-one", hasPendingInteraction: true }),
+      makeThreadListEntry({ id: "pending-two", hasPendingInteraction: true }),
+      makeThreadListEntry({
+        id: "unread",
+        lastReadAt: 10,
+        latestAttentionAt: 20,
+      }),
+    ];
+    renderLayout();
+    await waitFor(() =>
+      expect(badges().at(-1)).toEqual({ type: "badge", count: 2 }),
+    );
+    sidebarThreadsMock.threads = [
+      makeThreadListEntry({
+        id: "unread",
+        lastReadAt: 10,
+        latestAttentionAt: 20,
+      }),
+    ];
+    fireEvent.click(screen.getByRole("link", { name: SETTINGS_ROUTE }));
+    await waitFor(() =>
+      expect(badges().at(-1)).toEqual({ type: "badge", count: 0 }),
+    );
+  } finally {
+    Reflect.deleteProperty(window as unknown as Record<string, unknown>, "bb");
+    resetNativeShellForTests();
+  }
+});
+
 it("synchronizes desktop attention when sidebar state changes and clears its report on unmount", async () => {
   const setAttentionThreads = vi.fn();
   vi.stubGlobal("bbDesktop", { setAttentionThreads });
@@ -701,4 +817,25 @@ it("synchronizes desktop attention when sidebar state changes and clears its rep
     pendingThreadIds: [],
     unreadThreadIds: [],
   });
+});
+
+it("reports desktop attention for threads outside the loaded page", async () => {
+  const setAttentionThreads = vi.fn();
+  vi.stubGlobal("bbDesktop", { setAttentionThreads });
+  sidebarThreadsMock.page = {
+    nextCursor: "next",
+    hasUnread: true,
+    pendingCount: 1,
+    attention: {
+      pendingThreadIds: ["older-pending"],
+      unreadThreadIds: ["older-unread"],
+    },
+  };
+  renderLayout();
+  await waitFor(() =>
+    expect(setAttentionThreads).toHaveBeenLastCalledWith({
+      pendingThreadIds: ["older-pending"],
+      unreadThreadIds: ["older-unread"],
+    }),
+  );
 });

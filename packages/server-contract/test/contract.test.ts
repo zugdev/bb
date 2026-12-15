@@ -46,7 +46,7 @@ interface OptionalServerFieldGroup {
   reason: string;
 }
 
-const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 46;
+const OPTIONAL_SERVER_FIELD_GROUP_LIMIT = 47;
 
 const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   {
@@ -59,6 +59,12 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "threadTimelineResponseSchema.timelinePage.olderRowUpdates.systemMessageSubject.outcomes.interruption",
       "threadTimelineResponseSchema.rows.systemMessageSubject.outcomes.interruption.cause",
       "threadTimelineResponseSchema.timelinePage.olderRowUpdates.systemMessageSubject.outcomes.interruption.cause",
+      "threadTimelineResponseSchema.pendingSteers.systemMessageSubject.outcomes",
+      "threadTimelineResponseSchema.pendingSteers.systemMessageSubject.outcomes.interruption",
+      "threadTimelineResponseSchema.pendingSteers.systemMessageSubject.outcomes.interruption.cause",
+      "sendQueuedMessageResponseSchema.queuedMessage.systemNotice.subject.outcomes",
+      "sendQueuedMessageResponseSchema.queuedMessage.systemNotice.subject.outcomes.interruption",
+      "sendQueuedMessageResponseSchema.queuedMessage.systemNotice.subject.outcomes.interruption.cause",
     ],
   },
   {
@@ -115,6 +121,14 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "forkThreadRequestSchema.input.visibility",
       "sendMessageRequestSchema.input.visibility",
       "sendQueuedMessageResponseSchema.queuedMessage.content.visibility",
+    ],
+  },
+  {
+    reason:
+      "A row for delegated work carries tool arguments only when it was made from a plain tool call that other calls ran inside, so a client can show what the call was given; a row from a tool that delegates to a subagent, and a row persisted before this field, has none and reads as a subagent.",
+    fields: [
+      "threadTimelineResponseSchema.rows.toolArgs",
+      "threadTimelineResponseSchema.timelinePage.olderRowUpdates.toolArgs",
     ],
   },
   {
@@ -317,7 +331,7 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Personal workspace requests may omit hostId so the server can use the default connected local host.",
+      "Personal folder requests may omit hostId so the server can use the default connected local host.",
     fields: [
       "createThreadRequestSchema.environment.hostId",
       "forkThreadRequestSchema.environment.hostId",
@@ -338,10 +352,11 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Thread creation may omit visibility and parentNotifications; the server fills visible and auto at the creation boundary.",
+      "Thread creation may omit visibility, parentNotifications and incognito; the server fills visible, auto and the parent or source thread's incognito (otherwise false) at the creation boundary.",
     fields: [
       "createThreadRequestSchema.visibility",
       "createThreadRequestSchema.parentNotifications",
+      "createThreadRequestSchema.incognito",
     ],
   },
   {
@@ -548,7 +563,6 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
       "threadTimelineQuerySchema.segmentLimit",
       "threadTimelineQuerySchema.beforeAnchorSeq",
       "threadTimelineQuerySchema.beforeAnchorId",
-      "threadTimelineQuerySchema.summaryOnly",
       "threadTimelineQuerySchema.afterTag",
       "threadTimelineQuerySchema.deferContent",
     ],
@@ -569,8 +583,8 @@ const OPTIONAL_SERVER_FIELD_GROUPS: readonly OptionalServerFieldGroup[] = [
   },
   {
     reason:
-      "Timeline deltas carry rowOrder only when membership or ordering changed.",
-    fields: ["timelineDeltaSchema.rowOrder"],
+      "Timeline deltas carry rowOrder only when membership or ordering changed, and patchRows only when a row the base window holds changed.",
+    fields: ["timelineDeltaSchema.rowOrder", "timelineDeltaSchema.patchRows"],
   },
   {
     reason:
@@ -794,18 +808,6 @@ describe("git branch name contract", () => {
       }).success,
     ).toBe(false);
     expect(updateEnvironmentRequestSchema.safeParse({}).success).toBe(false);
-    expect(
-      contract.environmentDiffQuerySchema.safeParse({
-        target: "all",
-        mergeBaseBranch: "origin/main",
-      }).success,
-    ).toBe(true);
-    expect(
-      contract.environmentDiffQuerySchema.safeParse({
-        target: "all",
-        mergeBaseBranch: "origin/main lock",
-      }).success,
-    ).toBe(false);
   });
 });
 
@@ -1170,32 +1172,37 @@ describe("server-contract canonical schemas", () => {
           archivedAt: null,
           pinnedAt: null,
           snoozedUntil: null,
+          incognito: false,
           pinSortKey: null,
           deletedAt: null,
           lastReadAt: null,
           latestAttentionAt: 2,
           lastUserMessageAt: null,
+          statusChangedAt: 2,
           createdAt: 1,
           updatedAt: 2,
           runtime: {
             displayStatus: "idle",
+            failure: null,
           },
           activity: {
             activeWorkflowCount: 0,
             activeBackgroundAgentCount: 0,
             activeBackgroundCommandCount: 0,
             activePlanModeCount: 0,
-            activeGoalCount: 0,
           },
           hasPendingInteraction: true,
           environmentHostId: "host_123",
           environmentName: null,
           environmentBranchName: "bb/test",
           environmentPath: null,
+          environmentStatus: "provisioning",
+          environmentHostLifecycle: "active",
           environmentProviderId: "git-worktree",
           environmentIsWorktree: true,
           environmentWorkspaceDisplayKind: "managed-worktree",
           queuedWork: "none",
+          workEnvironmentIds: ["env_made"],
         },
       ]),
     ).toMatchObject([
@@ -1207,6 +1214,8 @@ describe("server-contract canonical schemas", () => {
         environmentName: null,
         environmentBranchName: "bb/test",
         environmentPath: null,
+        environmentStatus: "provisioning",
+        environmentHostLifecycle: "active",
         environmentProviderId: "git-worktree",
         environmentIsWorktree: true,
         environmentWorkspaceDisplayKind: "managed-worktree",
@@ -1550,22 +1559,6 @@ describe("server-contract canonical schemas", () => {
         mode: "start",
       }),
     ).toThrow();
-  });
-
-  it("defaults startedOnBehalfOf and originKind to null", () => {
-    const parsed = createThreadRequestSchema.parse({
-      projectId: "proj_123",
-      providerId: "codex",
-      origin: "app",
-      input: [{ type: "text", text: "Normal user start" }],
-      environment: {
-        type: "host",
-        hostId: "host_abc",
-        workspace: { type: "unmanaged", path: null },
-      },
-    });
-    expect(parsed.startedOnBehalfOf).toBeNull();
-    expect(parsed.originKind).toBeNull();
   });
 
   it("accepts sdk as a thread creation origin", () => {

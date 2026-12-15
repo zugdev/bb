@@ -1,16 +1,16 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
-import { z } from "zod";
+import * as v from "valibot";
 
-export const retryAvailabilitySchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("not-routed") }),
-  z.object({ kind: z.literal("ready") }),
-  z.object({
-    kind: z.literal("blocked"),
-    retryAt: z.number().int().nonnegative(),
+export const retryAvailabilitySchema = v.variant("kind", [
+  v.object({ kind: v.literal("not-routed") }),
+  v.object({ kind: v.literal("ready") }),
+  v.object({
+    kind: v.literal("blocked"),
+    retryAt: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
   }),
-  z.object({
-    kind: z.literal("unavailable"),
-    reason: z.enum([
+  v.object({
+    kind: v.literal("unavailable"),
+    reason: v.picklist([
       "no-enabled-account",
       "authentication",
       "reset-unknown",
@@ -18,40 +18,16 @@ export const retryAvailabilitySchema = z.discriminatedUnion("kind", [
     ]),
   }),
 ]);
-export type RetryAvailability = z.infer<typeof retryAvailabilitySchema>;
+export type RetryAvailability = v.InferOutput<typeof retryAvailabilitySchema>;
 export const retryAvailabilityMethod = "provider-retry.v1.availability";
 export const retryAvailabilityContract = defineRpcContract({
   [retryAvailabilityMethod]: {
-    input: z.object({
-      threadId: z.string().min(1),
-      requestId: z.string().min(1),
+    input: v.object({
+      threadId: v.pipe(v.string(), v.minLength(1)),
+      requestId: v.pipe(v.string(), v.minLength(1)),
     }),
     output: retryAvailabilitySchema,
     experimental_description:
       "Availability for a failed request routed through this source. Ready means another attempt can run; blocked gives the earliest known usable account in epoch milliseconds. Unavailable overrides provider-local quota snapshots. Not-routed leaves provider retry policy unchanged.",
-  },
-});
-
-export const retryConsentSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("allow") }),
-  z.object({ kind: z.literal("decline"), reason: z.string().min(1) }),
-]);
-export type RetryConsent = z.infer<typeof retryConsentSchema>;
-export const retryConsentMethod = "provider-retry.v1.consent";
-export const retryConsentContract = defineRpcContract({
-  [retryConsentMethod]: {
-    input: z.object({
-      threadId: z.string().min(1),
-      requestId: z.string().min(1),
-      reason: z.enum([
-        "Rate limited",
-        "Provider overloaded",
-        "Provider unavailable",
-      ]),
-      sendAt: z.number().int().nonnegative(),
-    }),
-    output: retryConsentSchema,
-    experimental_description:
-      "Asked of the plugin that sent a failed turn before provider retry re-runs it. Decline when the sender re-runs the work itself; allow leaves the retry scheduled. A missing, failing, or slow answer counts as allow.",
   },
 });

@@ -96,9 +96,15 @@ describe("NewThreadOverview", () => {
           button.textContent !== "Archived" &&
           button.closest('[aria-label="Thread filters"]') === null,
       );
-    expect(chips.map((chip) => chip.textContent)).toEqual(
-      ["No project", "newest", "recent", "mid", "older", "old", "never"],
-    );
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      "No project",
+      "newest",
+      "recent",
+      "mid",
+      "older",
+      "old",
+      "never",
+    ]);
     expect(chips.map((chip) => chip.getAttribute("aria-pressed"))).toEqual([
       "false",
       "false",
@@ -243,7 +249,9 @@ describe("NewThreadOverview", () => {
     expect(screen.getByRole("img", { name: "Checks failed" })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Awaiting review" })).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "Open #42 on GitHub" }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: "Open #42 on GitHub" })
+        .getAttribute("href"),
     ).toBe("https://github.com/o/r/pull/1");
     fireEvent.click(screen.getByRole("button", { name: /Ship the overview/u }));
     expect(onSelectPullRequest).toHaveBeenCalledWith(pr);
@@ -261,7 +269,9 @@ describe("NewThreadOverview", () => {
       setPullRequestsExpanded,
     });
     expect(screen.queryByText("Loading…")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Your pull requests/u }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Your pull requests/u }),
+    );
     expect(setPullRequestsExpanded).toHaveBeenCalledWith(true);
   });
 
@@ -277,7 +287,9 @@ describe("NewThreadOverview", () => {
     renderOverview({ backlog, projectId: WEB.id });
     fireEvent.click(screen.getByRole("button", { name: "Port feature flags" }));
     expect(onStart).toHaveBeenCalledWith(item);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Done: Port feature flags" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Done: Port feature flags" }),
+    );
     expect(onDone).toHaveBeenCalledWith(item);
     const input = screen.getByRole("textbox", { name: "Add to backlog" });
     fireEvent.change(input, { target: { value: "  Switch credentials  " } });

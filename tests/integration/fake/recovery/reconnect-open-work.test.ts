@@ -1,5 +1,5 @@
-import { listEvents } from "@bb/db";
 import { isUserQuestionPendingInteraction } from "@bb/domain";
+import { trackChildProcesses } from "@bb/test-helpers";
 import { describe, expect, it, vi } from "vitest";
 import {
   getThread,
@@ -19,6 +19,7 @@ import {
   requireSessionId,
   TURN_TIMEOUT_MS,
 } from "./shared.js";
+import { listEvents } from "@bb/db/testing";
 
 function dropDaemonSocket(harness: IntegrationHarness): string {
   const sessionId = requireSessionId(harness);
@@ -54,7 +55,7 @@ function backgroundTaskStates(harness: IntegrationHarness, threadId: string) {
   });
 }
 
-describe.sequential("fake provider reconnect open-work integration", () => {
+describe("fake provider reconnect open-work integration", () => {
   it(
     "ends the provider's wait on a question the server closed while the same daemon was away, so later messages run",
     () =>
@@ -107,9 +108,10 @@ describe.sequential("fake provider reconnect open-work integration", () => {
   );
 
   it(
-    "settles a background task whose provider process died once the same daemon reconnects",
+    "settles a background task when its provider process dies and keeps one settlement after the same daemon reconnects",
     async () => {
       const processes = await recordScriptedEchoProcesses();
+      const children = trackChildProcesses();
       try {
         await withHarness(async (harness) => {
           const { thread } = await createRecoveryThread(
@@ -127,37 +129,50 @@ describe.sequential("fake provider reconnect open-work integration", () => {
           if (ownerPid === null) {
             throw new Error("Expected the scripted bridge to log its pid");
           }
+          const settledStates = [
+            { type: "item/started", status: "pending", taskStatus: "running" },
+            {
+              type: "item/backgroundTask/completed",
+              status: "interrupted",
+              taskStatus: "stopped",
+            },
+          ];
 
-          process.kill(ownerPid, "SIGKILL");
+          const owner = children
+            .running()
+            .find((child) => child.pid === ownerPid);
+          if (owner === undefined) {
+            throw new Error(
+              "Expected the scripted bridge to be a tracked child",
+            );
+          }
+          owner.kill("SIGKILL");
           await vi.waitFor(
-            () => expect(() => process.kill(ownerPid, 0)).toThrow(),
+            () =>
+              expect(backgroundTaskStates(harness, thread.id)).toEqual(
+                settledStates,
+              ),
             { timeout: TURN_TIMEOUT_MS, interval: 50 },
           );
-          expect(backgroundTaskStates(harness, thread.id)).toEqual([
-            { type: "item/started", status: "pending", taskStatus: "running" },
-          ]);
 
           const droppedSessionId = dropDaemonSocket(harness);
           await waitForSameDaemonToReconnect(harness, droppedSessionId);
+          await sendTextMessage(harness.api, thread.id, {
+            text: "after the reconnect",
+          });
+          await waitForThreadOutputContaining(
+            harness.api,
+            thread.id,
+            "Response to: after the reconnect",
+            TURN_TIMEOUT_MS,
+          );
 
-          await vi.waitFor(
-            () =>
-              expect(backgroundTaskStates(harness, thread.id)).toEqual([
-                {
-                  type: "item/started",
-                  status: "pending",
-                  taskStatus: "running",
-                },
-                {
-                  type: "item/backgroundTask/completed",
-                  status: "interrupted",
-                  taskStatus: "stopped",
-                },
-              ]),
-            { timeout: RECOVERY_TIMEOUT_MS, interval: 100 },
+          expect(backgroundTaskStates(harness, thread.id)).toEqual(
+            settledStates,
           );
         });
       } finally {
+        children.dispose();
         await processes.dispose();
       }
     },

@@ -12,11 +12,11 @@ import {
   type DiffPatchEntry,
   type GitFilesResult,
   type GitPatchResult,
+  type GitViewedFile,
   type WorkspaceDiffTarget,
 } from "../../contract.js";
 import { gitRpcContract } from "../../rpc-contract.js";
 import { useGitViewed } from "../queries.js";
-import type { DiffViewedFile } from "@bb/server-contract";
 
 const UNCOMMITTED_TARGET: WorkspaceDiffTarget = { type: "uncommitted" };
 const PATCH_REQUEST_DEBOUNCE_MS = 80;
@@ -69,6 +69,7 @@ export function useDiffFiles(args: {
     shown: current,
     error: query.error,
     isLoading: query.isLoading && current === null,
+    isFetching: query.isFetching,
     isPlaceholder: query.data === undefined && current !== null,
   };
 }
@@ -89,8 +90,9 @@ export function useDiffViewedRevisions(args: {
 }): {
   viewedRevisionByPath: ReadonlyMap<string, string>;
   isLoaded: boolean;
+  isFetching: boolean;
 } {
-  const { data } = useGitViewed({
+  const { data, isFetching } = useGitViewed({
     environmentId: args.environmentId,
     target: args.target,
     paths: args.paths,
@@ -101,14 +103,14 @@ export function useDiffViewedRevisions(args: {
       new Map((data?.files ?? []).map((file) => [file.path, file.revision])),
     [data],
   );
-  return { viewedRevisionByPath, isLoaded: data !== undefined };
+  return { viewedRevisionByPath, isLoaded: data !== undefined, isFetching };
 }
 
 function withViewed(
-  files: readonly DiffViewedFile[],
+  files: readonly GitViewedFile[],
   path: string,
   revision: string | null,
-): DiffViewedFile[] {
+): GitViewedFile[] {
   const rest = files.filter((file) => file.path !== path);
   return revision === null ? rest : [...rest, { path, revision }];
 }
@@ -232,9 +234,9 @@ export function useDiffPatchStates(args: {
     [initialPatches],
   );
   const scope = JSON.stringify([environmentId, target, ignoreWhitespace]);
-  const [retained, setRetained] = useState<
-    ReadonlyMap<string, GitPatchResult>
-  >(() => new Map());
+  const [retained, setRetained] = useState<ReadonlyMap<string, GitPatchResult>>(
+    () => new Map(),
+  );
   const [manual, setManual] = useState<{
     scope: string;
     paths: ReadonlySet<string>;
@@ -279,9 +281,7 @@ export function useDiffPatchStates(args: {
   useEffect(() => {
     const liveKeys = new Set(keyByPath.values());
     setRetained((current) => {
-      const next = new Map(
-        [...current].filter(([key]) => liveKeys.has(key)),
-      );
+      const next = new Map([...current].filter(([key]) => liveKeys.has(key)));
       for (const [path, entry] of initialPatchByPath) {
         const key = keyByPath.get(path);
         if (key !== undefined && !next.has(key)) {

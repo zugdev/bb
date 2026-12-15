@@ -10,15 +10,14 @@ import {
   it,
   vi,
 } from "vitest";
-import { runGit } from "bb-environment-provider-host/workspace-git";
 import {
-  detectLinkedWorktree,
+  ensureGitRepo,
   getCheckoutRef,
   getWorkspaceGitOperation,
-  parsePorcelainEntries,
-  readGitBlob,
-  resolveMainRepositoryRoot,
-} from "../src/git.js";
+  readGitRepo,
+  runGit,
+} from "bb-environment-provider-host/workspace-git";
+import { readGitBlob, resolveMainRepositoryRoot } from "../src/git.js";
 
 const tempDirs: string[] = [];
 
@@ -156,7 +155,9 @@ describe("getWorkspaceGitOperation", () => {
   it("reports no operation for ordinary repositories", async () => {
     const repoPath = await initReadGitBlobRepo();
 
-    await expect(getWorkspaceGitOperation(repoPath)).resolves.toEqual({
+    await expect(
+      getWorkspaceGitOperation(await ensureGitRepo(repoPath)),
+    ).resolves.toEqual({
       kind: "none",
     });
   });
@@ -169,7 +170,9 @@ describe("getWorkspaceGitOperation", () => {
     });
     expect(merge.exitCode).not.toBe(0);
 
-    await expect(getWorkspaceGitOperation(repoPath)).resolves.toEqual({
+    await expect(
+      getWorkspaceGitOperation(await ensureGitRepo(repoPath)),
+    ).resolves.toEqual({
       kind: "merge",
       hasConflicts: true,
     });
@@ -184,7 +187,9 @@ describe("getWorkspaceGitOperation", () => {
     });
     expect(rebase.exitCode).not.toBe(0);
 
-    await expect(getWorkspaceGitOperation(repoPath)).resolves.toEqual({
+    await expect(
+      getWorkspaceGitOperation(await ensureGitRepo(repoPath)),
+    ).resolves.toEqual({
       kind: "rebase",
       hasConflicts: true,
     });
@@ -206,6 +211,18 @@ describe("readGitBlob", () => {
 
     await expect(
       readGitBlob(repoPath, "HEAD", "missing.txt", 1024),
+    ).resolves.toEqual({
+      contents: null,
+      sizeBytes: 0,
+    });
+  });
+
+  it("returns null contents for a path that exists on disk but not at the ref", async () => {
+    const repoPath = await initReadGitBlobRepo();
+    await fs.writeFile(path.join(repoPath, "untracked.txt"), "new\n", "utf8");
+
+    await expect(
+      readGitBlob(repoPath, "HEAD", "untracked.txt", 1024),
     ).resolves.toEqual({
       contents: null,
       sizeBytes: 0,
@@ -254,80 +271,26 @@ describe("readGitBlob", () => {
   });
 });
 
-describe("parsePorcelainEntries", () => {
-  it("parses ordinary entries and renamed targets", () => {
-    expect(
-      parsePorcelainEntries(
-        [
-          " M README.md",
-          "R  old-name.ts -> new-name.ts",
-          "D  removed.txt",
-        ].join("\n"),
-      ),
-    ).toEqual([
-      {
-        path: "README.md",
-        status: "M",
-        indexStatus: " ",
-        worktreeStatus: "M",
-      },
-      {
-        path: "new-name.ts",
-        status: "R",
-        indexStatus: "R",
-        worktreeStatus: " ",
-      },
-      {
-        path: "removed.txt",
-        status: "D",
-        indexStatus: "D",
-        worktreeStatus: " ",
-      },
-    ]);
-  });
-
-  it("decodes quoted git paths and octal escapes", () => {
-    expect(
-      parsePorcelainEntries(
-        [
-          '?? "a b.txt"',
-          '?? "quote\\\\and\\\"slash.txt"',
-          'R  "old\\040name.txt" -> "new\\040name.txt"',
-        ].join("\n"),
-      ),
-    ).toEqual([
-      {
-        path: "a b.txt",
-        status: "??",
-        indexStatus: "?",
-        worktreeStatus: "?",
-      },
-      {
-        path: 'quote\\and"slash.txt',
-        status: "??",
-        indexStatus: "?",
-        worktreeStatus: "?",
-      },
-      {
-        path: "new name.txt",
-        status: "R",
-        indexStatus: "R",
-        worktreeStatus: " ",
-      },
-    ]);
-  });
-});
-
-describe("detectLinkedWorktree", () => {
+describe("readGitRepo", () => {
   it("tells a linked worktree apart from an ordinary checkout", async () => {
-    const { worktreePath } = await initBareWorktreeLayout();
+    const { root, worktreePath } = await initBareWorktreeLayout();
     const ordinaryCheckout = await initReadGitBlobRepo();
     const plainDir = await fs.mkdtemp(path.join(os.tmpdir(), "bb-plain-wt-"));
     tempDirs.push(plainDir);
 
-    await expect(detectLinkedWorktree(worktreePath)).resolves.toBe(true);
-    await expect(detectLinkedWorktree(ordinaryCheckout)).resolves.toBe(false);
-    await expect(detectLinkedWorktree(plainDir)).resolves.toBe(false);
+    await expect(readGitRepo(worktreePath)).resolves.toMatchObject({
+      kind: "work-tree",
+      isLinkedWorktree: true,
+    });
+    await expect(readGitRepo(ordinaryCheckout)).resolves.toMatchObject({
+      kind: "work-tree",
+      isLinkedWorktree: false,
+    });
+    await expect(readGitRepo(root)).resolves.toMatchObject({
+      kind: "bare",
+      isLinkedWorktree: false,
+    });
+    await expect(readGitRepo(plainDir)).resolves.toBeNull();
   });
 });
 

@@ -22,6 +22,8 @@ import {
   focusedPaneRoute,
   placeThreadBesideSplit,
   placeThreadInProjectTab,
+  paneContentForPathname,
+  paneContentRoute,
   reconcileLayoutForContent,
   replaceInactiveTabPaneContent,
   showInOwnedTab,
@@ -87,6 +89,24 @@ describe("mixed page navigation", () => {
     );
   });
 
+  it("reconciles query-only navigation and clears search on return to the bare panel", () => {
+    const panel = {
+      kind: "plugin-panel",
+      pluginId: "notes",
+      panelPath: "notes",
+      subPath: "",
+    } as const;
+    const before = splitPane(twoPaneLayout(), "pane-1", "bottom", panel);
+    const filtered = reconcileLayoutForContent(before, {
+      ...panel,
+      search: "?q=word",
+    });
+    expect(focusedPaneRoute(filtered)).toBe("/plugins/notes/notes?q=word");
+    const cleared = reconcileLayoutForContent(filtered, panel);
+    expect(focusedPaneRoute(cleared)).toBe("/plugins/notes/notes");
+    expect(listPanes(cleared.root)).toHaveLength(3);
+  });
+
   it("updates a plugin pane's subpath without duplicating the panel", () => {
     const plugin = {
       kind: "plugin-panel",
@@ -107,6 +127,16 @@ describe("mixed page navigation", () => {
       subPath: "work/today.md",
     });
     expect(focusedPaneRoute(after)).toBe("/plugins/notes/notes/work/today.md");
+  });
+
+  it("keeps a plugin pane whose URL hid dot segments behind %2F inside the panel", () => {
+    const content = paneContentForPathname(
+      "/plugins/evil/panel/x%2F..%2F..%2F..%2F..%2Fsettings",
+    );
+    expect(content).toMatchObject({ subPath: "x/../../../../settings" });
+    if (content === null) throw new Error("expected plugin panel content");
+
+    expect(paneContentRoute(content)).toBe("/plugins/evil/panel/x/settings");
   });
 });
 
@@ -489,7 +519,10 @@ describe("showInOwnedTab", () => {
   it("opens the owned tab and then replaces its focused pane in place", () => {
     const store = createStore();
     const navigate = vi.fn();
-    store.set(splitLayoutAtom, createSinglePaneLayout({ projectId: "p1", threadId: "x" }));
+    store.set(
+      splitLayoutAtom,
+      createSinglePaneLayout({ projectId: "p1", threadId: "x" }),
+    );
 
     showInOwnedTab(store, navigate, owner, {
       kind: "thread",

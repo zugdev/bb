@@ -9,14 +9,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useSyncExternalStore } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { createStore, Provider } from "jotai";
 import { paletteThreadLifecyclesAtom } from "@/lib/command-palette/palette-preferences";
 import { splitLayoutAtom } from "@/lib/split-layout/atoms";
 import { MAX_PANES, type SplitLayout } from "@/lib/split-layout";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   defaultAppSettings,
+  defaultExperiments,
   type AppCommandId,
   type AppDefaultKeybinding,
   type AppKeybinding,
@@ -44,10 +46,9 @@ import { makePluginRegistrationSet } from "@/test/fixtures/plugins";
 import { requestThreadSearch } from "@/lib/command-palette/thread-search-request";
 import { collectPluginAppRegistrations } from "@get-bb/plugin-sdk/internal/plugin-app-collector";
 import { LocationProbe } from "@/test/location-probe";
-
-beforeAll(async () => {
-  await import("./ThreadSearchPaletteMode");
-});
+import { PluginActionContextProvider } from "@/lib/plugin-action-context-provider";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { settleLazyModules } from "@/test/lazy-modules";
 
 const PALETTE_SHORTCUT = {
   key: "p",
@@ -121,19 +122,35 @@ const testState = vi.hoisted(() => ({
 const modeState = vi.hoisted(() => ({
   activeRecents: [] as ThreadListEntry[],
   archivedRecents: [] as ThreadListEntry[],
+  archivedRecentsEnabled: false,
   threadDraftIds: new Set<string>(),
   searchResponse: undefined as ThreadSearchResponse | undefined,
+  searchListeners: new Set<() => void>(),
   recentLoading: false,
   recentError: false,
   searchLoading: false,
   searchError: false,
 }));
+const startThreadOpenReads = vi.hoisted(() => vi.fn());
+
+vi.mock("@/hooks/queries/thread-queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/queries/thread-queries")>()),
+  startThreadOpenReads,
+}));
+
 const routeNavigateMock = vi.hoisted(() => vi.fn());
 const openThreadInSplitMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/split-layout/openThreadInSplit", () => ({
-  openThreadInSplit: openThreadInSplitMock,
-}));
+vi.mock("@/lib/split-layout/openThread", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/split-layout/openThread")>();
+  return {
+    openThread: (args: Parameters<typeof actual.openThread>[0]) =>
+      args.split === undefined
+        ? actual.openThread(args)
+        : openThreadInSplitMock(args),
+  };
+});
 
 function expectClasses(
   element: Element | null | undefined,
@@ -179,6 +196,7 @@ vi.mock("@/hooks/queries/system-queries", () => ({
         ...defaultAppSettings,
         showKeyboardHints: testState.showKeyboardHints,
       },
+      experiments: defaultExperiments,
       keybindingOverrides: testState.overrides,
       keybindings: [PALETTE_BINDING, THREAD_SEARCH_BINDING, THREAD_NEW_BINDING],
       defaultKeybindings: [
@@ -216,7 +234,10 @@ vi.mock("@/lib/app-query-client", () => ({
   },
 }));
 
-vi.mock("@/components/ui/app-route-anchor", () => ({
+vi.mock("@/components/ui/app-route-anchor", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/ui/app-route-anchor")
+  >()),
   useRouteNavigate: () => routeNavigateMock,
   useRouteAnchorDelegate: () => () => undefined,
 }));
@@ -246,11 +267,14 @@ vi.mock("@/hooks/queries/sidebar-navigation-query", () => ({
 }));
 
 vi.mock("@/hooks/queries/palette-thread-queries", () => ({
-  usePaletteRecentArchivedThreads: () => ({
-    data: modeState.archivedRecents,
-    isLoading: false,
-    isError: false,
-  }),
+  usePaletteRecentArchivedThreads: ({ enabled }: { enabled: boolean }) => {
+    modeState.archivedRecentsEnabled = enabled;
+    return {
+      data: modeState.archivedRecents,
+      isLoading: false,
+      isError: false,
+    };
+  },
 }));
 
 vi.mock("@/lib/command-palette/palette-described-threads", () => ({
@@ -262,13 +286,32 @@ vi.mock("@/lib/command-palette/palette-described-threads", () => ({
     ),
 }));
 
-vi.mock("@/hooks/queries/thread-queries", async (importOriginal) => {
+function subscribeToSearchResponse(listener: () => void) {
+  modeState.searchListeners.add(listener);
+  return () => {
+    modeState.searchListeners.delete(listener);
+  };
+}
+
+function setSearchResponse(response: ThreadSearchResponse) {
+  act(() => {
+    modeState.searchResponse = response;
+    for (const listener of modeState.searchListeners) listener();
+  });
+}
+
+vi.mock("@/hooks/queries/thread-search-queries", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("@/hooks/queries/thread-queries")>();
+    await importOriginal<
+      typeof import("@/hooks/queries/thread-search-queries")
+    >();
   return {
     ...actual,
     useThreadSearch: ({ query }: { query: string }) => ({
-      data: modeState.searchResponse,
+      data: useSyncExternalStore(
+        subscribeToSearchResponse,
+        () => modeState.searchResponse,
+      ),
       debouncedQuery: query.trim(),
       hasSearchableQuery: query.trim().length >= 2,
       isDebouncing: false,
@@ -319,6 +362,7 @@ function makeThread(
     lastReadAt: null,
     latestAttentionAt: 1,
     lastUserMessageAt: null,
+    statusChangedAt: 1,
     createdAt: 1,
     updatedAt: threadUpdatedAt,
     activity: {
@@ -326,17 +370,19 @@ function makeThread(
       activeBackgroundAgentCount: 0,
       activeBackgroundCommandCount: 0,
       activePlanModeCount: 0,
-      activeGoalCount: 0,
     },
     hasPendingInteraction: false,
     environmentHostId: null,
     environmentPath: null,
+    environmentStatus: null,
+    environmentHostLifecycle: null,
     environmentProviderId: null,
     environmentIsWorktree: null,
     environmentName: null,
     environmentBranchName: null,
     environmentWorkspaceDisplayKind: "other",
-    runtime: { displayStatus: "idle" },
+    workEnvironmentIds: [],
+    runtime: { displayStatus: "idle", failure: null },
     queuedWork: "none",
     ...overrides,
   };
@@ -354,34 +400,37 @@ function renderPalette({
   const store = createStore();
   store.set(splitLayoutAtom, layout);
   store.set(paletteThreadLifecyclesAtom, lifecycles);
-  const tree = () => (
+  const result = render(
     <Provider store={store}>
       <CompactViewportOverrideProvider isCompactViewport={compact}>
         <MemoryRouter>
-          <AppCommandProvider>
-            <button type="button" data-testid="origin">
-              origin
-            </button>
-            <Handler command="thread.new" />
-            <Handler command="thread.search" />
-            <Handler command="thread.next" />
-            <Handler command="panel.toggle" />
-            <Handler command="terminal.open" />
-            <Handler command="composer.focus" />
-            <Handler command="browser.reload" />
-            <CommandPalette threadId={null} projectId={null} />
-            <LocationProbe />
-          </AppCommandProvider>
+          <QueryClientProvider client={new QueryClient()}>
+            <PluginActionContextProvider>
+              <AppCommandProvider>
+                <button type="button" data-testid="origin">
+                  origin
+                </button>
+                <Handler command="thread.new" />
+                <Handler command="thread.search" />
+                <Handler command="thread.next" />
+                <Handler command="panel.toggle" />
+                <Handler command="terminal.open" />
+                <Handler command="composer.focus" />
+                <Handler command="browser.reload" />
+                <CommandPalette threadId={null} projectId={null} />
+                <LocationProbe />
+              </AppCommandProvider>
+            </PluginActionContextProvider>
+          </QueryClientProvider>
         </MemoryRouter>
       </CompactViewportOverrideProvider>
-    </Provider>
+    </Provider>,
   );
-  const result = render(tree());
   screen.getByTestId("origin").focus();
-  return { ...result, store, rerenderPalette: () => result.rerender(tree()) };
+  return { ...result, store };
 }
 
-function openPalette(): KeyboardEvent {
+async function openPalette(): Promise<KeyboardEvent> {
   const event = new KeyboardEvent("keydown", {
     key: "p",
     ctrlKey: true,
@@ -389,18 +438,24 @@ function openPalette(): KeyboardEvent {
     bubbles: true,
     cancelable: true,
   });
-  (document.activeElement ?? window).dispatchEvent(event);
+  act(() => {
+    (document.activeElement ?? window).dispatchEvent(event);
+  });
+  await settleLazyModules();
   return event;
 }
 
-function openThreadSearch(): KeyboardEvent {
+async function openThreadSearch(): Promise<KeyboardEvent> {
   const event = new KeyboardEvent("keydown", {
     key: "k",
     ctrlKey: true,
     bubbles: true,
     cancelable: true,
   });
-  (document.activeElement ?? window).dispatchEvent(event);
+  act(() => {
+    (document.activeElement ?? window).dispatchEvent(event);
+  });
+  await settleLazyModules();
   return event;
 }
 
@@ -430,12 +485,14 @@ afterEach(() => {
   testState.plugins.length = 0;
   modeState.activeRecents = [];
   modeState.archivedRecents = [];
+  modeState.archivedRecentsEnabled = false;
   modeState.threadDraftIds.clear();
   modeState.searchResponse = undefined;
   modeState.recentLoading = false;
   modeState.recentError = false;
   modeState.searchLoading = false;
   modeState.searchError = false;
+  startThreadOpenReads.mockReset();
   routeNavigateMock.mockReset();
   openThreadInSplitMock.mockReset();
   window.localStorage.clear();
@@ -451,6 +508,32 @@ describe("CommandPalette", () => {
     focusedPaneId: "origin",
   };
 
+  it.each([false, true])(
+    "starts reads only on a committed desktop selection, before closing (compact: %s)",
+    async (compact) => {
+      modeState.activeRecents = [
+        makeThread("first"),
+        makeThread("second", { updatedAt: 1 }),
+      ];
+      renderPalette({ compact });
+      await openThreadSearch();
+      await screen.findByRole("option", { name: /Title first/ });
+      fireEvent.keyDown(searchField(), { key: "ArrowDown" });
+      expect(startThreadOpenReads).not.toHaveBeenCalled();
+      fireEvent.keyDown(searchField(), { key: "Enter" });
+      if (compact) {
+        expect(startThreadOpenReads).not.toHaveBeenCalled();
+      } else {
+        expect(routeNavigateMock).not.toHaveBeenCalled();
+        expect(startThreadOpenReads).toHaveBeenCalledExactlyOnceWith(
+          expect.any(QueryClient),
+          "second",
+        );
+      }
+      await waitFor(() => expect(routeNavigateMock).toHaveBeenCalledOnce());
+    },
+  );
+
   it.each(["click", "Control", "Meta"])(
     "opens only the selected result in a split with %s",
     async (activation) => {
@@ -459,7 +542,7 @@ describe("CommandPalette", () => {
         makeThread("second", { updatedAt: 1 }),
       ];
       renderPalette({ layout: splitLayout });
-      openThreadSearch();
+      await openThreadSearch();
       await screen.findByRole("option", { name: /Title first/ });
       fireEvent.keyDown(searchField(), { key: "ArrowDown" });
       const button = screen.getByRole("button", { name: "Open in split" });
@@ -490,7 +573,10 @@ describe("CommandPalette", () => {
         expect(openThreadInSplitMock).toHaveBeenCalledTimes(1),
       );
       expect(openThreadInSplitMock).toHaveBeenCalledWith(
-        expect.objectContaining({ threadId: "second", isCompact: false }),
+        expect.objectContaining({
+          threadId: "second",
+          split: expect.objectContaining({ zone: "right", isCompact: false }),
+        }),
       );
       expect(routeNavigateMock).not.toHaveBeenCalled();
     },
@@ -526,7 +612,7 @@ describe("CommandPalette", () => {
         compact: reason === "compact",
         layout: reason === "no workspace" ? null : layout,
       });
-      openThreadSearch();
+      await openThreadSearch();
       await screen.findByRole("option");
       expect(
         screen.queryByRole("button", { name: "Open in split" }),
@@ -564,7 +650,7 @@ describe("CommandPalette", () => {
       makeThread("third"),
     ];
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     await screen.findByRole("option", { name: /Title third/ });
     fireEvent.keyDown(searchField(), { key: "Tab" });
     expect(
@@ -587,8 +673,7 @@ describe("CommandPalette", () => {
     fireEvent.keyDown(searchField(), { key: "Enter" });
     await waitFor(() =>
       expect(routeNavigateMock).toHaveBeenCalledWith(
-        expect.stringContaining("second"),
-        expect.anything(),
+        "/projects/project-1/threads/second",
       ),
     );
     expect(search).toHaveBeenCalledOnce();
@@ -610,7 +695,7 @@ describe("CommandPalette", () => {
     );
     renderPalette();
     requestThreadSearch({ modeKey: "finder/description", lifecycles: null });
-    openThreadSearch();
+    await openThreadSearch();
     const field = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -621,12 +706,12 @@ describe("CommandPalette", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     fireEvent.keyDown(field, { key: "Escape" });
-    const commandsField = screen.queryByRole("combobox");
-    if (commandsField !== null) {
-      fireEvent.keyDown(commandsField, { key: "Escape" });
-    }
+    fireEvent.keyDown(
+      await screen.findByRole("combobox", { name: "Search commands" }),
+      { key: "Escape" },
+    );
     await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
-    openThreadSearch();
+    await openThreadSearch();
     await waitFor(() =>
       expect(
         screen
@@ -643,7 +728,7 @@ describe("CommandPalette", () => {
     ];
     const { store } = renderPalette({ lifecycles: ["active"] });
     requestThreadSearch({ modeKey: null, lifecycles: ["archived"] });
-    openThreadSearch();
+    await openThreadSearch();
     await screen.findByRole("option", { name: /Title old/ });
     expect(screen.queryByRole("option", { name: /Title live/ })).toBeNull();
     expect(store.get(paletteThreadLifecyclesAtom)).toEqual(["active"]);
@@ -655,7 +740,7 @@ describe("CommandPalette", () => {
       makeThread("second", { updatedAt: 1 }),
     ];
     renderPalette({ layout: splitLayout });
-    openThreadSearch();
+    await openThreadSearch();
     await screen.findByRole("option", { name: /Title origin/ });
     const reservedColumns = () =>
       document.querySelectorAll('button[aria-label="Open in split"]');
@@ -672,15 +757,16 @@ describe("CommandPalette", () => {
     modeState.searchResponse = {
       active: {
         total: 8,
+        totalCapped: false,
         results: Array.from({ length: 8 }, (_, i) => ({
           thread: makeThread(`match-${i}`),
           matches: [],
         })),
       },
-      archived: { total: 0, results: [] },
+      archived: { total: 0, totalCapped: false, results: [] },
     };
     renderPalette({ layout: splitLayout });
-    openThreadSearch();
+    await openThreadSearch();
     await screen.findByRole("combobox", { name: "Search threads" });
     fireEvent.change(searchField(), { target: { value: "match" } });
     fireEvent.keyDown(searchField(), { key: "End" });
@@ -690,8 +776,8 @@ describe("CommandPalette", () => {
     expect(screen.getAllByRole("option")).toHaveLength(8);
     expect(openThreadInSplitMock).not.toHaveBeenCalled();
     modeState.searchResponse = {
-      active: { total: 0, results: [] },
-      archived: { total: 0, results: [] },
+      active: { total: 0, totalCapped: false, results: [] },
+      archived: { total: 0, totalCapped: false, results: [] },
     };
     fireEvent.change(searchField(), { target: { value: "missing" } });
     await screen.findByText("No matching threads");
@@ -700,9 +786,10 @@ describe("CommandPalette", () => {
 
   it("preserves archived message anchors for split opening", async () => {
     modeState.searchResponse = {
-      active: { total: 0, results: [] },
+      active: { total: 0, totalCapped: false, results: [] },
       archived: {
         total: 1,
+        totalCapped: false,
         results: [
           {
             thread: makeThread("archived-message", { archivedAt: Date.now() }),
@@ -719,7 +806,7 @@ describe("CommandPalette", () => {
       },
     };
     renderPalette({ layout: splitLayout, lifecycles: ["archived"] });
-    openThreadSearch();
+    await openThreadSearch();
     await screen.findByRole("combobox", { name: "Search threads" });
     fireEvent.change(searchField(), { target: { value: "matching" } });
     fireEvent.keyDown(searchField(), { key: "Enter", metaKey: true });
@@ -737,8 +824,8 @@ describe("CommandPalette", () => {
     "runs an available shortcut from %s even with no matches, after closing and restoring focus",
     async (mode) => {
       renderPalette();
-      if (mode === "commands") openPalette();
-      else openThreadSearch();
+      if (mode === "commands") await openPalette();
+      else await openThreadSearch();
       await waitFor(() => expect(searchField()).toBeTruthy());
       fireEvent.change(searchField(), { target: { value: "no-such-result" } });
       expect(screen.queryAllByRole("option")).toHaveLength(0);
@@ -753,20 +840,29 @@ describe("CommandPalette", () => {
       expect(screen.queryByRole("combobox")).toBeNull();
       expect(testState.targets).toEqual([screen.getByTestId("origin")]);
       expect(document.activeElement).toBe(screen.getByTestId("origin"));
+
+      fireEvent.keyDown(screen.getByTestId("origin"), {
+        key: "o",
+        ctrlKey: true,
+        shiftKey: true,
+      });
+      await waitFor(() =>
+        expect(testState.calls).toEqual(["thread.new", "thread.new"]),
+      );
     },
   );
 
   it("switches modes by shortcut without losing the invocation target or intercepting editing, repeat, and composition events", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
-    openThreadSearch();
+    await openThreadSearch();
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Search threads" }),
       ).toBeTruthy(),
     );
-    openPalette();
+    await openPalette();
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Search commands" }),
@@ -775,7 +871,11 @@ describe("CommandPalette", () => {
     expect(fireEvent.keyDown(searchField(), { key: "a", ctrlKey: true })).toBe(
       true,
     );
-    for (const ignored of [{ repeat: true }, { isComposing: true }]) {
+    for (const ignored of [
+      { repeat: true },
+      { isComposing: true },
+      { keyCode: 229 },
+    ]) {
       fireEvent.keyDown(searchField(), {
         key: "o",
         ctrlKey: true,
@@ -811,7 +911,7 @@ describe("CommandPalette", () => {
         }),
       );
       renderPalette({ compact });
-      openPalette();
+      await openPalette();
       await waitFor(() => expect(searchField()).toBeTruthy());
       expect(commandList().querySelectorAll("kbd").length).toBe(
         compact ? 0 : 3,
@@ -828,7 +928,7 @@ describe("CommandPalette", () => {
 
   it("opens on its chord and lists the commands that apply", async () => {
     renderPalette();
-    const event = openPalette();
+    const event = await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
     expect(event.defaultPrevented).toBe(true);
     const titles = optionTitles();
@@ -845,7 +945,7 @@ describe("CommandPalette", () => {
 
   it("groups resting commands, hides empty plugins, and distinguishes drill-in rows", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     const groups = within(commandList()).getAllByRole("group");
@@ -936,7 +1036,7 @@ describe("CommandPalette", () => {
 
     const actionRows = within(bucketGroup("Actions")).getAllByRole("option");
     expect(actionRows[0]?.textContent).not.toContain("Window and layout");
-    expect(actionRows[1]?.textContent).not.toContain("Workspace");
+    expect(actionRows[1]?.textContent).not.toContain("Files and terminal");
     expect(actionRows[2]?.textContent).not.toContain("Composer and models");
     expect(actionRows[3]?.textContent).toContain("Browser");
     for (const row of [...threadRows, ...actionRows]) {
@@ -956,7 +1056,7 @@ describe("CommandPalette", () => {
   it("enters thread mode from its existing command and pops one level per Escape", async () => {
     modeState.activeRecents = [makeThread("selected")];
     renderPalette();
-    const event = openThreadSearch();
+    const event = await openThreadSearch();
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Search threads" }),
@@ -995,11 +1095,12 @@ describe("CommandPalette", () => {
 
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    expect(testState.calls).toEqual([]);
   });
 
   it("uses the shared tab-pill clear affordance without running the mode command", async () => {
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Search threads" }),
@@ -1052,7 +1153,7 @@ describe("CommandPalette", () => {
     expect(testState.calls).toEqual([]);
     fireEvent.keyDown(searchField(), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
     expect(optionTitles()).toEqual(commandsAfterExit);
   });
@@ -1061,7 +1162,7 @@ describe("CommandPalette", () => {
     "shares the thread-list empty style for query '%s' without a create action",
     async (query) => {
       renderPalette();
-      openThreadSearch();
+      await openThreadSearch();
       await screen.findByRole("combobox", { name: "Search threads" });
       fireEvent.change(searchField(), { target: { value: query } });
       const message = await screen.findByText(
@@ -1104,7 +1205,7 @@ describe("CommandPalette", () => {
       modeState.recentLoading = state === "loading";
       modeState.recentError = state === "error";
       renderPalette();
-      openThreadSearch();
+      await openThreadSearch();
       await screen.findByText(message);
       expect(screen.queryByText("No threads")).toBeNull();
       expect(screen.queryByRole("option")).toBeNull();
@@ -1119,7 +1220,7 @@ describe("CommandPalette", () => {
 
   it("explains Escape at the mode exit control without adding a footer hint", async () => {
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     const close = await screen.findByRole("button", {
       name: "Return to commands",
     });
@@ -1132,7 +1233,7 @@ describe("CommandPalette", () => {
 
   it("returns from an empty thread query with Backspace", async () => {
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1155,9 +1256,10 @@ describe("CommandPalette", () => {
     ];
     modeState.threadDraftIds.add("newer");
     modeState.searchResponse = {
-      active: { total: 0, results: [] },
+      active: { total: 0, totalCapped: false, results: [] },
       archived: {
         total: 1,
+        totalCapped: false,
         results: [
           {
             thread: makeThread("archived", { archivedAt: Date.now() }),
@@ -1167,7 +1269,7 @@ describe("CommandPalette", () => {
       },
     };
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     await screen.findByRole("combobox", { name: "Search threads" });
     const results = screen.getByRole("listbox", { name: "Threads" });
     const rows = within(results).getAllByRole("option");
@@ -1201,7 +1303,7 @@ describe("CommandPalette", () => {
     ];
     modeState.archivedRecents = [makeThread("archived", { archivedAt: 1 })];
     const { store } = renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1221,10 +1323,26 @@ describe("CommandPalette", () => {
     );
   });
 
+  it("loads archived recents only while Archived is selected and the query is empty", async () => {
+    const { store } = renderPalette();
+    await openThreadSearch();
+    await screen.findByRole("combobox", { name: "Search threads" });
+    expect(modeState.archivedRecentsEnabled).toBe(false);
+
+    act(() => store.set(paletteThreadLifecyclesAtom, ["active", "archived"]));
+    expect(modeState.archivedRecentsEnabled).toBe(true);
+
+    fireEvent.change(searchField(), { target: { value: "match" } });
+    expect(modeState.archivedRecentsEnabled).toBe(false);
+
+    fireEvent.change(searchField(), { target: { value: "  " } });
+    expect(modeState.archivedRecentsEnabled).toBe(true);
+  });
+
   it("operates the lifecycle filter with the keyboard without selecting a result", async () => {
     modeState.activeRecents = [makeThread("active")];
     const { store } = renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     await screen.findByRole("combobox", { name: "Search threads" });
     const trigger = screen.getByRole("button", {
       name: "Filter and sort: Active, Relevance",
@@ -1268,15 +1386,17 @@ describe("CommandPalette", () => {
       modeState.searchResponse = {
         active: {
           total: 7,
+          totalCapped: false,
           results: active.map((thread) => ({ thread, matches: [] })),
         },
         archived: {
           total: 4,
+          totalCapped: false,
           results: archived.map((thread) => ({ thread, matches: [] })),
         },
       };
       const { store } = renderPalette({ lifecycles: ["active", "archived"] });
-      openThreadSearch();
+      await openThreadSearch();
       const input = await screen.findByRole("combobox", {
         name: "Search threads",
       });
@@ -1323,6 +1443,7 @@ describe("CommandPalette", () => {
     modeState.searchResponse = {
       active: {
         total: 1,
+        totalCapped: false,
         results: [
           {
             thread: active,
@@ -1337,10 +1458,14 @@ describe("CommandPalette", () => {
           },
         ],
       },
-      archived: { total: 1, results: [{ thread: archived, matches: [] }] },
+      archived: {
+        total: 1,
+        totalCapped: false,
+        results: [{ thread: archived, matches: [] }],
+      },
     };
     renderPalette({ lifecycles: ["active", "archived"] });
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1393,15 +1518,17 @@ describe("CommandPalette", () => {
     modeState.searchResponse = {
       active: {
         total: 8,
+        totalCapped: false,
         results: active.map((thread) => ({ thread, matches: [] })),
       },
       archived: {
         total: 8,
+        totalCapped: false,
         results: archived.map((thread) => ({ thread, matches: [] })),
       },
     };
     renderPalette({ lifecycles: ["active", "archived"] });
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1478,8 +1605,8 @@ describe("CommandPalette", () => {
         updatedAt: now - index,
       }),
     );
-    const { rerenderPalette } = renderPalette();
-    openThreadSearch();
+    renderPalette();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1491,9 +1618,10 @@ describe("CommandPalette", () => {
     fireEvent.change(input, { target: { value: "fix" } });
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expectText(selectedOption(), "Fix 1");
-    modeState.searchResponse = {
+    setSearchResponse({
       active: {
         total: 2,
+        totalCapped: false,
         results: [
           {
             thread: makeThread("message-only", { title: "Weekly sync" }),
@@ -1519,9 +1647,8 @@ describe("CommandPalette", () => {
           },
         ],
       },
-      archived: { total: 0, results: [] },
-    };
-    rerenderPalette();
+      archived: { total: 0, totalCapped: false, results: [] },
+    });
     expect(optionTitles()).toEqual([
       expect.stringContaining("Fix 0"),
       expect.stringContaining("Fix 1"),
@@ -1551,8 +1678,8 @@ describe("CommandPalette", () => {
         updatedAt: now - index,
       }),
     );
-    const { rerenderPalette } = renderPalette();
-    openThreadSearch();
+    renderPalette();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1560,9 +1687,10 @@ describe("CommandPalette", () => {
     for (let index = 0; index < 5; index++)
       fireEvent.keyDown(input, { key: "ArrowDown" });
     expectText(selectedOption(), "Fix 5");
-    modeState.searchResponse = {
+    setSearchResponse({
       active: {
         total: 1,
+        totalCapped: false,
         results: [
           {
             thread: makeThread("fx-rollout", { title: "Fx rollout" }),
@@ -1577,9 +1705,8 @@ describe("CommandPalette", () => {
           },
         ],
       },
-      archived: { total: 0, results: [] },
-    };
-    rerenderPalette();
+      archived: { total: 0, totalCapped: false, results: [] },
+    });
     expectText(selectedOption(), "Fix 5");
     fireEvent.keyDown(input, { key: "ArrowUp" });
     expectText(selectedOption(), "Fix 4");
@@ -1591,7 +1718,6 @@ describe("CommandPalette", () => {
     await waitFor(() =>
       expect(routeNavigateMock).toHaveBeenCalledWith(
         "/projects/project-1/threads/fix-5",
-        { state: undefined },
       ),
     );
   });
@@ -1632,6 +1758,7 @@ describe("CommandPalette", () => {
     modeState.searchResponse = {
       active: {
         total: 5,
+        totalCapped: false,
         results: [
           {
             thread: sceneSeed,
@@ -1682,10 +1809,10 @@ describe("CommandPalette", () => {
           },
         ],
       },
-      archived: { total: 0, results: [] },
+      archived: { total: 0, totalCapped: false, results: [] },
     };
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1725,7 +1852,7 @@ describe("CommandPalette", () => {
     modeState.activeRecents = [makeThread("fix", { title: "Fix it" })];
     modeState.searchError = true;
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1739,7 +1866,7 @@ describe("CommandPalette", () => {
   it("highlights the project name for threads listed by project", async () => {
     modeState.activeRecents = [makeThread("other", { title: "Unrelated" })];
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1758,7 +1885,7 @@ describe("CommandPalette", () => {
     async (lifecycles, message) => {
       modeState.activeRecents = [makeThread("fix", { title: "Fix it" })];
       renderPalette({ lifecycles: [...lifecycles] });
-      openThreadSearch();
+      await openThreadSearch();
       const input = await screen.findByRole("combobox", {
         name: "Search threads",
       });
@@ -1777,15 +1904,16 @@ describe("CommandPalette", () => {
         }),
       );
       modeState.searchResponse = {
-        active: { total: 0, results: [] },
-        archived: { total: 0, results: [] },
+        active: { total: 0, totalCapped: false, results: [] },
+        archived: { total: 0, totalCapped: false, results: [] },
         [lifecycle]: {
           total: 7,
+          totalCapped: false,
           results: threads.map((thread) => ({ thread, matches: [] })),
         },
       };
       renderPalette({ lifecycles: [lifecycle] });
-      openThreadSearch();
+      await openThreadSearch();
       const input = await screen.findByRole("combobox", {
         name: "Search threads",
       });
@@ -1813,10 +1941,12 @@ describe("CommandPalette", () => {
     modeState.searchResponse = {
       active: {
         total: 1,
+        totalCapped: false,
         results: [{ thread: makeThread("active"), matches: [] }],
       },
       archived: {
         total: 1,
+        totalCapped: false,
         results: [
           {
             thread: makeThread("archived", { archivedAt: Date.now() }),
@@ -1826,7 +1956,7 @@ describe("CommandPalette", () => {
       },
     };
     renderPalette({ lifecycles: ["active", "archived"] });
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -1873,6 +2003,7 @@ describe("CommandPalette", () => {
           lastReadAt: Date.now(),
           runtime: {
             displayStatus: "active",
+            failure: null,
           },
         }),
         makeThread("draft", { lastReadAt: Date.now() }),
@@ -1890,12 +2021,13 @@ describe("CommandPalette", () => {
       modeState.searchResponse = {
         active: {
           total: threads.length,
+          totalCapped: false,
           results: threads.map((thread) => ({ thread, matches: [] })),
         },
-        archived: { total: 0, results: [] },
+        archived: { total: 0, totalCapped: false, results: [] },
       };
       renderPalette();
-      openThreadSearch();
+      await openThreadSearch();
       const input = await screen.findByRole("combobox", {
         name: "Search threads",
       });
@@ -1940,12 +2072,17 @@ describe("CommandPalette", () => {
         expect(separator?.getAttribute("aria-hidden")).toBe("true");
         expect(separator?.nextElementSibling).toBe(status);
         expectClasses(status, "size-3.5", "shrink-0", "cursor-default");
-        expectClasses(status.querySelector(`[data-icon="${icon}"]`), iconSize);
+        const glyphRoot = status.querySelector("[data-icon-root]");
+        expect(
+          glyphRoot?.closest(`[data-icon="${icon}"]`) ??
+            glyphRoot?.querySelector(`[data-icon="${icon}"]`),
+        ).toBeTruthy();
+        expectClasses(glyphRoot, iconSize);
         expect(status.hasAttribute("tabindex")).toBe(false);
         expect(status.closest('button, [role="button"]')).toBeNull();
         expect(
           status
-            .querySelector(".animate-shine-icon")
+            .querySelector('[data-motion="shine"]')
             ?.closest('[aria-hidden="true"]') ?? null,
         ).toBeNull();
         const projectIcon = metadata?.querySelector('[data-icon="Folder"]');
@@ -1972,7 +2109,7 @@ describe("CommandPalette", () => {
     };
     setPluginThreadRowStatus("waiting", "checks", pluginStatus);
     renderPalette();
-    openThreadSearch();
+    await openThreadSearch();
     await screen.findByRole("combobox", { name: "Search threads" });
     const row = screen.getByRole("option", { name: /Title plugin/ });
     expect(within(row).queryByRole("img")).toBeNull();
@@ -1999,11 +2136,71 @@ describe("CommandPalette", () => {
     expect(within(row).queryByRole("img")).toBeNull();
   });
 
+  it("reveals the whole matched phrase when only its first word fits", async () => {
+    const text =
+      "Can you review the article on exporting dashboard data to a spreadsheet?";
+    const start = text.indexOf("dashboard");
+    modeState.searchResponse = {
+      active: {
+        total: 1,
+        totalCapped: false,
+        results: [
+          {
+            thread: makeThread("help"),
+            matches: [
+              {
+                sourceKind: "user_message",
+                text,
+                sourceSeq: 12,
+                highlightRanges: [
+                  { start, end: start + 9 },
+                  { start: start + 10, end: start + 14 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      archived: { total: 0, totalCapped: false, results: [] },
+    };
+    renderPalette();
+    await openThreadSearch();
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.matches("[data-palette-thread-excerpt]"))
+          return new DOMRect(0, 0, 360, 16);
+        if (this.matches("mark"))
+          return this.textContent === "dashboard"
+            ? new DOMRect(270, 0, 70, 16)
+            : new DOMRect(344, 0, 30, 16);
+        return new DOMRect();
+      });
+    try {
+      fireEvent.change(screen.getByRole("combobox"), {
+        target: { value: "dashboard data" },
+      });
+      const excerpt = screen
+        .getByRole("option")
+        .querySelector("[data-palette-thread-excerpt]");
+      expect(excerpt?.textContent).toMatch(/^….*dashboard data/);
+      expect(
+        Array.from(
+          excerpt?.querySelectorAll("mark") ?? [],
+          (mark) => mark.textContent,
+        ),
+      ).toEqual(["dashboard", "data"]);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
   it("opens an archived message match with its anchor", async () => {
     modeState.searchResponse = {
-      active: { total: 0, results: [] },
+      active: { total: 0, totalCapped: false, results: [] },
       archived: {
         total: 1,
+        totalCapped: false,
         results: [
           {
             thread: makeThread("archived-message", {
@@ -2022,7 +2219,7 @@ describe("CommandPalette", () => {
       },
     };
     renderPalette({ lifecycles: ["archived"] });
-    openThreadSearch();
+    await openThreadSearch();
     const input = await screen.findByRole("combobox", {
       name: "Search threads",
     });
@@ -2063,7 +2260,7 @@ describe("CommandPalette", () => {
 
   it("filters as the user types and keeps the selection on a live row", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     fireEvent.keyDown(searchField(), { key: "ArrowDown" });
@@ -2072,18 +2269,18 @@ describe("CommandPalette", () => {
 
     await waitFor(() => expect(optionTitles()).toHaveLength(1));
     expect(selectedOption()?.textContent).toContain("Open terminal");
-    expect(selectedOption()?.textContent).not.toContain("Workspace");
+    expect(selectedOption()?.textContent).not.toContain("Files and terminal");
     expect(within(commandList()).queryAllByRole("group")).toHaveLength(0);
   });
 
   it("keeps hidden categories searchable and browser targets visible", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     for (const [query, title] of [
       ["window and layout", "Toggle panel"],
-      ["workspace", "Open terminal"],
+      ["files and terminal", "Open terminal"],
       ["composer and models", "Focus composer"],
     ]) {
       fireEvent.change(searchField(), { target: { value: query } });
@@ -2101,7 +2298,7 @@ describe("CommandPalette", () => {
 
   it("finds commands when the query starts with a space", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     fireEvent.change(searchField(), { target: { value: "> new thread" } });
@@ -2112,7 +2309,7 @@ describe("CommandPalette", () => {
 
   it("wraps at both ends of the list", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
     const lastTitle = optionTitles().at(-1);
 
@@ -2127,7 +2324,7 @@ describe("CommandPalette", () => {
     "leaves %s to an active IME composition",
     async (key) => {
       renderPalette();
-      openPalette();
+      await openPalette();
       await waitFor(() => expect(searchField()).toBeTruthy());
       fireEvent.keyDown(searchField(), { key: "ArrowDown" });
       fireEvent.keyDown(searchField(), { key: "ArrowDown" });
@@ -2172,7 +2369,7 @@ describe("CommandPalette", () => {
 
   it("keeps composition confirmation separate from command activation", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     fireEvent.change(searchField(), { target: { value: "toggle panel" } });
@@ -2194,6 +2391,18 @@ describe("CommandPalette", () => {
     expect(testState.calls).toEqual([]);
 
     fireEvent.compositionEnd(input);
+    const safariConfirmation = new KeyboardEvent("keydown", {
+      key: "Enter",
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+    fireEvent(input, safariConfirmation);
+
+    expect(safariConfirmation.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("combobox")).toBe(input);
+    expect(testState.calls).toEqual([]);
+
     const activation = new KeyboardEvent("keydown", {
       key: "Enter",
       bubbles: true,
@@ -2208,7 +2417,7 @@ describe("CommandPalette", () => {
 
   it("keeps the default catalog unchanged after running a command", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
     const initialTitles = optionTitles();
     fireEvent.change(searchField(), { target: { value: "toggle panel" } });
@@ -2218,41 +2427,9 @@ describe("CommandPalette", () => {
     fireEvent.keyDown(searchField(), { key: "Enter" });
     await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
 
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
     expect(optionTitles()).toEqual(initialTitles);
-  });
-
-  it("closes on Escape without running anything", async () => {
-    renderPalette();
-    openPalette();
-    await waitFor(() => expect(searchField()).toBeTruthy());
-
-    fireEvent.keyDown(searchField(), { key: "Escape" });
-
-    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
-    expect(testState.calls).toEqual([]);
-  });
-
-  it("keeps app shortcuts working after a shortcut closes the palette", async () => {
-    renderPalette();
-    const pressThreadNew = () =>
-      fireEvent.keyDown(document.activeElement ?? window, {
-        key: "o",
-        ctrlKey: true,
-        shiftKey: true,
-        bubbles: true,
-      });
-
-    openPalette();
-    await waitFor(() => expect(searchField()).toBeTruthy());
-    pressThreadNew();
-    await waitFor(() => expect(testState.calls).toEqual(["thread.new"]));
-    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
-    pressThreadNew();
-    await waitFor(() =>
-      expect(testState.calls).toEqual(["thread.new", "thread.new"]),
-    );
   });
 
   it("scrolls the highlighted row into view when arrowing, but not on hover", async () => {
@@ -2261,7 +2438,7 @@ describe("CommandPalette", () => {
       "scrollIntoView",
     ) as unknown as ReturnType<typeof vi.fn>;
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
     scrollIntoView.mockClear();
 
@@ -2301,7 +2478,7 @@ describe("CommandPalette", () => {
         }),
       );
       renderPalette();
-      openPalette();
+      await openPalette();
       await waitFor(() => expect(searchField()).toBeTruthy());
 
       fireEvent.change(searchField(), { target: { value: ">linear" } });
@@ -2310,6 +2487,56 @@ describe("CommandPalette", () => {
       fireEvent.keyDown(searchField(), { key: "Enter" });
 
       await waitFor(() => expect(testState.calls).toEqual(["plugin-ran"]));
+    },
+  );
+
+  it.each([
+    { mode: "commands", key: "c", shiftKey: false },
+    { mode: "threads", key: "c", shiftKey: false },
+    { mode: "commands", key: "C", shiftKey: true },
+    { mode: "threads", key: "C", shiftKey: true },
+  ])(
+    "types a bare $key shortcut into the $mode search instead of running it",
+    async ({ mode, key, shiftKey }) => {
+      const run = vi.fn();
+      setPluginSlotRegistrations(
+        "linear",
+        collectPluginAppRegistrations({
+          __bbPluginApp: true,
+          setup(app) {
+            app.commands.register({
+              id: "new-issue",
+              title: "Linear: new issue",
+              run,
+            });
+          },
+        }),
+      );
+      testState.overrides = [
+        {
+          command: "plugin:linear/new-issue",
+          shortcut: {
+            key: "c",
+            mod: false,
+            meta: false,
+            control: false,
+            alt: false,
+            shift: shiftKey,
+          },
+        },
+      ];
+      renderPalette();
+      fireEvent.keyDown(window, { key, shiftKey });
+      expect(run).toHaveBeenCalledTimes(1);
+      run.mockClear();
+
+      if (mode === "commands") await openPalette();
+      else await openThreadSearch();
+      await waitFor(() => expect(searchField()).toBeTruthy());
+
+      expect(fireEvent.keyDown(searchField(), { key, shiftKey })).toBe(true);
+      expect(run).not.toHaveBeenCalled();
+      expect(screen.getByRole("dialog")).toBeTruthy();
     },
   );
 
@@ -2355,7 +2582,7 @@ describe("CommandPalette", () => {
     expect(run).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(window, { key: "u", ctrlKey: true, shiftKey: true });
     expect(run).toHaveBeenCalledTimes(2);
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
     fireEvent.change(searchField(), { target: { value: ">linear" } });
     expect(screen.getByRole("option").textContent).toContain(
@@ -2384,7 +2611,7 @@ describe("CommandPalette", () => {
     "opens Installed plugins in Settings (compact: %s)",
     async (compact) => {
       renderPalette({ compact });
-      openPalette();
+      await openPalette();
       await waitFor(() => expect(searchField()).toBeTruthy());
       fireEvent.change(searchField(), {
         target: { value: "installed plugins" },
@@ -2401,29 +2628,9 @@ describe("CommandPalette", () => {
     },
   );
 
-  it("opens a specific settings page", async () => {
-    renderPalette();
-    openPalette();
-    await waitFor(() => expect(searchField()).toBeTruthy());
-
-    fireEvent.change(searchField(), {
-      target: { value: "keyboard settings" },
-    });
-    await waitFor(() =>
-      expect(selectedOption()?.textContent).toContain("Keyboard settings"),
-    );
-    fireEvent.keyDown(searchField(), { key: "Enter" });
-
-    await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe(
-        "/settings/keyboard",
-      ),
-    );
-  });
-
   it("only includes Files settings when local helper access is available", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     fireEvent.change(searchField(), {
@@ -2436,7 +2643,7 @@ describe("CommandPalette", () => {
     fireEvent.keyDown(searchField(), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
     testState.filesAvailable = true;
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
     fireEvent.change(searchField(), {
       target: { value: "files settings" },
@@ -2456,7 +2663,7 @@ describe("CommandPalette", () => {
       name: "Linear",
     });
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     const pluginSettingsRow = await within(bucketGroup("Settings")).findByRole(
@@ -2500,7 +2707,7 @@ describe("CommandPalette", () => {
       }),
     );
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     const pluginPageRow = within(bucketGroup("Plugins")).getByRole("option");
@@ -2545,15 +2752,18 @@ describe("CommandPalette", () => {
             id: "open-issue",
             title: "Open issue",
             defaultShortcut: null,
-            run: () => {
+            run: ({ navigate }) => {
               testState.calls.push("plugin-ran");
+              navigate.toPluginPanel("issues", {
+                subPath: "LIN-1",
+              });
             },
           },
         ],
       }),
     );
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     const pluginRow = within(bucketGroup("Plugins")).getByRole("option");
@@ -2568,11 +2778,14 @@ describe("CommandPalette", () => {
     fireEvent.keyDown(searchField(), { key: "Enter" });
 
     await waitFor(() => expect(testState.calls).toEqual(["plugin-ran"]));
+    expect(screen.getByTestId("location").textContent).toBe(
+      "/plugins/linear/issues/LIN-1",
+    );
   });
 
   it("says so when nothing matches", async () => {
     renderPalette();
-    openPalette();
+    await openPalette();
     await waitFor(() => expect(searchField()).toBeTruthy());
 
     fireEvent.change(searchField(), { target: { value: "zzzzz" } });

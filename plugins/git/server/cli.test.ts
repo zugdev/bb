@@ -1,11 +1,12 @@
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { testFactory } from "@get-bb/plugin-sdk/next";
+import { experimental_BbHttpError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import {
   createFakePluginHost,
   type ExperimentalFakeHostRpcCall,
 } from "@get-bb/plugin-sdk/testing";
 import { makeWorkspaceMergeBase, makeWorkspaceStatus } from "../testing.js";
 import { describe, expect, it } from "vitest";
-import plugin from "../server.js";
+import entry from "../server.js";
 
 type Environment = Awaited<
   ReturnType<BbPluginApi["sdk"]["environments"]["get"]>
@@ -30,20 +31,36 @@ const ENVIRONMENT = {
   environmentProviderSelection: null,
   environmentProviderInstanceKey: null,
   managed: true,
+  heldBy: null,
+  statusMessage: null,
   workspaceProvisionType: "worktree",
 } as Environment;
-
-const VIEWED_FILES = [{ path: "src/a.ts", revision: "rev-a" }];
 
 function unexpectedHostCall(call: ExperimentalFakeHostRpcCall): never {
   throw new Error(`unexpected host call ${call.method}`);
 }
 
-function setup(
+function reposOf(environment: { isGitRepo: boolean; path: string | null }) {
+  return {
+    repos:
+      environment.isGitRepo && environment.path !== null
+        ? [
+            {
+              rootPath: environment.path,
+              path: environment.path,
+              label: "",
+              source: "main" as const,
+            },
+          ]
+        : [],
+    truncated: false,
+  };
+}
+
+async function setup(
   host: (call: ExperimentalFakeHostRpcCall) => unknown,
   options: {
     environment?: Environment;
-    viewedFiles?: { path: string; revision: string }[];
     file?: {
       path: string;
       content: string;
@@ -53,25 +70,14 @@ function setup(
     };
   } = {},
 ) {
-  const viewedCalls: { method: string; args: unknown }[] = [];
   const fileReads: unknown[] = [];
   const fake = createFakePluginHost({
     pluginId: "bb--git",
     sdk: {
       environments: {
         get: async () => options.environment ?? ENVIRONMENT,
-        experimental_diffViewed: async (args: unknown) => {
-          viewedCalls.push({ method: "list", args });
-          return { files: options.viewedFiles ?? VIEWED_FILES };
-        },
-        experimental_markDiffViewed: async (args: unknown) => {
-          viewedCalls.push({ method: "mark", args });
-          return { ok: true };
-        },
-        experimental_clearDiffViewed: async (args: unknown) => {
-          viewedCalls.push({ method: "clear", args });
-          return { ok: true };
-        },
+        experimental_repos: async () =>
+          reposOf(options.environment ?? ENVIRONMENT),
       },
       files: {
         read: async (args: unknown) => {
@@ -83,12 +89,12 @@ function setup(
     },
     experimental_callHostRpc: host,
   });
-  plugin(fake.bb);
-  return { fake, viewedCalls, fileReads };
+  await testFactory(entry)(fake.bb);
+  return { fake, fileReads };
 }
 
 async function stdout(
-  fake: ReturnType<typeof setup>["fake"],
+  fake: Awaited<ReturnType<typeof setup>>["fake"],
   argv: string[],
 ): Promise<string> {
   const result = await fake.harness.runCli(argv);
@@ -129,6 +135,7 @@ const changedFile = {
 function filesHost() {
   return {
     outcome: "available",
+    fingerprint: "files-fingerprint",
     value: {
       initialPatches: [
         {
@@ -137,6 +144,7 @@ function filesHost() {
           path: "src/a.ts",
         },
       ],
+      reusedPatchPaths: [],
       mergeBaseRef: null,
       shortstat: " 1 file changed, 2 insertions(+), 1 deletion(-)\n",
       truncated: false,
@@ -160,7 +168,7 @@ function filesHost() {
 
 describe("bb git", () => {
   it("prints status against the requested merge base and qualifies incomplete counts", async () => {
-    const { fake } = setup(() => ({
+    const { fake } = await setup(() => ({
       outcome: "available",
       value: dirtyStatus,
     }));
@@ -187,7 +195,7 @@ describe("bb git", () => {
   });
 
   it("does not print line totals that untracked files leave incomplete", async () => {
-    const { fake } = setup(() => ({
+    const { fake } = await setup(() => ({
       outcome: "available",
       value: makeWorkspaceStatus({
         workingTree: { ...dirtyStatus.workingTree, lineStatsComplete: false },
@@ -206,19 +214,19 @@ describe("bb git", () => {
   });
 
   it("explains non-git environments", async () => {
-    const { fake } = setup(
+    const { fake } = await setup(
       () => {
         throw new Error("non-git environments do not reach the host");
       },
       { environment: { ...ENVIRONMENT, isGitRepo: false } },
     );
     expect(await stdout(fake, ["status", "env-1"])).toBe(
-      "Status unavailable: Workspace status is not available for non-git environments\n",
+      "Status unavailable: Git status is not available for non-git environments\n",
     );
   });
 
   it("prints status JSON in the workspace schema's key order", async () => {
-    const { fake } = setup(() => ({
+    const { fake } = await setup(() => ({
       outcome: "available",
       value: dirtyStatus,
     }));
@@ -266,13 +274,17 @@ describe("bb git", () => {
   });
 
   it("lists local and remote branches with truncation", async () => {
-    const { fake } = setup(() => ({
-      branches: ["main", "release"],
-      branchesTruncated: false,
-      remoteBranches: [],
-      remoteBranchesTruncated: true,
-      selectedBranch: null,
-    }));
+    const { fake } = await setup((call) =>
+      call.method === "fetchRemoteBranches"
+        ? { ok: true }
+        : {
+            branches: ["main", "release"],
+            branchesTruncated: false,
+            remoteBranches: [],
+            remoteBranchesTruncated: true,
+            selectedBranch: null,
+          },
+    );
     expect(
       await stdout(fake, [
         "branches",
@@ -294,12 +306,13 @@ describe("bb git", () => {
       ].join("\n"),
     );
     expect(fake.harness.experimental_hostRpcCalls).toMatchObject([
+      { method: "fetchRemoteBranches", input: { path: "/work/env-1" } },
       { method: "branches", input: { query: "main", limit: 20 } },
     ]);
   });
 
   it("prints a diff whose patch ends in a newline with the blank line console.log left", async () => {
-    const { fake } = setup(() => ({
+    const { fake } = await setup(() => ({
       outcome: "available",
       value: {
         files: "M\tREADME.md\n",
@@ -330,7 +343,7 @@ describe("bb git", () => {
   });
 
   it("prints a truncated diff and nothing for an empty one", async () => {
-    const truncated = setup(() => ({
+    const truncated = await setup(() => ({
       outcome: "available",
       value: {
         files: "",
@@ -349,7 +362,7 @@ describe("bb git", () => {
       ]),
     ).toBe("diff --git a/README.md b/README.md\n(diff truncated)\n");
 
-    const empty = setup(() => ({
+    const empty = await setup(() => ({
       outcome: "available",
       value: {
         files: "",
@@ -365,7 +378,7 @@ describe("bb git", () => {
   });
 
   it("prints diff JSON in the diff schema's key order", async () => {
-    const { fake } = setup(() => ({
+    const { fake } = await setup(() => ({
       outcome: "available",
       value: {
         mergeBaseRef: null,
@@ -402,7 +415,7 @@ describe("bb git", () => {
   });
 
   it("lists changed files with renames, binary stats and the shortstat", async () => {
-    const { fake } = setup(filesHost);
+    const { fake } = await setup(filesHost);
     expect(
       await stdout(fake, ["files", "env-1", "--target", "uncommitted"]),
     ).toBe(
@@ -416,7 +429,7 @@ describe("bb git", () => {
   });
 
   it("prints files JSON in the key order the environment route used", async () => {
-    const { fake } = setup(filesHost);
+    const { fake } = await setup(filesHost);
     const output = await stdout(fake, [
       "files",
       "env-1",
@@ -471,7 +484,7 @@ describe("bb git", () => {
   });
 
   it("prints a text file side with the newline console.log appended", async () => {
-    const { fake, fileReads } = setup(unexpectedHostCall, {
+    const { fake, fileReads } = await setup(unexpectedHostCall, {
       file: {
         path: "/work/env-1/README.md",
         content: "# Title\n",
@@ -492,7 +505,7 @@ describe("bb git", () => {
         "old",
       ]),
     ).toBe("# Title\n\n");
-    expect(fileReads).toEqual([
+    expect(fileReads).toMatchObject([
       {
         hostId: "host-1",
         path: "/work/env-1/README.md",
@@ -502,32 +515,8 @@ describe("bb git", () => {
     ]);
   });
 
-  it("prints an empty text file side as one empty line", async () => {
-    const { fake } = setup(unexpectedHostCall, {
-      file: {
-        path: "/work/env-1/empty.txt",
-        content: "",
-        contentEncoding: "utf8",
-        mimeType: "text/plain",
-        sizeBytes: 0,
-      },
-    });
-    expect(
-      await stdout(fake, [
-        "file",
-        "env-1",
-        "--target",
-        "uncommitted",
-        "--path",
-        "empty.txt",
-        "--side",
-        "new",
-      ]),
-    ).toBe("\n");
-  });
-
   it("describes a binary file side before its base64 content", async () => {
-    const { fake } = setup(unexpectedHostCall, {
+    const { fake } = await setup(unexpectedHostCall, {
       file: {
         path: "/work/env-1/logo.png",
         content: "AAEC",
@@ -562,7 +551,7 @@ describe("bb git", () => {
   });
 
   it("prints patches with truncation and forwards whitespace mode", async () => {
-    const { fake } = setup(() => ({
+    const { fake } = await setup(() => ({
       outcome: "available",
       value: {
         patches: [
@@ -625,49 +614,30 @@ describe("bb git", () => {
     ]);
   });
 
-  it("lists Viewed files and says so when there are none", async () => {
-    const marked = setup(() => {
+  it("lists, marks and clears Viewed files", async () => {
+    const { fake } = await setup(() => {
       throw new Error("viewed reads do not reach the host");
     });
+    const viewed = (...args: string[]) =>
+      stdout(fake, ["viewed", ...args, "env-1", "--target", "uncommitted"]);
+    expect(await viewed("list")).toBe("No files marked Viewed.\n");
+    expect(await viewed("list", "--json")).toBe('{\n  "files": []\n}\n');
     expect(
-      await stdout(marked.fake, [
-        "viewed",
-        "list",
-        "env-1",
-        "--target",
-        "uncommitted",
-      ]),
-    ).toBe("rev-a\tsrc/a.ts\n");
-
-    const none = setup(
-      () => {
-        throw new Error("viewed reads do not reach the host");
-      },
-      { viewedFiles: [] },
+      await viewed("mark", "--path", "src/b.ts", "--revision", "rev-b"),
+    ).toBe("Viewed state updated.\n");
+    await viewed("mark", "--path", "src/a.ts", "--revision", "rev-a");
+    expect(await viewed("list")).toBe("rev-a\tsrc/a.ts\nrev-b\tsrc/b.ts\n");
+    expect(await viewed("list", "--path", "src/b.ts")).toBe(
+      "rev-b\tsrc/b.ts\n",
     );
-    expect(
-      await stdout(none.fake, [
-        "viewed",
-        "list",
-        "env-1",
-        "--target",
-        "uncommitted",
-      ]),
-    ).toBe("No files marked Viewed.\n");
-    expect(
-      await stdout(none.fake, [
-        "viewed",
-        "list",
-        "env-1",
-        "--target",
-        "uncommitted",
-        "--json",
-      ]),
-    ).toBe('{\n  "files": []\n}\n');
+    await viewed("unmark", "--path", "src/a.ts");
+    expect(await viewed("list")).toBe("rev-b\tsrc/b.ts\n");
+    await viewed("clear");
+    expect(await viewed("list")).toBe("No files marked Viewed.\n");
   });
 
   it("marks a file Viewed at its current revision", async () => {
-    const { fake, viewedCalls } = setup(filesHost);
+    const { fake } = await setup(filesHost);
     expect(
       await stdout(fake, [
         "viewed",
@@ -679,21 +649,19 @@ describe("bb git", () => {
         "src/a.ts",
       ]),
     ).toBe("Viewed state updated.\n");
-    expect(viewedCalls).toEqual([
-      {
-        method: "mark",
-        args: {
-          environmentId: "env-1",
-          target: { type: "uncommitted" },
-          path: "src/a.ts",
-          revision: "100644:aaa:100644:bbb",
-        },
-      },
-    ]);
+    expect(
+      await stdout(fake, [
+        "viewed",
+        "list",
+        "env-1",
+        "--target",
+        "uncommitted",
+      ]),
+    ).toBe("100644:aaa:100644:bbb\tsrc/a.ts\n");
   });
 
   it("rejects a commit target without a SHA before reading git", async () => {
-    const { fake } = setup(() => {
+    const { fake } = await setup(() => {
       throw new Error("should not read git");
     });
     const result = await fake.harness.runCli([
@@ -717,14 +685,17 @@ describe("bb git errors", () => {
       sdk: {
         environments: {
           get: async () => {
-            throw Object.assign(new Error("HTTP 404: Environment not found"), {
+            throw new experimental_BbHttpError({
               status: 404,
+              code: null,
+              message: "Environment not found",
+              body: null,
             });
           },
         },
       },
     });
-    plugin(fake.bb);
+    await testFactory(entry)(fake.bb);
     const result = await fake.harness.runCli(["status", "env-gone", "--json"]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toBe("Error: Environment not found\n");

@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d9627e08-a561-4581-bad8-2a952f1f4718",
-  "prevId": "50e621f1-fe7c-4e9a-bc14-db31176d7bd5",
+  "id": "78bdb439-f973-400a-8a92-3d57a5d420b5",
+  "prevId": "2ef2ba01-f0de-4e8b-b7c0-c7bc9dd47f3b",
   "tables": {
     "app_settings": {
       "name": "app_settings",
@@ -449,74 +449,6 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "diff_viewed_files": {
-      "name": "diff_viewed_files",
-      "columns": {
-        "environment_id": {
-          "name": "environment_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "target_key": {
-          "name": "target_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "diff_viewed_files_environment_id_environments_id_fk": {
-          "name": "diff_viewed_files_environment_id_environments_id_fk",
-          "tableFrom": "diff_viewed_files",
-          "tableTo": "environments",
-          "columnsFrom": [
-            "environment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "diff_viewed_files_environment_id_target_key_path_pk": {
-          "columns": [
-            "environment_id",
-            "target_key",
-            "path"
-          ],
-          "name": "diff_viewed_files_environment_id_target_key_path_pk"
-        }
-      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -4163,6 +4095,15 @@
             "daemon_session_id"
           ],
           "isUnique": false
+        },
+        "terminal_sessions_exited_prune_idx": {
+          "name": "terminal_sessions_exited_prune_idx",
+          "columns": [
+            "updated_at",
+            "id"
+          ],
+          "isUnique": false,
+          "where": "\"terminal_sessions\".\"status\" = 'exited'"
         }
       },
       "foreignKeys": {
@@ -4917,6 +4858,14 @@
           "autoincrement": false,
           "default": "'starting'"
         },
+        "status_changed_at": {
+          "name": "status_changed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "startup_context": {
           "name": "startup_context",
           "type": "text",
@@ -4975,14 +4924,6 @@
           "autoincrement": false,
           "default": "'auto'"
         },
-        "incognito": {
-          "name": "incognito",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
         "archived_at": {
           "name": "archived_at",
           "type": "integer",
@@ -5000,13 +4941,6 @@
         "pin_sort_key": {
           "name": "pin_sort_key",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "snoozed_until": {
-          "name": "snoozed_until",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -5037,13 +4971,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "last_user_message_at": {
-          "name": "last_user_message_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "created_at": {

@@ -11,7 +11,9 @@ notifications go only to the device that last messaged it; see "Which device get
 thread notification" below. Mobile devices receive Expo push messages even when the app is
 closed. Web and desktop clients receive system notifications only while a bb
 tab or app window stays open, and each browser grants permission separately in
-the plugin settings.
+the plugin settings. When a notified
+thread is read on any client the plugin sends registered devices a silent push
+and tells open web and desktop clients to close the thread's notifications.
 
 ```sh
 bb push-notifications status [--json]
@@ -22,18 +24,28 @@ bb push-notifications remove <id> [--json]
 bb push-notifications test <web|desktop> [--json]
 bb push-notifications send --title <text> [--body <text>] [--thread <thread>] [--device <device-id>] [--json]
 bb push-notifications thread <thread> [--level inherit|all|input-only|muted]
-bb plugin config push-notifications set <mobileEnabled|webEnabled|desktopEnabled> <true|false>
+bb plugin config push-notifications set <mobileEnabled|webEnabled|desktopEnabled|activeDeviceFirst> <true|false>
 bb plugin config push-notifications set defaultLevel <all|input-only|muted>
 bb plugin config push-notifications set childLevel <inherit|all|input-only|muted>
 bb plugin config push-notifications set expoPushUrl <url>
 ```
 
 - `add` upserts by token: a known token refreshes its label and last-seen time
-  and keeps its id. Expo tokens that are no longer registered are removed after
-  a failed delivery.
+  and keeps its id. A device is removed when Expo reports its token as no
+  longer registered, in the reply to a send or in the delivery receipt the
+  plugin reads 15 to 20 minutes later, even across a server restart. Android reports a reinstalled or reset app
+  only in the receipt.
 - `list` shows token suffixes only.
 - The three channel switches default to `true` and apply immediately to this
   server. `bb plugin disable push-notifications` stops all delivery.
+- `activeDeviceFirst` (default `false`) routes thread notifications to the
+  device in use: a phone, browser, or desktop app where bb saw input in the
+  last two minutes is notified right away, and the other channels 90 seconds
+  later, only if the thread is still unread and its level still allows it.
+  Browsers and the desktop app count only with notification permission, and
+  an open one must confirm receipt within 5 seconds. With no device in use,
+  or none reachable, every channel is notified at once. `send` ignores it. `status`
+  prints which kinds of device are in use now (`activeChannels` in `--json`).
 - `test` broadcasts to every connected, permitted client of that type and
   fails when the channel is disabled. Success confirms the broadcast, not that
   the OS showed a banner; system notification settings can still suppress it.
@@ -70,10 +82,12 @@ last sent it a message from the app, and a child thread created by an agent
 inherits its parent's client. Thread notifications (questions, approvals,
 errors, finished turns) then go only to that client: the browser or desktop
 app, or the phone's push subscription when that client was the mobile app.
-They fall back to web and desktop, never the phone, when the thread was
+They fall back to web and desktop when the thread was
 started from the CLI, SDK, or a plugin, when the browser or desktop app has
 not allowed notifications, has its channel off, or has not checked in for 5
-minutes, and when the phone has no push registration on this server. `send`
+minutes, and when the phone has no push registration on this server. With
+`activeDeviceFirst` on, the fallback also includes the phone, which then waits
+for the handoff like any device not in use. `send`
 without `--device` always reaches every device, phone included, and goes out
 as an iOS time-sensitive notification, so the assistant's `assistant_notify`
 and its reminders break through Focus where the app allows it.

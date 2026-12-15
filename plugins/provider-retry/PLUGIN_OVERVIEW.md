@@ -8,7 +8,7 @@ Keep threads moving when a provider is overloaded or unreachable, or your subscr
 - A queued message card on the thread that you can send now or cancel.
 - Automatic retry after a lost connection, including a host that went offline or a network outage. The delay caps at five minutes, so work resumes within about five minutes of the connection coming back, for up to about six hours.
 - A cap of four retries per turn for every other failure.
-- No retry of a scheduled run of a recurring automation. That automation runs again on its own schedule.
+- If Provider Retry queues or sends a retry for a failed automation turn, Automations skips its own quick retry. The next scheduled run still happens on time.
 
 ## How it works
 
