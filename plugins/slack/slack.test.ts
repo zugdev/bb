@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseBrowserSession,
   parseChannelReference,
   pickWorkspace,
   renderSlackText,
@@ -12,6 +13,28 @@ const workspace = (team: string, url: string): Workspace => ({
   url,
   user: "gus",
   token: "xoxp-test",
+  cookie: null,
+});
+
+describe("parseBrowserSession", () => {
+  it("finds the cookie and every distinct token in pasted text", () => {
+    expect(
+      parseBrowserSession(
+        "xoxd-abc%2Fdef%3D xoxc-111-222-aaa xoxc-333-444-bbb xoxc-111-222-aaa\n",
+      ),
+    ).toEqual({
+      cookie: "xoxd-abc%2Fdef%3D",
+      tokens: ["xoxc-111-222-aaa", "xoxc-333-444-bbb"],
+    });
+  });
+
+  it("rejects text without the d cookie", () => {
+    expect(() => parseBrowserSession("xoxc-111-222-aaa")).toThrow(/d cookie/);
+  });
+
+  it("rejects text without tokens, such as a pasted cookie alone", () => {
+    expect(() => parseBrowserSession("xoxd-abc")).toThrow(/xoxc/);
+  });
 });
 
 describe("parseChannelReference", () => {

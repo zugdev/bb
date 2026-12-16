@@ -11,6 +11,8 @@ import {
   parseChannelReference,
   pickWorkspace,
   renderMessage,
+  BROWSER_SESSION_SNIPPET,
+  parseBrowserSession,
   slackAppCreateUrl,
   SlackClient,
   SLACK_USER_SCOPES,
@@ -31,12 +33,27 @@ const WORKSPACE_OPTION = {
     "Workspace name, subdomain or team id; optional with one workspace or a Slack URL",
 } as const;
 
-function isWorkspace(value: unknown): value is Workspace {
-  if (typeof value !== "object" || value === null) return false;
+function parseWorkspace(value: unknown): Workspace | null {
+  if (typeof value !== "object" || value === null) return null;
   const record = value as Record<string, unknown>;
-  return ["teamId", "team", "url", "user", "token"].every(
-    (key) => typeof record[key] === "string",
-  );
+  const { teamId, team, url, user, token, cookie } = record;
+  if (
+    typeof teamId !== "string" ||
+    typeof team !== "string" ||
+    typeof url !== "string" ||
+    typeof user !== "string" ||
+    typeof token !== "string"
+  ) {
+    return null;
+  }
+  return {
+    teamId,
+    team,
+    url,
+    user,
+    token,
+    cookie: typeof cookie === "string" ? cookie : null,
+  };
 }
 
 export default function slackPlugin(bb: BbPluginApi): void {
@@ -48,7 +65,9 @@ export default function slackPlugin(bb: BbPluginApi): void {
       const parsed: unknown = JSON.parse(
         await readFile(workspacesFile(), "utf8"),
       );
-      return Array.isArray(parsed) ? parsed.filter(isWorkspace) : [];
+      return Array.isArray(parsed)
+        ? parsed.flatMap((entry) => parseWorkspace(entry) ?? [])
+        : [];
     } catch {
       return [];
     }
@@ -59,6 +78,30 @@ export default function slackPlugin(bb: BbPluginApi): void {
       mode: 0o600,
     });
     await chmod(workspacesFile(), 0o600);
+  };
+
+  const addWorkspace = async (
+    token: string,
+    cookie: string | null,
+    signal: AbortSignal | undefined,
+  ): Promise<Workspace> => {
+    const auth = await new SlackClient(token, cookie, signal).call(
+      "auth.test",
+      {},
+    );
+    const workspace: Workspace = {
+      teamId: String(auth.team_id),
+      team: String(auth.team),
+      url: String(auth.url),
+      user: String(auth.user),
+      token,
+      cookie,
+    };
+    const others = (await loadWorkspaces()).filter(
+      (existing) => existing.teamId !== workspace.teamId,
+    );
+    await saveWorkspaces([...others, workspace]);
+    return workspace;
   };
 
   const workspaceFor = async (
@@ -97,12 +140,20 @@ export default function slackPlugin(bb: BbPluginApi): void {
             return {
               exitCode: 0,
               stdout: [
-                "Connect a workspace (repeat for each one):",
+                "From the browser, every workspace you're signed into at once (no Slack app needed):",
+                "1. Open https://app.slack.com in Chrome and sign into each workspace.",
+                "2. Open DevTools > Application > Cookies > https://app.slack.com and copy the value of the d cookie (xoxd-...).",
+                "3. In the DevTools Console, run this and paste the cookie when it asks:",
+                `   ${BROWSER_SESSION_SNIPPET}`,
+                "4. Run: pbpaste | bb slack workspace import --session-stdin",
+                "Signing out of Slack in that browser ends the session; run these steps again then.",
+                "",
+                "With a Slack app, one workspace at a time:",
                 `1. Open ${slackAppCreateUrl()}`,
                 "2. Pick the workspace, then Create. The manifest asks only for these user scopes:",
                 `   ${SLACK_USER_SCOPES.join(", ")}`,
                 "3. Open Install App, install it to the workspace, and copy the User OAuth Token (xoxp-...).",
-                "4. Run: bb slack workspace add --token-stdin  (paste the token, then Enter)",
+                "4. Run: pbpaste | bb slack workspace add --token-stdin",
                 "",
               ].join("\n"),
             };
@@ -131,26 +182,78 @@ export default function slackPlugin(bb: BbPluginApi): void {
                 },
               );
             }
-            const auth = await new SlackClient(token, ctx.signal).call(
-              "auth.test",
-              {},
-            );
-            const workspace: Workspace = {
-              teamId: String(auth.team_id),
-              team: String(auth.team),
-              url: String(auth.url),
-              user: String(auth.user),
-              token,
-            };
-            const others = (await loadWorkspaces()).filter(
-              (existing) => existing.teamId !== workspace.teamId,
-            );
-            await saveWorkspaces([...others, workspace]);
+            const workspace = await addWorkspace(token, null, ctx.signal);
             return {
               exitCode: 0,
               stdout: input.options.json
                 ? JSON.stringify(describeWorkspace(workspace))
                 : `Added ${workspace.team} (${workspace.url}) as ${workspace.user}\n`,
+            };
+          },
+        }),
+        "workspace import": cliCommand({
+          summary:
+            "Add every workspace from a Slack web session: the d cookie and xoxc tokens printed by the setup snippet",
+          options: {
+            session: {
+              type: "string",
+              required: true,
+              stdin: true,
+              description:
+                "Text holding the d cookie (xoxd-...) and one or more xoxc- tokens",
+            },
+            json: JSON_OPTION,
+          },
+          async run(input, ctx) {
+            let session;
+            try {
+              session = parseBrowserSession(input.options.session);
+            } catch (error) {
+              throw new PluginCliError(
+                error instanceof Error ? error.message : String(error),
+                {
+                  code: "invalid_session",
+                  hint: "Run `bb slack setup` for the steps.",
+                },
+              );
+            }
+            const added: Workspace[] = [];
+            const failures: string[] = [];
+            for (const token of session.tokens) {
+              try {
+                added.push(
+                  await addWorkspace(token, session.cookie, ctx.signal),
+                );
+              } catch (error) {
+                failures.push(
+                  error instanceof Error ? error.message : String(error),
+                );
+              }
+            }
+            if (added.length === 0) {
+              throw new PluginCliError(
+                `No workspace accepted the session: ${failures.join("; ")}`,
+                {
+                  code: "invalid_session",
+                  hint: "Copy a fresh d cookie and run the snippet again.",
+                },
+              );
+            }
+            return {
+              exitCode: 0,
+              stdout: input.options.json
+                ? JSON.stringify({
+                    added: added.map(describeWorkspace),
+                    failures,
+                  })
+                : [
+                    ...added.map(
+                      (workspace) =>
+                        `Added ${workspace.team} (${workspace.url}) as ${workspace.user}`,
+                    ),
+                    ...failures.map((failure) => `Skipped: ${failure}`),
+                    "",
+                  ].join("\n"),
             };
           },
         }),
@@ -220,7 +323,11 @@ export default function slackPlugin(bb: BbPluginApi): void {
             const workspace = await workspaceFor(input.options.workspace, null);
             const query = input.options.query?.toLowerCase();
             const channels = (
-              await new SlackClient(workspace.token, ctx.signal).listChannels()
+              await new SlackClient(
+                workspace.token,
+                workspace.cookie,
+                ctx.signal,
+              ).listChannels()
             )
               .filter((channel) => input.options.all || channel.isMember)
               .filter(
@@ -287,7 +394,11 @@ export default function slackPlugin(bb: BbPluginApi): void {
               input.options.workspace,
               reference.workspaceHost,
             );
-            const client = new SlackClient(workspace.token, ctx.signal);
+            const client = new SlackClient(
+              workspace.token,
+              workspace.cookie,
+              ctx.signal,
+            );
             const channelId = await client.resolveChannelId(reference.channel);
             const now = Date.now();
             const messages = await client.history(
@@ -374,7 +485,11 @@ export default function slackPlugin(bb: BbPluginApi): void {
           },
           async run(input, ctx) {
             const workspace = await workspaceFor(input.options.workspace, null);
-            const client = new SlackClient(workspace.token, ctx.signal);
+            const client = new SlackClient(
+              workspace.token,
+              workspace.cookie,
+              ctx.signal,
+            );
             const response = await client.call("search.messages", {
               query: input.positionals.query.join(" "),
               count: input.options.limit,
