@@ -87,14 +87,20 @@ export function arrivedAt(thread: PluginSidebarThread): number {
   );
 }
 
-function byArrival(a: PluginSidebarThread, b: PluginSidebarThread): number {
-  return arrivedAt(a) - arrivedAt(b);
+function chronological(
+  timeOf: (thread: PluginSidebarThread) => number,
+  newestFirst: boolean,
+): (a: PluginSidebarThread, b: PluginSidebarThread) => number {
+  const direction = newestFirst ? -1 : 1;
+  return (a, b) => direction * (timeOf(a) - timeOf(b));
 }
 
 export function inboxSections(
   threads: readonly PluginSidebarThread[],
   now: number,
+  newestFirst = false,
 ): InboxSections {
+  const byArrival = chronological(arrivedAt, newestFirst);
   const descendants = liveThreadDescendants(threads);
   const needsAnswer: PluginSidebarThread[] = [];
   const idle: PluginSidebarThread[] = [];
@@ -129,6 +135,20 @@ export function inboxSections(
       ),
     ),
   };
+}
+
+export function mergedActiveThreads(
+  sections: InboxSections,
+  newestFirst: boolean,
+): PluginSidebarThread[] {
+  const working = new Set(sections.working);
+  const activityAt = (thread: PluginSidebarThread) =>
+    working.has(thread) ? thread.updatedAt : arrivedAt(thread);
+  return projectOrdered(
+    [...sections.needsYou, ...sections.working].sort(
+      chronological(activityAt, newestFirst),
+    ),
+  );
 }
 
 export interface ProjectGroup {
