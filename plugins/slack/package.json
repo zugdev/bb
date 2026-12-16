@@ -1,0 +1,31 @@
+{
+  "name": "bb-plugin-slack",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Gives agents read-only access to your Slack workspaces through bb slack.",
+  "engines": {
+    "bb": ">=0.0",
+    "bbPluginSdk": ">=0.6.88"
+  },
+  "bb": {
+    "name": "Slack",
+    "description": "Gives agents read-only access to your Slack workspaces through bb slack.",
+    "branding": {
+      "icon": "SideChat"
+    },
+    "server": "./server.ts"
+  },
+  "scripts": {
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsrs --noEmit",
+    "lint": "oxlint --ignore-pattern node_modules --ignore-pattern dist ."
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "workspace:*",
+    "@types/node": "^22.0.0",
+    "tsrs": "0.18.0-ts7.1.0-dev.20260929",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^4.1.1"
+  }
+}
