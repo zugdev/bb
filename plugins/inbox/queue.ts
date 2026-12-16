@@ -99,7 +99,10 @@ export function inboxSections(
   threads: readonly PluginSidebarThread[],
   now: number,
   newestFirst = false,
+  projectOrder: readonly string[] = [],
 ): InboxSections {
+  const projectOrdered = (sorted: readonly PluginSidebarThread[]) =>
+    orderByProject(sorted, projectOrder);
   const byArrival = chronological(arrivedAt, newestFirst);
   const descendants = liveThreadDescendants(threads);
   const needsAnswer: PluginSidebarThread[] = [];
@@ -140,14 +143,16 @@ export function inboxSections(
 export function mergedActiveThreads(
   sections: InboxSections,
   newestFirst: boolean,
+  projectOrder: readonly string[],
 ): PluginSidebarThread[] {
   const working = new Set(sections.working);
   const activityAt = (thread: PluginSidebarThread) =>
     working.has(thread) ? thread.updatedAt : arrivedAt(thread);
-  return projectOrdered(
+  return orderByProject(
     [...sections.needsYou, ...sections.working].sort(
       chronological(activityAt, newestFirst),
     ),
+    projectOrder,
   );
 }
 
@@ -171,10 +176,41 @@ export function groupByProject(
   }));
 }
 
-function projectOrdered(
+function orderByProject(
   threads: readonly PluginSidebarThread[],
+  projectOrder: readonly string[],
 ): PluginSidebarThread[] {
-  return groupByProject(threads).flatMap((group) => group.threads);
+  const rank = (projectId: string) => {
+    const index = projectOrder.indexOf(projectId);
+    return index === -1 ? projectOrder.length : index;
+  };
+  return groupByProject(threads)
+    .sort((a, b) => rank(a.projectId) - rank(b.projectId))
+    .flatMap((group) => group.threads);
+}
+
+export function moveProject(
+  projectIds: readonly string[],
+  movedProjectId: string,
+  targetProjectId: string,
+): string[] {
+  const moved = projectIds.filter((id) => id !== movedProjectId);
+  const targetIndex = moved.indexOf(targetProjectId);
+  const movingDown =
+    projectIds.indexOf(movedProjectId) < projectIds.indexOf(targetProjectId);
+  moved.splice(movingDown ? targetIndex + 1 : targetIndex, 0, movedProjectId);
+  return moved;
+}
+
+export function projectNeighbors(
+  projectIds: readonly string[],
+  projectId: string,
+): { previousProjectId: string | null; nextProjectId: string | null } {
+  const index = projectIds.indexOf(projectId);
+  return {
+    previousProjectId: projectIds[index - 1] ?? null,
+    nextProjectId: projectIds[index + 1] ?? null,
+  };
 }
 
 export function inboxQueue(sections: InboxSections): PluginSidebarThread[] {

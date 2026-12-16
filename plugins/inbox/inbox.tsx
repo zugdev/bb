@@ -125,7 +125,12 @@ export function useInbox(): InboxState {
   const now = useInboxNow(threads);
   const newestFirst = newestFirstSwitch.use();
   return useMemo(() => {
-    const sections = inboxSections(threads, now, newestFirst);
+    const sections = inboxSections(
+      threads,
+      now,
+      newestFirst,
+      projects.map((project) => project.id),
+    );
     return {
       isLoaded: status === "ready",
       threads,

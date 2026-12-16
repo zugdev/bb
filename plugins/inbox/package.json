@@ -28,6 +28,9 @@
   },
   "dependencies": {
     "@bb/shared-ui": "workspace:*",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "sonner": "^1.7.4"
   },
   "devDependencies": {
