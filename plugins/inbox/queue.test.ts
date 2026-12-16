@@ -6,7 +6,9 @@ import {
   inboxQueue,
   inboxSections,
   mergedActiveThreads,
+  moveProject,
   nextInboxStep,
+  projectNeighbors,
   nextSnoozeWake,
 } from "./queue";
 
@@ -44,6 +46,20 @@ describe("inboxSections", () => {
       "bb-old",
       "bb-new",
     ]);
+  });
+
+  it("orders project groups by bb's project order when given one", () => {
+    const sections = inboxSections(
+      [
+        idle("haven-old", 10, { projectId: "haven" }),
+        idle("bb-new", 40, { projectId: "bb" }),
+        idle("other", 20, { projectId: "unknown" }),
+      ],
+      NOW,
+      false,
+      ["bb", "haven"],
+    );
+    expect(ids(sections.needsYou)).toEqual(["bb-new", "haven-old", "other"]);
   });
 
   it("lists every idle top-level thread as waiting, oldest first", () => {
@@ -88,12 +104,12 @@ describe("inboxSections", () => {
       ],
       NOW,
     );
-    expect(ids(mergedActiveThreads(sections, false))).toEqual([
+    expect(ids(mergedActiveThreads(sections, false, []))).toEqual([
       "waiting",
       "running",
       "later",
     ]);
-    expect(ids(mergedActiveThreads(sections, true))).toEqual([
+    expect(ids(mergedActiveThreads(sections, true, []))).toEqual([
       "later",
       "running",
       "waiting",
@@ -229,5 +245,23 @@ describe("adjacentInboxThread", () => {
   it("stays put when the shown thread is the only one", () => {
     expect(adjacentInboxThread(queue.slice(0, 1), "a", 1)).toBeUndefined();
     expect(adjacentInboxThread([], null, 1)).toBeUndefined();
+  });
+});
+
+describe("moveProject", () => {
+  it("drops a project after a target below it and before a target above it", () => {
+    expect(moveProject(["a", "b", "c"], "a", "c")).toEqual(["b", "c", "a"]);
+    expect(moveProject(["a", "b", "c"], "c", "a")).toEqual(["c", "a", "b"]);
+  });
+
+  it("names the neighbors the server places the project between", () => {
+    expect(projectNeighbors(["b", "a", "c"], "a")).toEqual({
+      previousProjectId: "b",
+      nextProjectId: "c",
+    });
+    expect(projectNeighbors(["a", "b"], "a")).toEqual({
+      previousProjectId: null,
+      nextProjectId: "b",
+    });
   });
 });

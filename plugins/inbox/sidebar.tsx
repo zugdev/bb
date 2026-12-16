@@ -1,4 +1,20 @@
-import { useMemo, useState, type MouseEvent } from "react";
+import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { toast } from "sonner";
+import {
+  closestCenter,
+  DndContext,
+  PointerSensor,
+  TouchSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import {
   experimental_Icon as Icon,
   experimental_useOwnTab,
@@ -7,6 +23,7 @@ import {
   experimental_useThreadActions,
   experimental_useThreadSearch,
   useBbNavigate,
+  useSdk,
   type PluginSidebarProject,
   type PluginSidebarThread,
   type PluginThreadActionTarget,
@@ -33,7 +50,10 @@ import {
   groupByProject,
   liveThreadDescendants,
   mergedActiveThreads,
+  moveProject,
+  projectNeighbors,
   threadDot,
+  type ProjectGroup,
   type InboxSections,
   type ThreadDescendants,
   type ThreadDot,
@@ -108,13 +128,19 @@ export function InboxSidebarList({
   const descendants = useMemo(() => liveThreadDescendants(threads), [threads]);
   const merged = mergedSwitch.use();
   const newestFirst = newestFirstSwitch.use();
+  const projectOrder = useMemo(
+    () => projects.map((project) => project.id),
+    [projects],
+  );
   const sectionSpecs = merged ? MERGED_SECTIONS : SPLIT_SECTIONS;
   const sectionThreadsByKey = useMemo(
     () => ({
       ...sections,
-      active: merged ? mergedActiveThreads(sections, newestFirst) : [],
+      active: merged
+        ? mergedActiveThreads(sections, newestFirst, projectOrder)
+        : [],
     }),
-    [merged, newestFirst, sections],
+    [merged, newestFirst, projectOrder, sections],
   );
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () =>
@@ -179,17 +205,20 @@ export function InboxSidebarList({
               />
             </button>
             {isCollapsed ? null : (
-              <div className="flex flex-col gap-1">
-                {groupByProject(sectionThreads).map((group) => {
+              <SortableProjectGroups
+                groups={groupByProject(sectionThreads)}
+                projects={projects}
+                renderGroup={(group, dragHandle) => {
                   const projectKey = `${spec.key}:project:${group.projectId}`;
                   const isProjectCollapsed = collapsed.has(projectKey);
                   return (
-                    <div key={group.projectId}>
+                    <>
                       <button
                         type="button"
                         aria-expanded={!isProjectCollapsed}
-                        className="flex w-full items-center gap-1.5 rounded-md px-2 pt-1 text-left text-2xs hover:bg-state-hover"
+                        className="flex w-full touch-manipulation items-center gap-1.5 rounded-md px-2 pt-1 text-left text-2xs hover:bg-state-hover"
                         onClick={() => toggle(projectKey)}
+                        {...dragHandle}
                       >
                         <InboxProjectLabel
                           projectId={group.projectId}
@@ -231,10 +260,10 @@ export function InboxSidebarList({
                           ))}
                         </ul>
                       )}
-                    </div>
+                    </>
                   );
-                })}
-              </div>
+                }}
+              />
             )}
           </section>
         );
@@ -247,6 +276,106 @@ export function InboxSidebarList({
         onOpen={open}
       />
     </nav>
+  );
+}
+
+type DragHandleProps = NonNullable<ReturnType<typeof useSortable>["listeners"]>;
+
+function SortableProjectGroups({
+  groups,
+  projects,
+  renderGroup,
+}: {
+  groups: readonly ProjectGroup[];
+  projects: readonly PluginSidebarProject[];
+  renderGroup: (group: ProjectGroup, dragHandle: DragHandleProps) => ReactNode;
+}) {
+  const sdk = useSdk();
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 300, tolerance: 6 },
+    }),
+  );
+  const personalProjectIds = new Set(
+    projects
+      .filter((project) => project.isPersonal)
+      .map((project) => project.id),
+  );
+  const shownIds = groups.map((group) => group.projectId);
+  const [movedOrder, setMovedOrder] = useState<{
+    basis: string;
+    ids: string[];
+  } | null>(null);
+  const basis = shownIds.join(",");
+  const orderedIds =
+    movedOrder !== null && movedOrder.basis === basis
+      ? movedOrder.ids
+      : shownIds;
+  const groupsById = new Map(groups.map((group) => [group.projectId, group]));
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over === null || active.id === over.id) return;
+    const movedId = String(active.id);
+    const ids = moveProject(orderedIds, movedId, String(over.id));
+    const neighbors = projectNeighbors(
+      ids.filter((id) => !personalProjectIds.has(id)),
+      movedId,
+    );
+    setMovedOrder({ basis, ids });
+    sdk.projects.reorder({ projectId: movedId, ...neighbors }).catch(() => {
+      setMovedOrder(null);
+      toast.error("Failed to reorder project.");
+    });
+  };
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={onDragEnd}
+    >
+      <SortableContext
+        items={orderedIds}
+        strategy={verticalListSortingStrategy}
+      >
+        <div className="flex flex-col gap-1">
+          {orderedIds.map((projectId) => {
+            const group = groupsById.get(projectId);
+            if (group === undefined) return null;
+            return (
+              <SortableProjectGroup
+                key={projectId}
+                projectId={projectId}
+                disabled={personalProjectIds.has(projectId)}
+              >
+                {(dragHandle) => renderGroup(group, dragHandle)}
+              </SortableProjectGroup>
+            );
+          })}
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+function SortableProjectGroup({
+  projectId,
+  disabled,
+  children,
+}: {
+  projectId: string;
+  disabled: boolean;
+  children: (dragHandle: DragHandleProps) => ReactNode;
+}) {
+  const { listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: projectId, disabled });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(isDragging && "relative z-10 opacity-80")}
+    >
+      {children(listeners ?? {})}
+    </div>
   );
 }
 
