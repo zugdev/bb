@@ -5,6 +5,7 @@ import {
   adjacentInboxThread,
   inboxQueue,
   inboxSections,
+  mergedActiveThreads,
   nextInboxStep,
   nextSnoozeWake,
 } from "./queue";
@@ -59,6 +60,45 @@ describe("inboxSections", () => {
     );
     expect(ids(sections.needsYou)).toEqual(["old", "stopped", "new"]);
     expect(ids(inboxQueue(sections))).toEqual(["old", "stopped", "new"]);
+  });
+
+  it("lists the newest thread first when asked, keeping pending questions on top", () => {
+    const sections = inboxSections(
+      [
+        idle("old", 10),
+        idle("new", 30),
+        idle("asking", 5, { hasPendingInteraction: true }),
+      ],
+      NOW,
+      true,
+    );
+    expect(ids(inboxQueue(sections))).toEqual(["asking", "new", "old"]);
+  });
+
+  it("merges waiting and working threads into one list by activity time", () => {
+    const sections = inboxSections(
+      [
+        idle("waiting", 10),
+        idle("running", 5, {
+          status: "active",
+          runtimeStatus: "active",
+          updatedAt: 20,
+        }),
+        idle("later", 30),
+      ],
+      NOW,
+    );
+    expect(ids(mergedActiveThreads(sections, false))).toEqual([
+      "waiting",
+      "running",
+      "later",
+    ]);
+    expect(ids(mergedActiveThreads(sections, true))).toEqual([
+      "later",
+      "running",
+      "waiting",
+    ]);
+    expect(ids(inboxQueue(sections))).toEqual(["waiting", "later"]);
   });
 
   it("puts running agents under working and out of the queue", () => {

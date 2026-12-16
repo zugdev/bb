@@ -20,16 +20,19 @@ import {
   ARCHIVE_ACTION_KEYS,
   INBOX_PANEL_PATH,
   InboxProjectLabel,
-  setBlitz,
+  blitzSwitch,
+  mergedSwitch,
+  newestFirstSwitch,
   SnoozeMenu,
-  useBlitz,
   useInbox,
+  type InboxSwitch,
 } from "./inbox";
 import {
   arrivedAt,
   formatSnoozeWake,
   groupByProject,
   liveThreadDescendants,
+  mergedActiveThreads,
   threadDot,
   type InboxSections,
   type ThreadDescendants,
@@ -38,15 +41,26 @@ import {
 import { ActivityMotion } from "@/components/ui/activity-motion";
 
 interface InboxSectionSpec {
-  key: keyof InboxSections;
+  key: keyof InboxSections | "active";
   label: string;
   collapsedByDefault: boolean;
 }
 
-const SECTIONS: readonly InboxSectionSpec[] = [
+const SNOOZED_SECTION: InboxSectionSpec = {
+  key: "snoozed",
+  label: "Snoozed",
+  collapsedByDefault: true,
+};
+
+const SPLIT_SECTIONS: readonly InboxSectionSpec[] = [
   { key: "needsYou", label: "Needs you", collapsedByDefault: false },
   { key: "working", label: "Working", collapsedByDefault: false },
-  { key: "snoozed", label: "Snoozed", collapsedByDefault: true },
+  SNOOZED_SECTION,
+];
+
+const MERGED_SECTIONS: readonly InboxSectionSpec[] = [
+  { key: "active", label: "Active", collapsedByDefault: false },
+  SNOOZED_SECTION,
 ];
 
 const ROW_ACTION_BUTTON_CLASS =
@@ -92,12 +106,22 @@ export function InboxSidebarList({
   const ownTab = experimental_useOwnTab(INBOX_PANEL_PATH);
   const navigate = useBbNavigate();
   const descendants = useMemo(() => liveThreadDescendants(threads), [threads]);
+  const merged = mergedSwitch.use();
+  const newestFirst = newestFirstSwitch.use();
+  const sectionSpecs = merged ? MERGED_SECTIONS : SPLIT_SECTIONS;
+  const sectionThreadsByKey = useMemo(
+    () => ({
+      ...sections,
+      active: merged ? mergedActiveThreads(sections, newestFirst) : [],
+    }),
+    [merged, newestFirst, sections],
+  );
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(
     () =>
       new Set(
-        SECTIONS.filter((spec) => spec.collapsedByDefault).map(
-          (spec) => spec.key,
-        ),
+        [...SPLIT_SECTIONS, ...MERGED_SECTIONS]
+          .filter((spec) => spec.collapsedByDefault)
+          .map((spec) => spec.key),
       ),
   );
   const open = (thread: PluginSidebarThread, event: MouseEvent) => {
@@ -133,8 +157,8 @@ export function InboxSidebarList({
           ) : null}
         </div>
       ) : null}
-      {SECTIONS.map((spec) => {
-        const sectionThreads = sections[spec.key];
+      {sectionSpecs.map((spec) => {
+        const sectionThreads = sectionThreadsByKey[spec.key];
         if (sectionThreads.length === 0) return null;
         const isCollapsed = collapsed.has(spec.key);
         return (
@@ -156,43 +180,60 @@ export function InboxSidebarList({
             </button>
             {isCollapsed ? null : (
               <div className="flex flex-col gap-1">
-                {groupByProject(sectionThreads).map((group) => (
-                  <div key={group.projectId}>
-                    <div className="flex items-center gap-1.5 px-2 pt-1 text-2xs">
-                      <InboxProjectLabel
-                        projectId={group.projectId}
-                        projects={projects}
-                      />
-                      <span className="tabular-nums text-muted-foreground">
-                        {group.threads.length}
-                      </span>
-                    </div>
-                    <ul className="flex flex-col">
-                      {group.threads.map((thread) => (
-                        <InboxRow
-                          key={thread.id}
-                          thread={thread}
-                          projects={null}
-                          isCurrent={thread.id === activeThreadId}
-                          trailing={
-                            spec.key === "snoozed" &&
-                            thread.experimental_snoozedUntil !== null
-                              ? formatSnoozeWake(
-                                  thread.experimental_snoozedUntil,
-                                  now,
-                                )
-                              : formatCompactRelativeTime({
-                                  timestamp: arrivedAt(thread),
-                                  now,
-                                })
-                          }
-                          dot={threadDot(thread, descendants)}
-                          onOpen={(event) => open(thread, event)}
+                {groupByProject(sectionThreads).map((group) => {
+                  const projectKey = `${spec.key}:project:${group.projectId}`;
+                  const isProjectCollapsed = collapsed.has(projectKey);
+                  return (
+                    <div key={group.projectId}>
+                      <button
+                        type="button"
+                        aria-expanded={!isProjectCollapsed}
+                        className="flex w-full items-center gap-1.5 rounded-md px-2 pt-1 text-left text-2xs hover:bg-state-hover"
+                        onClick={() => toggle(projectKey)}
+                      >
+                        <InboxProjectLabel
+                          projectId={group.projectId}
+                          projects={projects}
                         />
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                        <span className="tabular-nums text-muted-foreground">
+                          {group.threads.length}
+                        </span>
+                        {isProjectCollapsed ? (
+                          <Icon
+                            name="ChevronRight"
+                            className="size-3 text-muted-foreground"
+                          />
+                        ) : null}
+                      </button>
+                      {isProjectCollapsed ? null : (
+                        <ul className="flex flex-col">
+                          {group.threads.map((thread) => (
+                            <InboxRow
+                              key={thread.id}
+                              thread={thread}
+                              projects={null}
+                              isCurrent={thread.id === activeThreadId}
+                              trailing={
+                                spec.key === "snoozed" &&
+                                thread.experimental_snoozedUntil !== null
+                                  ? formatSnoozeWake(
+                                      thread.experimental_snoozedUntil,
+                                      now,
+                                    )
+                                  : formatCompactRelativeTime({
+                                      timestamp: arrivedAt(thread),
+                                      now,
+                                    })
+                              }
+                              dot={threadDot(thread, descendants)}
+                              onOpen={(event) => open(thread, event)}
+                            />
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -240,7 +281,27 @@ function ToolsGroup() {
       </button>
       {open ? (
         <div className="flex flex-col">
-          <BlitzToggle />
+          <ToolSwitch
+            toolSwitch={blitzSwitch}
+            icon="Zap"
+            label="Blitz"
+            onTitle="Blitz on: answering a thread opens the next one"
+            offTitle="Blitz off: stay on a thread after answering it"
+          />
+          <ToolSwitch
+            toolSwitch={newestFirstSwitch}
+            icon="ArrowUpDown"
+            label="Newest first"
+            onTitle="Newest threads on top"
+            offTitle="Oldest threads on top"
+          />
+          <ToolSwitch
+            toolSwitch={mergedSwitch}
+            icon="Layers"
+            label="One list"
+            onTitle="Waiting and working threads share one list"
+            offTitle="Waiting and working threads in separate sections"
+          />
           {panels.map((item) => (
             <button
               key={item.id}
@@ -273,31 +334,39 @@ function ToolsGroup() {
   );
 }
 
-function BlitzToggle() {
-  const blitz = useBlitz();
+function ToolSwitch({
+  toolSwitch,
+  icon,
+  label,
+  onTitle,
+  offTitle,
+}: {
+  toolSwitch: InboxSwitch;
+  icon: string;
+  label: string;
+  onTitle: string;
+  offTitle: string;
+}) {
+  const on = toolSwitch.use();
   return (
     <button
       type="button"
       role="switch"
-      aria-checked={blitz}
-      title={
-        blitz
-          ? "Blitz on: answering a thread opens the next one"
-          : "Blitz off: stay on a thread after answering it"
-      }
+      aria-checked={on}
+      title={on ? onTitle : offTitle}
       className={SECTION_BUTTON_CLASS}
-      onClick={() => setBlitz(!blitz)}
+      onClick={() => toolSwitch.set(!on)}
     >
       <Icon
-        name="Zap"
+        name={icon}
         className={cn(
           "size-3.5",
-          blitz ? "text-warning" : "text-muted-foreground",
+          on ? "text-warning" : "text-muted-foreground",
         )}
       />
-      <span className="truncate">Blitz</span>
+      <span className="truncate">{label}</span>
       <span className="ml-auto tabular-nums text-muted-foreground">
-        {blitz ? "On" : "Off"}
+        {on ? "On" : "Off"}
       </span>
     </button>
   );

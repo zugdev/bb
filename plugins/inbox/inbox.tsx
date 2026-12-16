@@ -53,34 +53,41 @@ const SNOOZE_ACTION_KEYS = [`${CORE_ACTION_OWNER}/snooze`];
 
 let composeRequested = false;
 
-const BLITZ_STORAGE_KEY = "bb.inbox.blitz";
-const blitzListeners = new Set<() => void>();
-
-function readBlitz(): boolean {
-  try {
-    return localStorage.getItem(BLITZ_STORAGE_KEY) !== "false";
-  } catch {
-    return true;
-  }
+export interface InboxSwitch {
+  set: (on: boolean) => void;
+  use: () => boolean;
 }
 
-function subscribeBlitz(listener: () => void) {
-  blitzListeners.add(listener);
-  return () => {
-    blitzListeners.delete(listener);
+function inboxSwitch(storageKey: string, defaultOn: boolean): InboxSwitch {
+  const listeners = new Set<() => void>();
+  const read = () => {
+    try {
+      const stored = localStorage.getItem(storageKey);
+      return stored === null ? defaultOn : stored === "true";
+    } catch {
+      return defaultOn;
+    }
+  };
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  return {
+    set: (on) => {
+      try {
+        localStorage.setItem(storageKey, String(on));
+      } catch {}
+      listeners.forEach((listener) => listener());
+    },
+    use: () => useSyncExternalStore(subscribe, read),
   };
 }
 
-export function setBlitz(on: boolean): void {
-  try {
-    localStorage.setItem(BLITZ_STORAGE_KEY, String(on));
-  } catch {}
-  blitzListeners.forEach((listener) => listener());
-}
-
-export function useBlitz(): boolean {
-  return useSyncExternalStore(subscribeBlitz, readBlitz);
-}
+export const blitzSwitch = inboxSwitch("bb.inbox.blitz", true);
+export const newestFirstSwitch = inboxSwitch("bb.inbox.newestFirst", false);
+export const mergedSwitch = inboxSwitch("bb.inbox.merged", false);
 
 function leftByReply(thread: PluginSidebarThread | undefined): boolean {
   return (
@@ -116,8 +123,9 @@ function useInboxNow(threads: readonly PluginSidebarThread[]): number {
 export function useInbox(): InboxState {
   const { status, threads, projects } = experimental_useSidebarThreads();
   const now = useInboxNow(threads);
+  const newestFirst = newestFirstSwitch.use();
   return useMemo(() => {
-    const sections = inboxSections(threads, now);
+    const sections = inboxSections(threads, now, newestFirst);
     return {
       isLoaded: status === "ready",
       threads,
@@ -126,7 +134,7 @@ export function useInbox(): InboxState {
       queue: inboxQueue(sections),
       now,
     };
-  }, [now, projects, status, threads]);
+  }, [newestFirst, now, projects, status, threads]);
 }
 
 export function useInboxBadge(): ExperimentalBadge | null {
@@ -639,15 +647,13 @@ export function InboxTitleProject({
 
 export function InboxPanel() {
   const ownTab = experimental_useOwnTab(INBOX_PANEL_PATH);
-  const { isLoaded, queue } = useInbox();
   const opened = useRef(false);
   useEffect(() => {
-    if (!isLoaded || opened.current) return;
+    if (opened.current) return;
     opened.current = true;
-    const top = queue[0];
-    if (top === undefined) ownTab.show({ kind: "compose" });
-    else showThread(ownTab, top);
-  }, [isLoaded, ownTab, queue]);
+    composeRequested = true;
+    ownTab.show({ kind: "compose" });
+  }, [ownTab]);
   return null;
 }
 
@@ -773,11 +779,46 @@ export function stepInbox(step: -1 | 1): void {
   if (next !== undefined) showThread(ownTab, next);
 }
 
+const RESUME_ON_COMPOSE_AFTER_MS = 10 * 60 * 1000;
+
+function useStartOnCompose(ownTab: ExperimentalOwnTab, isLoaded: boolean) {
+  const composePending = useRef(true);
+  const [resumedAt, setResumedAt] = useState(0);
+  const { isActive, focused } = ownTab;
+  useEffect(() => {
+    if (!composePending.current || !isLoaded || !isActive || focused === null)
+      return;
+    composePending.current = false;
+    composeRequested = true;
+    ownTab.show({ kind: "compose" });
+  }, [focused, isActive, isLoaded, ownTab, resumedAt]);
+  useEffect(() => {
+    let hiddenAt: number | null = null;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (
+        hiddenAt !== null &&
+        Date.now() - hiddenAt >= RESUME_ON_COMPOSE_AFTER_MS
+      ) {
+        composePending.current = true;
+        setResumedAt(Date.now());
+      }
+      hiddenAt = null;
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
+}
+
 export function InboxController() {
   const ownTab = experimental_useOwnTab(INBOX_PANEL_PATH);
   const navigate = useBbNavigate();
   const { isLoaded, queue, threads } = useInbox();
-  const blitz = useBlitz();
+  const blitz = blitzSwitch.use();
   const tracked = useRef<string | null | undefined>(undefined);
   const { isActive, focused } = ownTab;
   const shownThread =
@@ -826,6 +867,8 @@ export function InboxController() {
       announceInboxAdvance(focused.paneId, left, step.thread);
     }
   }, [blitz, focused, isActive, isLoaded, ownTab, queue, threads]);
+
+  useStartOnCompose(ownTab, isLoaded);
 
   return shownThread === undefined ? null : (
     <ShownThreadArchive key={shownThread.id} thread={shownThread} />
