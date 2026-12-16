@@ -13,6 +13,12 @@ export interface Workspace {
   url: string;
   user: string;
   token: string;
+  cookie: string | null;
+}
+
+export interface BrowserSession {
+  cookie: string;
+  tokens: string[];
 }
 
 export interface SlackMessage {
@@ -50,6 +56,30 @@ export class SlackApiError extends Error {
 type SlackResponse = Record<string, unknown> & { ok: boolean; error?: string };
 
 const MAX_RATE_LIMIT_RETRIES = 3;
+
+const READ_METHODS = new Set([
+  "auth.test",
+  "conversations.list",
+  "conversations.history",
+  "conversations.replies",
+  "users.info",
+  "search.messages",
+]);
+
+export const BROWSER_SESSION_SNIPPET =
+  'copy(prompt("Paste the d cookie (xoxd-...)") + " " + Object.values(JSON.parse(localStorage.localConfig_v2).teams).map((team) => team.token).join(" "))';
+
+export function parseBrowserSession(text: string): BrowserSession {
+  const cookie = text.match(/xoxd-[^\s;"']+/)?.[0];
+  if (cookie === undefined) {
+    throw new Error("No d cookie (xoxd-...) in the pasted text");
+  }
+  const tokens = [...new Set(text.match(/xoxc-[A-Za-z0-9-]+/g) ?? [])];
+  if (tokens.length === 0) {
+    throw new Error("No session tokens (xoxc-...) in the pasted text");
+  }
+  return { cookie, tokens };
+}
 
 export function slackAppManifest(): object {
   return {
@@ -199,6 +229,7 @@ export class SlackClient {
 
   constructor(
     private readonly token: string,
+    private readonly cookie: string | null,
     private readonly signal: AbortSignal | undefined,
   ) {}
 
@@ -206,6 +237,9 @@ export class SlackClient {
     method: string,
     params: Record<string, string | number | boolean | undefined>,
   ): Promise<SlackResponse> {
+    if (!READ_METHODS.has(method)) {
+      throw new Error(`Slack ${method} is not a read method`);
+    }
     const body = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
       if (value !== undefined) body.set(key, String(value));
@@ -213,7 +247,10 @@ export class SlackClient {
     for (let attempt = 0; ; attempt += 1) {
       const response = await fetch(`https://slack.com/api/${method}`, {
         method: "POST",
-        headers: { authorization: `Bearer ${this.token}` },
+        headers: {
+          authorization: `Bearer ${this.token}`,
+          ...(this.cookie === null ? {} : { cookie: `d=${this.cookie}` }),
+        },
         body,
         signal: this.signal,
       });
