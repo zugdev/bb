@@ -1,10 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { toast } from "sonner";
 import {
   definePluginApp,
   experimental_Icon as Icon,
   experimental_resolveThreadStatus,
   experimental_useEnvironment,
   experimental_useSidebarThreads,
+  experimental_VoiceInputTextarea as VoiceInputTextarea,
   useBbNavigate,
   type BbNavigate,
   useSdk,
@@ -19,6 +29,12 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { Button } from "@bb/shared-ui/button";
 import { Textarea } from "@bb/shared-ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@bb/shared-ui/dialog";
 import { cn } from "@bb/shared-ui/lib/utils";
 import {
   DropdownMenu,
@@ -37,6 +53,7 @@ import { z } from "zod";
 import { isNonImeKey } from "@/lib/ime-keyboard";
 
 const MANAGER_PANEL_PATH = "manager";
+const TALK_EVENT = "bb-manager:talk";
 
 const NUDGE_TEXT =
   "I'm not around, so keep this moving without me. If you asked me something, pick the option you'd recommend and go. If that choice is destructive, outward facing or really mine to make, leave it and work on what doesn't depend on it: research the open questions, verify what you built, review your diff, add tests or tighten the plan. Only stop when nothing useful is left, and then tell me the blocker in one line.";
@@ -265,23 +282,43 @@ function ThreadActions({ thread }: { thread: PluginSidebarThread }) {
   );
 }
 
+type PromptInput = "text" | "voice" | "listening";
+
+const VOICE_TEXTAREA_CLASS =
+  "field-sizing-content max-h-60 min-h-9 w-full resize-none rounded-md border border-input bg-transparent px-3 pt-2 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50 max-md:pointer-coarse:text-base";
+
+function startListening(container: HTMLElement | null) {
+  container
+    ?.querySelector<HTMLButtonElement>('[aria-label="Start voice input"]')
+    ?.click();
+}
+
 function PromptBox({
   placeholder,
   presets,
   presetAction,
+  input,
   onSend,
 }: {
   placeholder: string;
   presets: readonly Preset[];
   presetAction: "send" | "fill";
+  input: PromptInput;
   onSend: (text: string) => Promise<unknown>;
 }) {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (input === "listening") startListening(container.current);
+  }, [input]);
 
   const send = async (text: string) => {
-    if (text.trim() === "" || sending) return;
+    if (text.trim() === "" || sending || isListening) return;
     setSending(true);
     setError(null);
     try {
@@ -294,8 +331,20 @@ function PromptBox({
     }
   };
 
+  const fieldProps = {
+    rows: 1,
+    value: draft,
+    placeholder,
+    disabled: sending,
+    onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (!isNonImeKey(event, "Enter") || event.shiftKey) return;
+      event.preventDefault();
+      void send(draft);
+    },
+  };
+
   return (
-    <>
+    <div ref={container} className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1">
         {presets.map((preset) => (
           <Button
@@ -315,39 +364,92 @@ function PromptBox({
           </Button>
         ))}
       </div>
-      <Textarea
-        rows={1}
-        className="field-sizing-content max-h-60 min-h-9 resize-none"
-        value={draft}
-        placeholder={placeholder}
-        disabled={sending}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (!isNonImeKey(event, "Enter") || event.shiftKey) return;
-          event.preventDefault();
-          void send(draft);
-        }}
-      />
+      {input === "text" ? (
+        <Textarea
+          {...fieldProps}
+          className="field-sizing-content max-h-60 min-h-9 resize-none"
+          onChange={(event) => setDraft(event.target.value)}
+        />
+      ) : (
+        <VoiceInputTextarea
+          {...fieldProps}
+          ref={textarea}
+          className={VOICE_TEXTAREA_CLASS}
+          onValueChange={setDraft}
+          onVoiceInputActiveChange={(active) => {
+            setIsListening(active);
+            if (isListening && !active) textarea.current?.focus();
+          }}
+        />
+      )}
       {error === null ? null : (
         <p className="text-xs text-destructive">{error}</p>
       )}
-    </>
+    </div>
   );
 }
 
-function EverythingPrompt({ sdk }: { sdk: PluginBrowserBbSdk }) {
+function EverythingPrompt({
+  input,
+  onStarted,
+}: {
+  input: "voice" | "listening";
+  onStarted?: () => void;
+}) {
+  const sdk = useSdk();
   const navigate = useBbNavigate();
   return (
-    <section className="flex flex-col gap-2 rounded-lg border border-border p-3">
-      <PromptBox
-        placeholder="Ask for something across every project and thread…"
-        presets={EVERYTHING_PRESETS}
-        presetAction="fill"
-        onSend={async (request) =>
-          navigate.toThread(await startEverything(sdk, request))
-        }
-      />
-    </section>
+    <PromptBox
+      placeholder="Report a bug, start something in a project or steer every thread…"
+      presets={EVERYTHING_PRESETS}
+      presetAction="fill"
+      input={input}
+      onSend={async (request) => {
+        const threadId = await startEverything(sdk, request);
+        toast("Manager is on it", {
+          action: { label: "Open", onClick: () => navigate.toThread(threadId) },
+        });
+        onStarted?.();
+      }}
+    />
+  );
+}
+
+const talkListeners = new Set<() => void>();
+let isTalkOpen = false;
+
+function setTalkOpen(next: boolean) {
+  isTalkOpen = next;
+  for (const listener of talkListeners) listener();
+}
+
+function subscribeToTalk(listener: () => void) {
+  talkListeners.add(listener);
+  return () => {
+    talkListeners.delete(listener);
+  };
+}
+
+function TalkDialog() {
+  const open = useSyncExternalStore(subscribeToTalk, () => isTalkOpen);
+  useEffect(() => {
+    const openTalk = () => setTalkOpen(true);
+    window.addEventListener(TALK_EVENT, openTalk);
+    return () => window.removeEventListener(TALK_EVENT, openTalk);
+  }, []);
+  return (
+    <Dialog open={open} onOpenChange={setTalkOpen}>
+      <DialogContent className="sm:max-w-xl">
+        <DialogTitle>Talk to Manager</DialogTitle>
+        <DialogDescription>
+          Stop the recording, check the text, then press Enter.
+        </DialogDescription>
+        <EverythingPrompt
+          input="listening"
+          onStarted={() => setTalkOpen(false)}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -415,6 +517,7 @@ function ThreadCard({
         placeholder="Reply…"
         presets={QUICK_REPLIES}
         presetAction="send"
+        input="text"
         onSend={(text) => sendText(sdk, thread.id, text)}
       />
     </li>
@@ -532,7 +635,9 @@ function ManagerPanel() {
         </span>
         <NudgeAllButton sdk={sdk} threads={threads} label="Nudge all" />
       </h1>
-      <EverythingPrompt sdk={sdk} />
+      <section className="rounded-lg border border-border p-3">
+        <EverythingPrompt input="voice" />
+      </section>
       {waiting.length === 0 ? (
         <p className="text-sm text-muted-foreground">All caught up.</p>
       ) : (
@@ -598,6 +703,13 @@ export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({
     id: "manager-navigate",
     component: NavigateCapture,
+  });
+  app.slots.experimental_appOverlay({ id: "talk", component: TalkDialog });
+  app.commands.register({
+    id: "talk",
+    title: "Talk to Manager",
+    defaultShortcut: { key: "j", mod: true, shift: true },
+    run: () => setTalkOpen(true),
   });
   app.commands.register({
     id: "open",
