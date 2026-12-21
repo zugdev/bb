@@ -1,40 +1,45 @@
 import { experimental_ProviderIcon as ProviderIcon } from "@get-bb/plugin-sdk/app";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
-import { projectedToneClass, projectedUsagePercent } from "./usage-format.js";
 import type { UsageMachine, UsageProvider } from "./usage-schema.js";
 
-export const READOUT_PROVIDER_IDS = ["claude-code", "codex"];
-const WEEKLY_WINDOW_LABEL = "Weekly limit";
+const READOUT_WINDOW_LABELS: Readonly<Record<string, string>> = {
+  "claude-code": "Weekly limit",
+  codex: "Weekly limit",
+  "acp-antigravity": "Gemini Models: Weekly Limit",
+};
+
+export const READOUT_PROVIDER_IDS = Object.keys(READOUT_WINDOW_LABELS);
 
 export interface WeeklyReading {
   provider: UsageProvider;
   usedPercent: number;
-  projectedPercent: number | null;
+  resetsAt: string | null;
 }
 
-export function weeklyReadings(
-  machine: UsageMachine | null,
-  now: number,
-): WeeklyReading[] {
+export function weeklyReadings(machine: UsageMachine | null): WeeklyReading[] {
   return READOUT_PROVIDER_IDS.flatMap((providerId) => {
     for (const provider of machine?.providers ?? []) {
       if (provider.providerId !== providerId) continue;
       if (provider.usage?.status !== "ok") continue;
       const window = provider.usage.windows.find(
-        (candidate) => candidate.label === WEEKLY_WINDOW_LABEL,
+        (candidate) => candidate.label === READOUT_WINDOW_LABELS[providerId],
       );
       if (window !== undefined)
         return [
           {
             provider,
             usedPercent: window.usedPercent,
-            projectedPercent: projectedUsagePercent(window, now),
+            resetsAt: window.resetsAt,
           },
         ];
     }
     return [];
   });
+}
+
+export function resetWeekday(resetsAt: string): string {
+  return new Date(resetsAt).toLocaleDateString(undefined, { weekday: "short" });
 }
 
 function readingToneClass(usedPercent: number): string | null {
@@ -53,7 +58,7 @@ export function UsageReadout({ readings }: { readings: WeeklyReading[] }) {
       data-provider-usage-readout=""
       className="flex items-center gap-1.5 text-2xs tabular-nums"
     >
-      {readings.map(({ provider, usedPercent, projectedPercent }) => (
+      {readings.map(({ provider, usedPercent, resetsAt }) => (
         <span
           key={provider.providerId}
           className={cn(
@@ -70,9 +75,9 @@ export function UsageReadout({ readings }: { readings: WeeklyReading[] }) {
           />
           <span className="flex flex-col items-start leading-none">
             <span>{Math.round(usedPercent)}%</span>
-            {projectedPercent === null ? null : (
-              <span className={projectedToneClass(projectedPercent)}>
-                ({Math.round(projectedPercent)}%)
+            {resetsAt === null ? null : (
+              <span className="text-muted-foreground">
+                {resetWeekday(resetsAt)}
               </span>
             )}
           </span>

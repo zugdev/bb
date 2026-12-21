@@ -1,13 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { installTestPluginRuntime } from "@get-bb/plugin-sdk/testing/app";
-import { UsageReadout, weeklyReadings } from "./usage-readout.js";
+import { resetWeekday, UsageReadout, weeklyReadings } from "./usage-readout.js";
 import type { ProviderUsage, UsageProvider } from "./usage-schema.js";
 
 installTestPluginRuntime();
-
-const NOW = Date.parse("2026-11-06T12:00:00Z");
-const DAY = 86_400_000;
 
 function provider(providerId: string, usage: ProviderUsage): UsageProvider {
   return {
@@ -30,9 +27,19 @@ function windows(fiveHour: number, weekly: number): ProviderUsage {
     accountEmail: null,
     planLabel: null,
     windows: [
-      { label: "Five-hour limit", usedPercent: fiveHour, resetsAt: null, cost: null },
+      {
+        label: "Five-hour limit",
+        usedPercent: fiveHour,
+        resetsAt: null,
+        cost: null,
+      },
       { label: "Weekly · Opus", usedPercent: 99, resetsAt: null, cost: null },
-      { label: "Weekly limit", usedPercent: weekly, resetsAt: null, cost: null },
+      {
+        label: "Weekly limit",
+        usedPercent: weekly,
+        resetsAt: null,
+        cost: null,
+      },
     ],
   };
 }
@@ -48,20 +55,42 @@ function machine(providers: UsageProvider[]) {
 }
 
 describe("weeklyReadings", () => {
-  it("reads only the Claude and Codex weekly windows, Claude first", () => {
+  it("reads the Claude, Codex and Antigravity Gemini weekly windows in that order", () => {
     const readings = weeklyReadings(
       machine([
+        provider("acp-antigravity", {
+          status: "ok",
+          accountEmail: null,
+          planLabel: null,
+          windows: [
+            {
+              label: "Claude and GPT models: Weekly Limit",
+              usedPercent: 90,
+              resetsAt: null,
+              cost: null,
+            },
+            {
+              label: "Gemini Models: Weekly Limit",
+              usedPercent: 12,
+              resetsAt: null,
+              cost: null,
+            },
+          ],
+        }),
         provider("codex", windows(5, 17.4)),
         provider("opencode", windows(1, 50)),
         provider("claude-code", windows(80, 42)),
       ]),
-      NOW,
     );
     expect(
-      readings.map((reading) => [reading.provider.providerId, reading.usedPercent]),
+      readings.map((reading) => [
+        reading.provider.providerId,
+        reading.usedPercent,
+      ]),
     ).toEqual([
       ["claude-code", 42],
       ["codex", 17.4],
+      ["acp-antigravity", 12],
     ]);
   });
 
@@ -71,7 +100,6 @@ describe("weeklyReadings", () => {
         provider("claude-code", { status: "unauthenticated" }),
         provider("codex", windows(5, 17)),
       ]),
-      NOW,
     );
     expect(readings.map((reading) => reading.provider.providerId)).toEqual([
       "codex",
@@ -88,17 +116,16 @@ describe("UsageReadout", () => {
             provider("claude-code", windows(80, 42)),
             provider("codex", windows(5, 17.4)),
           ]),
-          NOW,
         )}
       />,
     );
     expect(html).toContain("42%");
     expect(html).toContain("17%");
     expect(html).not.toContain("80%");
-    expect(html).not.toContain("(");
   });
 
-  it("adds the usage expected at reset in parentheses", () => {
+  it("shows the reset weekday under the percent", () => {
+    const resetsAt = "2026-12-28T20:59:18Z";
     const html = renderToStaticMarkup(
       <UsageReadout
         readings={weeklyReadings(
@@ -110,19 +137,18 @@ describe("UsageReadout", () => {
               windows: [
                 {
                   label: "Weekly limit",
-                  usedPercent: 60,
-                  resetsAt: new Date(NOW + 3.5 * DAY).toISOString(),
+                  usedPercent: 96,
+                  resetsAt,
                   cost: null,
                 },
               ],
             }),
           ]),
-          NOW,
         )}
       />,
     );
-    expect(html).toContain("60%");
-    expect(html).toContain("(120%)");
+    expect(html).toContain("96%");
+    expect(html).toContain(`>${resetWeekday(resetsAt)}<`);
     expect(html).toContain("text-destructive");
   });
 

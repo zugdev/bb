@@ -69,6 +69,7 @@ export default definePluginApp((app) => {
     label: "Keep awake",
     icon: "Coffee",
     onActivate: () => toggleKeepAwake?.(),
+    experimental_stacked: true,
   });
   app.slots.experimental_appOverlay({
     id: "keep-awake-controller",

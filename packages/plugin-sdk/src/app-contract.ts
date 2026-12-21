@@ -1564,6 +1564,11 @@ export interface ExperimentalSidebarFooterActionRegistration extends Experimenta
   onActivate(
     context: ExperimentalSidebarFooterActionContext,
   ): void | Promise<void>;
+  /**
+   * Renders a smaller icon that shares one footer slot with the next stacked
+   * action, one above the other. Experimental: see docs/api_to_audit.md.
+   */
+  experimental_stacked?: boolean;
 }
 
 /** A sidebar-footer item that reveals plugin-rendered content above the row. */

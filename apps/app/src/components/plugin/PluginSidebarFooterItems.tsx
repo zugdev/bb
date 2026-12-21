@@ -296,6 +296,87 @@ export function PluginSidebarFooterItems({
       },
     );
   }
+  function renderItem(item: FooterItem) {
+    const stacked = isStacked(item);
+    const builtin =
+      item.kind === "builtin"
+        ? builtInActions.find((action) => action.id === item.id)
+        : undefined;
+    const active =
+      item.kind === "plugin" &&
+      footerItemKey(item.slot) === activeDisclosureKey;
+    const label = builtin?.ariaLabel ?? item.label;
+    return (
+      <ContextMenu key={item.key}>
+        <ContextMenuTrigger asChild>
+          <SidebarMenuItem
+            className="min-w-0 shrink-0"
+            data-footer-item={item.key}
+            data-footer-stacked={stacked ? "" : undefined}
+          >
+            <SidebarMenuButton
+              asChild={builtin?.href !== undefined}
+              id={
+                item.kind === "plugin"
+                  ? footerTriggerId(item.slot)
+                  : `sidebar-footer-${item.id}`
+              }
+              aria-label={label}
+              aria-keyshortcuts={builtin?.ariaKeyShortcuts}
+              tooltip={{ children: label, hidden: false, side: "top" }}
+              className={cn(
+                SIDEBAR_FOOTER_ACTION_CLASS,
+                hasButtonContent(item) && "w-auto! px-1.5!",
+                stacked && STACKED_FOOTER_ACTION_CLASS,
+                active &&
+                  "bg-sidebar-accent text-sidebar-accent-foreground [&>[data-icon-root]]:opacity-100",
+              )}
+              data-testid={
+                item.kind === "plugin"
+                  ? item.slot.source === "sidebarFooterAction"
+                    ? `plugin-sidebar-footer-action-${item.slot.pluginId}-${item.slot.id}`
+                    : `plugin-sidebar-footer-item-${item.slot.pluginId}-${item.slot.id}`
+                  : undefined
+              }
+              {...(item.kind === "plugin" && item.slot.kind === "disclosure"
+                ? {
+                    "aria-expanded": active,
+                    "aria-controls": footerDisclosureId(item.slot),
+                  }
+                : {})}
+              onClick={
+                builtin?.href === undefined ? () => activate(item) : undefined
+              }
+            >
+              {builtin?.href !== undefined ? (
+                <Link to={builtin.href} onClick={onNavigate}>
+                  <FooterItemIcon item={item} />
+                  <span className="sr-only">{item.label}</span>
+                </Link>
+              ) : (
+                <>
+                  <FooterItemButtonContent item={item} />
+                  <span className="sr-only">{item.label}</span>
+                </>
+              )}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </ContextMenuTrigger>
+        <ContextMenuContent onCloseAutoFocus={handleCloseAutoFocus}>
+          <ContextMenuItem
+            onSelect={() => preferences.hideFromFooter(item.key)}
+          >
+            <Icon name="EyeOff" />
+            Hide from footer
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={customize}>
+            <Icon name="SlidersHorizontal" />
+            Customize footer
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    );
+  }
   return (
     <>
       {items.map((item) =>
@@ -309,87 +390,20 @@ export function PluginSidebarFooterItems({
       )}
       <SidebarMenuItem className="min-w-8 flex-1 max-md:pointer-coarse:min-w-9">
         <SidebarMenu ref={menuRef} className="flex-row items-center gap-1">
-          {visible.map((item) => {
-            const builtin =
-              item.kind === "builtin"
-                ? builtInActions.find((action) => action.id === item.id)
-                : undefined;
-            const active =
-              item.kind === "plugin" &&
-              footerItemKey(item.slot) === activeDisclosureKey;
-            const label = builtin?.ariaLabel ?? item.label;
-            return (
-              <ContextMenu key={item.key}>
-                <ContextMenuTrigger asChild>
-                  <SidebarMenuItem
-                    className="min-w-0 shrink-0"
-                    data-footer-item={item.key}
-                  >
-                    <SidebarMenuButton
-                      asChild={builtin?.href !== undefined}
-                      id={
-                        item.kind === "plugin"
-                          ? footerTriggerId(item.slot)
-                          : `sidebar-footer-${item.id}`
-                      }
-                      aria-label={label}
-                      aria-keyshortcuts={builtin?.ariaKeyShortcuts}
-                      tooltip={{ children: label, hidden: false, side: "top" }}
-                      className={cn(
-                        SIDEBAR_FOOTER_ACTION_CLASS,
-                        hasButtonContent(item) && "w-auto! px-1.5!",
-                        active &&
-                          "bg-sidebar-accent text-sidebar-accent-foreground [&>[data-icon-root]]:opacity-100",
-                      )}
-                      data-testid={
-                        item.kind === "plugin"
-                          ? item.slot.source === "sidebarFooterAction"
-                            ? `plugin-sidebar-footer-action-${item.slot.pluginId}-${item.slot.id}`
-                            : `plugin-sidebar-footer-item-${item.slot.pluginId}-${item.slot.id}`
-                          : undefined
-                      }
-                      {...(item.kind === "plugin" &&
-                      item.slot.kind === "disclosure"
-                        ? {
-                            "aria-expanded": active,
-                            "aria-controls": footerDisclosureId(item.slot),
-                          }
-                        : {})}
-                      onClick={
-                        builtin?.href === undefined
-                          ? () => activate(item)
-                          : undefined
-                      }
-                    >
-                      {builtin?.href !== undefined ? (
-                        <Link to={builtin.href} onClick={onNavigate}>
-                          <FooterItemIcon item={item} />
-                          <span className="sr-only">{item.label}</span>
-                        </Link>
-                      ) : (
-                        <>
-                          <FooterItemButtonContent item={item} />
-                          <span className="sr-only">{item.label}</span>
-                        </>
-                      )}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                </ContextMenuTrigger>
-                <ContextMenuContent onCloseAutoFocus={handleCloseAutoFocus}>
-                  <ContextMenuItem
-                    onSelect={() => preferences.hideFromFooter(item.key)}
-                  >
-                    <Icon name="EyeOff" />
-                    Hide from footer
-                  </ContextMenuItem>
-                  <ContextMenuItem onSelect={customize}>
-                    <Icon name="SlidersHorizontal" />
-                    Customize footer
-                  </ContextMenuItem>
-                </ContextMenuContent>
-              </ContextMenu>
-            );
-          })}
+          {footerColumns(visible).map((column) =>
+            column.length === 1 && !isStacked(column[0]) ? (
+              renderItem(column[0])
+            ) : (
+              <SidebarMenuItem
+                key={column.map((item) => item.key).join("+")}
+                className="min-w-0 shrink-0"
+              >
+                <SidebarMenu className="items-center gap-0">
+                  {column.map(renderItem)}
+                </SidebarMenu>
+              </SidebarMenuItem>
+            ),
+          )}
           <SidebarMenuItem className="min-w-0 shrink-0">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -466,6 +480,31 @@ function FooterCommandObserver({
     item.runtime.acknowledgeCommand(command.sequence);
   }, [command, item, onDisclosureCommand]);
   return null;
+}
+
+const STACKED_FOOTER_ACTION_CLASS =
+  "h-[calc(var(--bb-sidebar-control-size)/2)]! w-6! [&_[data-icon-root]]:size-3!";
+
+function isStacked(item: FooterItem): boolean {
+  return (
+    item.kind === "plugin" &&
+    item.slot.source === "experimental_sidebarFooter" &&
+    item.slot.kind === "action" &&
+    item.slot.experimental_stacked === true
+  );
+}
+
+export function footerColumns(items: readonly FooterItem[]): FooterItem[][] {
+  const columns: FooterItem[][] = [];
+  for (const item of items) {
+    const previous = columns.at(-1);
+    if (isStacked(item) && previous?.length === 1 && isStacked(previous[0])) {
+      previous.push(item);
+    } else {
+      columns.push([item]);
+    }
+  }
+  return columns;
 }
 
 function hasButtonContent(item: FooterItem): boolean {
