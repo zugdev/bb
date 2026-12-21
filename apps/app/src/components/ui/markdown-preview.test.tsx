@@ -485,6 +485,30 @@ describe("MarkdownPreview", () => {
     }
   });
 
+  it.each([
+    [
+      "text",
+      { html: '<a href="https://github.com/acme/app/pull/12">#12</a> sort' },
+    ],
+    ["sh", {}],
+  ])(
+    "copies pull request links as rich text only from text blocks: %s",
+    async (language, richContent) => {
+      const writeClipboard = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("bbDesktop", { writeClipboard });
+      const text = "#12 sort https://github.com/acme/app/pull/12";
+      render(
+        <MarkdownPreview content={`\`\`\`${language}\n${text}\n\`\`\``} />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+
+      await waitFor(() =>
+        expect(writeClipboard).toHaveBeenCalledWith({ text, ...richContent }),
+      );
+    },
+  );
+
   it("HTML-escapes fenced code so it cannot inject markup", () => {
     const { container } = render(
       <MarkdownPreview

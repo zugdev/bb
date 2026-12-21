@@ -19,13 +19,14 @@ interface CopyButtonProps
 
 export const CopyButton = forwardRef<HTMLButtonElement, CopyButtonProps>(
   function CopyButton(
-    { text, successMessage, errorMessage, imageUrl, ...rest },
+    { text, successMessage, errorMessage, html, imageUrl, ...rest },
     ref,
   ) {
     const { copied, copy } = useClipboardCopy({
       text,
       successMessage,
       errorMessage,
+      html,
       imageUrl,
     });
 
