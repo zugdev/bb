@@ -27,7 +27,9 @@
     "prepare:bundled": "bb-plugin-build prepare-bundled"
   },
   "dependencies": {
-    "@bb/shared-ui": "workspace:*"
+    "@bb/shared-ui": "workspace:*",
+    "sonner": "^1.7.4",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@bb/plugin-build": "workspace:*",

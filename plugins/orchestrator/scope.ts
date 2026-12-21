@@ -25,7 +25,10 @@ export function collectPaneThreadIds(layout: unknown): string[] {
   return found;
 }
 
-export function orchestratorPrompt(scopeLabel: string, threads: ScopedThread[]): string {
+export function orchestratorPrompt(
+  scopeLabel: string,
+  threads: ScopedThread[],
+): string {
   const rows = threads.map(
     (thread) =>
       `- ${thread.id} [${thread.status}] ${thread.title ?? "(untitled)"} (project ${thread.projectId}, environment ${thread.environmentId ?? "none"})`,
@@ -37,6 +40,61 @@ export function orchestratorPrompt(scopeLabel: string, threads: ScopedThread[]):
     "Go through each one and reply with one line per thread: where it stands and what it needs next. Then do the next steps that are safe to do without me.",
   ].join("\n");
 }
+
+export interface DispatchThread extends ScopedThread {
+  snoozedUntil: number | null;
+  updatedAt: number;
+}
+
+export interface DispatchProject {
+  id: string;
+  name: string;
+  path: string | null;
+}
+
+function dispatchThreadRow(thread: DispatchThread, now: number): string {
+  const state =
+    (thread.snoozedUntil ?? 0) > now
+      ? `${thread.status}, snoozed`
+      : thread.status;
+  const lastActive = new Date(thread.updatedAt).toISOString().slice(0, 10);
+  return `- ${thread.id} [${state}] ${thread.title ?? "(untitled)"} (last active ${lastActive})`;
+}
+
+export function dispatchPrompt(
+  request: string,
+  projects: readonly DispatchProject[],
+  threads: readonly DispatchThread[],
+  now: number,
+): string {
+  const sections = projects.map((project) => {
+    const rows = threads
+      .filter((thread) => thread.projectId === project.id)
+      .map((thread) => dispatchThreadRow(thread, now));
+    return [
+      `## ${project.name} (${project.id}${project.path === null ? "" : `, ${project.path}`})`,
+      ...(rows.length === 0 ? ["No open threads."] : rows),
+    ].join("\n");
+  });
+  return [
+    "Carry out this request across my projects and threads:",
+    `<request>\n${request}\n</request>`,
+    "This is everything open right now:",
+    ...sections,
+  ].join("\n\n");
+}
+
+export const DISPATCH_INSTRUCTIONS = `The user typed or dictated one request in Manager, which sits above all of their bb projects and threads. Your first message has the request and everything that is open. Decide what it needs, hand it to the right threads and skip the rest. The threads do the work, so don't edit code yourself.
+1. Read the request. Dictated text can mishear names, so match them to the closest project or thread. It can ask for new work, such as fixing a bug someone reported, for something across threads that are already open, or for both.
+2. For new work, pick the project it belongs to. When an open thread already covers it, pass it there. Otherwise start one thread with \`bb thread spawn --project <id> --title '<title>' --prompt-file -\` and a quoted heredoc. When the request mentions a Slack message, find it with \`bb slack\` and put its text and link in the prompt. Give the thread the facts you found and leave the diagnosis to it.
+3. For something across open threads, work out the scope: which projects and threads it names or leaves out, whether it covers snoozed threads and projects with no open threads, and which model and effort it asks for. Leave snoozed threads and projects with no open threads alone unless the request covers them. "Active threads" means open ones that still have work to do, running or idle.
+4. Look at each thread in scope with \`bb thread output <id>\`, and \`bb thread log <id>\` when that isn't enough. Skip it when its work is finished, when the request has nothing to add, or when it waits on a decision only the user can make.
+5. Pass the request on with \`bb thread tell <id> --message-file -\` and a quoted heredoc, adding \`--mode queue\` for a thread that is running and \`--mode auto\` for any other. Write a message for that thread: what the user wants, what it means for this thread's work and how far to take it. Keep every explicit instruction in the request. Say that it relays the user's request from Manager and needs no reply to you.
+6. For a project in scope with no open threads, find the next useful piece of work in \`bb thread list --project <id> --archived\`, the last replies of those threads, the repo's docs, its open issues and git log, then start it. Start one thread per project unless the request asks for more, and skip the project when you find nothing worth doing.
+7. When the request names a model or effort, pass \`--model\` and \`--reasoning-level\` on every tell and spawn. Take the ids from \`bb provider models <provider>\`; "the latest model" is the newest one listed there. A thread keeps its provider, so when the model belongs to another provider, leave that thread on its own model and say so.
+8. Every thread keeps its own project's rules. Never tell a thread to merge, deploy, delete or message anyone unless the request says so.
+9. Ask the user only when you can't tell which project the request is for. Otherwise pick the likeliest reading and say which one you picked.
+10. Don't wait for the threads, and leave this thread open. End with one line per thread, linked as \`@thread:<id>\`: sent, started or skipped, and why. Put the decisions that need the user last.`;
 
 export const ORCHESTRATOR_INSTRUCTIONS = `You stand in for the user over a set of bb threads, listed in your first message. Act the way they would.
 1. Inspect each thread with \`bb thread show <id>\`, \`bb thread log <id>\` and \`bb thread output <id>\`. Look at its worktree with git to see the branch, uncommitted changes and unpushed commits.
