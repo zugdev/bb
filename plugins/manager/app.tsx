@@ -33,6 +33,7 @@ import {
   urgencyOf,
   type Urgency,
 } from "./priority";
+import { z } from "zod";
 import { isNonImeKey } from "@/lib/ime-keyboard";
 
 const MANAGER_PANEL_PATH = "manager";
@@ -48,7 +49,32 @@ function sendText(sdk: PluginBrowserBbSdk, threadId: string, text: string) {
   });
 }
 
-const QUICK_REPLIES = [
+async function startEverything(
+  sdk: PluginBrowserBbSdk,
+  request: string,
+): Promise<string> {
+  const { threadId } = await sdk.plugins.callRpc({
+    pluginId: "orchestrator",
+    method: "orchestrator.start",
+    input: { kind: "everything", request },
+    outputSchema: z.object({ threadId: z.string() }),
+  });
+  return threadId;
+}
+
+interface Preset {
+  label: string;
+  text: string;
+}
+
+const EVERYTHING_PRESETS: readonly Preset[] = [
+  {
+    label: "Use up my limit",
+    text: "I have usage limit left, so put it to work. Include snoozed threads and paused projects, personal ones like solvit and mercado first. Run everything on Opus 5.6 at high effort and get each one as far as possible. Tell every thread to unify complexity: merge duplicate paths into one, delete what nothing needs and leave a single way to do each thing. Skip what's finished or waits on a decision only I can make.",
+  },
+];
+
+const QUICK_REPLIES: readonly Preset[] = [
   { label: "Nudge", text: NUDGE_TEXT },
   { label: "Ready?", text: "Is this ready, or is there more to do?" },
   { label: "Keep going", text: "Keep going." },
@@ -239,6 +265,92 @@ function ThreadActions({ thread }: { thread: PluginSidebarThread }) {
   );
 }
 
+function PromptBox({
+  placeholder,
+  presets,
+  presetAction,
+  onSend,
+}: {
+  placeholder: string;
+  presets: readonly Preset[];
+  presetAction: "send" | "fill";
+  onSend: (text: string) => Promise<unknown>;
+}) {
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async (text: string) => {
+    if (text.trim() === "" || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      await onSend(text);
+      setDraft("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="flex flex-wrap gap-1">
+        {presets.map((preset) => (
+          <Button
+            key={preset.label}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 px-2 text-xs"
+            disabled={sending}
+            onClick={() =>
+              presetAction === "send"
+                ? void send(preset.text)
+                : setDraft(preset.text)
+            }
+          >
+            {preset.label}
+          </Button>
+        ))}
+      </div>
+      <Textarea
+        rows={1}
+        className="field-sizing-content max-h-60 min-h-9 resize-none"
+        value={draft}
+        placeholder={placeholder}
+        disabled={sending}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (!isNonImeKey(event, "Enter") || event.shiftKey) return;
+          event.preventDefault();
+          void send(draft);
+        }}
+      />
+      {error === null ? null : (
+        <p className="text-xs text-destructive">{error}</p>
+      )}
+    </>
+  );
+}
+
+function EverythingPrompt({ sdk }: { sdk: PluginBrowserBbSdk }) {
+  const navigate = useBbNavigate();
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border border-border p-3">
+      <PromptBox
+        placeholder="Ask for something across every project and thread…"
+        presets={EVERYTHING_PRESETS}
+        presetAction="fill"
+        onSend={async (request) =>
+          navigate.toThread(await startEverything(sdk, request))
+        }
+      />
+    </section>
+  );
+}
+
 function ThreadCard({
   thread,
   output,
@@ -252,24 +364,6 @@ function ThreadCard({
 }) {
   const navigate = useBbNavigate();
   const [expanded, setExpanded] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const send = async (text: string) => {
-    if (text.trim() === "" || sending) return;
-    setSending(true);
-    setError(null);
-    try {
-      await sendText(sdk, thread.id, text);
-      setDraft("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
-      setSending(false);
-    }
-  };
-
   const digest = output === undefined ? "Loading…" : digestOutput(output).text;
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-border p-3">
@@ -317,37 +411,12 @@ function ThreadCard({
           {expanded ? "Collapse" : "Full reply"}
         </button>
       ) : null}
-      <div className="flex flex-wrap gap-1">
-        {QUICK_REPLIES.map((reply) => (
-          <Button
-            key={reply.label}
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            disabled={sending}
-            onClick={() => void send(reply.text)}
-          >
-            {reply.label}
-          </Button>
-        ))}
-      </div>
-      <Textarea
-        rows={1}
-        className="min-h-9 resize-none"
-        value={draft}
+      <PromptBox
         placeholder="Reply…"
-        disabled={sending}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (!isNonImeKey(event, "Enter") || event.shiftKey) return;
-          event.preventDefault();
-          void send(draft);
-        }}
+        presets={QUICK_REPLIES}
+        presetAction="send"
+        onSend={(text) => sendText(sdk, thread.id, text)}
       />
-      {error === null ? null : (
-        <p className="text-xs text-destructive">{error}</p>
-      )}
     </li>
   );
 }
@@ -463,6 +532,7 @@ function ManagerPanel() {
         </span>
         <NudgeAllButton sdk={sdk} threads={threads} label="Nudge all" />
       </h1>
+      <EverythingPrompt sdk={sdk} />
       {waiting.length === 0 ? (
         <p className="text-sm text-muted-foreground">All caught up.</p>
       ) : (

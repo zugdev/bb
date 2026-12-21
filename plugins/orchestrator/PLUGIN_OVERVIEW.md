@@ -4,6 +4,7 @@ Start an agent that stands in for you over one project or the threads open in a 
 
 - **Orchestrate project** in every thread menu: an agent responsible for every open thread in that thread's project.
 - **Orchestrate tab** in every thread menu: an agent responsible for the threads in the panes of your current tab, plus the thread you opened the menu on.
+- **The prompt box in Manager**: one request for every project and thread. The agent sends it where it applies, starts threads in quiet projects when you ask for that, and skips the rest.
 - Each orchestrator is a normal thread titled "Orchestrate: ...", so it shows in the sidebar and you can talk to it.
 
 ## How it works
@@ -14,3 +15,4 @@ The orchestrator gets the list of threads in scope and works through them with t
 
 - `bb orchestrate project <projectId>`
 - `bb orchestrate threads <threadId...>`
+- `bb orchestrate everything '<request>'`

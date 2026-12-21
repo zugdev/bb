@@ -1,6 +1,12 @@
 import { cliCommand, defineCli, type BbPluginApi } from "@get-bb/plugin-sdk";
-import { orchestratorRpcContract, type OrchestratorScope } from "./contract.js";
 import {
+  orchestratorRpcContract,
+  orchestratorScopeSchema,
+  type OrchestratorScope,
+} from "./contract.js";
+import {
+  DISPATCH_INSTRUCTIONS,
+  dispatchPrompt,
   ORCHESTRATOR_INSTRUCTIONS,
   orchestratorPrompt,
   type ScopedThread,
@@ -46,7 +52,42 @@ export default function plugin(bb: BbPluginApi) {
     };
   }
 
+  async function startDispatch(request: string): Promise<string> {
+    const [projects, threads] = await Promise.all([
+      bb.sdk.projects.list(),
+      listEveryThread(bb, { archived: false, hasParent: false }),
+    ]);
+    const thread = await bb.sdk.threads.spawn({
+      projectId: PERSONAL_PROJECT_ID,
+      environment: { type: "project-default" },
+      title: `Manager: ${request.replace(/\s+/g, " ").slice(0, 60)}`,
+      prompt: dispatchPrompt(
+        request,
+        [
+          ...projects.map((project) => ({
+            id: project.id,
+            name: project.name,
+            path:
+              project.sources.find((source) => source.isDefault)?.path ?? null,
+          })),
+          { id: PERSONAL_PROJECT_ID, name: "Personal", path: null },
+        ],
+        threads
+          .filter((listed) => listed.originPluginId !== bb.pluginId)
+          .map((listed) => ({
+            ...toScoped(listed),
+            snoozedUntil: listed.snoozedUntil,
+            updatedAt: listed.updatedAt,
+          })),
+        Date.now(),
+      ),
+      pluginMetadata: { dispatch: true },
+    });
+    return thread.id;
+  }
+
   async function start(scope: OrchestratorScope): Promise<string> {
+    if (scope.kind === "everything") return startDispatch(scope.request);
     let threads: ScopedThread[];
     let projectId: string;
     let label: string;
@@ -85,11 +126,14 @@ export default function plugin(bb: BbPluginApi) {
     return thread.id;
   }
 
-  bb.agents.configure((context) =>
-    context.pluginMetadata.orchestrator === true
+  bb.agents.configure((context) => {
+    if (context.pluginMetadata.dispatch === true) {
+      return { tools: [], skills: [], instructions: DISPATCH_INSTRUCTIONS };
+    }
+    return context.pluginMetadata.orchestrator === true
       ? { tools: [], skills: [], instructions: ORCHESTRATOR_INSTRUCTIONS }
-      : { tools: [], skills: [] },
-  );
+      : { tools: [], skills: [] };
+  });
 
   bb.rpc.register(orchestratorRpcContract, {
     async "orchestrator.start"(scope) {
@@ -119,6 +163,28 @@ export default function plugin(bb: BbPluginApi) {
                 kind: "project",
                 projectId: input.positionals.projectId,
               }),
+            };
+          },
+        }),
+        everything: cliCommand({
+          summary:
+            "Carry out one request across every project and thread, skipping where it doesn't apply",
+          positionals: [
+            {
+              name: "request",
+              description: "What to do, in plain words",
+              required: true,
+            },
+          ],
+          async run(input) {
+            return {
+              exitCode: 0,
+              stdout: await start(
+                orchestratorScopeSchema.parse({
+                  kind: "everything",
+                  request: input.positionals.request,
+                }),
+              ),
             };
           },
         }),
