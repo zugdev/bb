@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { Provider, createStore } from "jotai";
 import {
+  resetSidebarFooterMeasurementsForTest,
   sidebarFooterCapacityAtom,
   sidebarFooterOrderAtom,
   sidebarFooterHiddenAtom,
@@ -120,6 +121,7 @@ afterEach(() => {
   cleanup();
   resetPluginSlotStoreForTest();
   resetPluginLogoStoreForTest();
+  resetSidebarFooterMeasurementsForTest();
   vi.restoreAllMocks();
 });
 
@@ -730,6 +732,57 @@ describe("PluginSidebarFooterItems", () => {
       await screen.findByRole("menuitem", { name: "Report a bug" }),
     );
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts adjacent stacked actions in one column and counts each as half a slot", () => {
+    setPluginSlotRegistrations(
+      "toggles",
+      collectPluginAppRegistrations(
+        definePluginApp((app) => {
+          for (const id of ["coffee", "focus"]) {
+            app.experimental_sidebarFooter.register({
+              kind: "action",
+              id,
+              label: `Toggle ${id}`,
+              icon: "Zap",
+              onActivate: vi.fn(),
+              experimental_stacked: true,
+            });
+          }
+          app.experimental_sidebarFooter.register({
+            kind: "action",
+            id: "plain",
+            label: "Plain action",
+            icon: "Zap",
+            onActivate: vi.fn(),
+          });
+        }),
+      ),
+    );
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        const width =
+          this.dataset.sidebar === "menu" &&
+          this.querySelector("[data-footer-item]") !== null
+            ? 200
+            : 28;
+        return DOMRect.fromRect({ width, height: 28 });
+      },
+    );
+    const store = createStore();
+    renderWithProviders(<FooterHarness />, store);
+    const coffee = document.querySelector(
+      '[data-footer-item="plugin:toggles/coffee"]',
+    );
+    const focus = document.querySelector(
+      '[data-footer-item="plugin:toggles/focus"]',
+    );
+    const plain = document.querySelector(
+      '[data-footer-item="plugin:toggles/plain"]',
+    );
+    expect(coffee?.parentElement).toBe(focus?.parentElement);
+    expect(plain?.parentElement).not.toBe(coffee?.parentElement);
+    expect(store.get(sidebarFooterCapacityAtom)).toBe(7);
   });
 
   it("renders disclosure button content and counts its width against capacity", () => {

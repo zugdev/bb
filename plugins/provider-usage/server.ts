@@ -202,7 +202,7 @@ function providerUsagePlugin(
       type: "boolean",
       label: "Show 7 day usage in the sidebar footer",
       description:
-        "Replace the usage icon with the Claude and Codex 7 day limits, such as 42%. Providers that aren't signed in are left out.",
+        "Replace the usage icon with the Claude, Codex and Antigravity Gemini 7 day limits, such as 42% over Mon for the reset day. Providers that aren't signed in are left out.",
       default: false,
     },
   });

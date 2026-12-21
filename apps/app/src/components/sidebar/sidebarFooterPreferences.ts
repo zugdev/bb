@@ -19,6 +19,10 @@ export const SIDEBAR_FOOTER_MORE_ID = "sidebar-footer-more";
 export const sidebarFooterCapacityAtom = atom<number | null>(null);
 const footerItemExtraWidths = new Map<string, number>();
 
+export function resetSidebarFooterMeasurementsForTest() {
+  footerItemExtraWidths.clear();
+}
+
 export function useMeasureSidebarFooterCapacity(
   rowRef: RefObject<HTMLElement | null>,
   moreRef: RefObject<HTMLElement | null>,
@@ -34,17 +38,19 @@ export function useMeasureSidebarFooterCapacity(
       const width = row.getBoundingClientRect().width;
       const controlWidth = more.getBoundingClientRect().width;
       if (width === 0 || controlWidth === 0) return null;
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
       for (const item of items()) {
         const key = item.dataset.footerItem;
         if (key === undefined) continue;
         footerItemExtraWidths.set(
           key,
-          Math.max(0, item.getBoundingClientRect().width - controlWidth),
+          item.dataset.footerStacked === undefined
+            ? Math.max(0, item.getBoundingClientRect().width - controlWidth)
+            : -(controlWidth + gap) / 2,
         );
       }
       let extra = 0;
       for (const value of footerItemExtraWidths.values()) extra += value;
-      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
       return Math.max(
         0,
         Math.floor((width - extra + gap) / (controlWidth + gap)) - 1,

@@ -1010,11 +1010,7 @@ function ProviderUsageButtonContent() {
     readSelectedMachine(machineSelectionStorageKey(pluginId)),
     threadMachineId,
   );
-  return (
-    <UsageReadout
-      readings={enabled ? weeklyReadings(machine, Date.now()) : []}
-    />
-  );
+  return <UsageReadout readings={enabled ? weeklyReadings(machine) : []} />;
 }
 
 function ProviderUsageStatus(props: SidebarFooterDisclosureProps) {

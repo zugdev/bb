@@ -98,6 +98,7 @@ const SIDEBAR_FOOTER_ACTION_KEYS: ReadonlySet<string> = new Set([
   "icon",
   "kind",
   "onActivate",
+  "experimental_stacked",
 ]);
 
 const SIDEBAR_FOOTER_DISCLOSURE_KEYS: ReadonlySet<string> = new Set([
@@ -144,12 +145,21 @@ class SidebarFooterCollector implements ExperimentalSidebarFooter {
       if (typeof registration.onActivate !== "function") {
         throw new Error(`${kind}: "onActivate" must be a function`);
       }
+      if (
+        registration.experimental_stacked !== undefined &&
+        typeof registration.experimental_stacked !== "boolean"
+      ) {
+        throw new Error(`${kind}: "experimental_stacked" must be a boolean`);
+      }
       const item: CollectedManagedSidebarFooterItem = {
         id,
         label,
         icon,
         kind: "action",
         onActivate: registration.onActivate,
+        ...(registration.experimental_stacked === true
+          ? { experimental_stacked: true }
+          : {}),
         source: "experimental_sidebarFooter",
         runtime,
       };
@@ -1294,7 +1304,9 @@ export function collectPluginAppRegistrations(
           registration.experimental_pinnedTab !== undefined &&
           typeof registration.experimental_pinnedTab !== "boolean"
         ) {
-          throw new Error(`${kind}: "experimental_pinnedTab" must be a boolean`);
+          throw new Error(
+            `${kind}: "experimental_pinnedTab" must be a boolean`,
+          );
         }
         if (
           registration.experimental_ownTab !== undefined &&

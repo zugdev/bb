@@ -25,7 +25,10 @@ function FocusModeController() {
     method: "status",
     input: null,
   });
-  const { mutate } = experimental_useRpcMutation({ contract: focusModeRpcContract, method: "setEnabled" });
+  const { mutate } = experimental_useRpcMutation({
+    contract: focusModeRpcContract,
+    method: "setEnabled",
+  });
 
   useEffect(() => {
     if (data === undefined) return;
@@ -49,6 +52,10 @@ export default definePluginApp((app) => {
     label: "Focus mode",
     icon: "Target",
     onActivate: () => toggleFocusMode?.(),
+    experimental_stacked: true,
   });
-  app.slots.experimental_appOverlay({ id: "focus-mode-controller", component: FocusModeController });
+  app.slots.experimental_appOverlay({
+    id: "focus-mode-controller",
+    component: FocusModeController,
+  });
 });

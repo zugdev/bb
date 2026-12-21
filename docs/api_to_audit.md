@@ -4749,6 +4749,11 @@ Docs: `frontend-core-slots.md`.
    whether content should be declarative (text plus icon) and whether the
    remembered widths should reset when an item's content shrinks while it is
    in More.
+9. **Stacked actions.** `experimental_stacked` on an action draws a smaller
+   icon, and each run of adjacent stacked actions in the footer is split into
+   columns of two that take one slot each. Capacity counts a stacked item as
+   half a slot. Callers: Keep awake toggle and Focus mode in the fork. Decide
+   whether stacking should be a user layout choice in Customize footer.
 
 ## `app.slots.experimental_threadList` (`@get-bb/plugin-sdk/app`)
 
