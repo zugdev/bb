@@ -9,6 +9,7 @@ import { buildMessageClipboardHtml } from "./message-clipboard";
 interface CopyToClipboardOptions {
   successMessage?: string | null;
   errorMessage?: string | null;
+  html?: string;
   imageUrl?: string;
 }
 
@@ -206,12 +207,15 @@ export async function copyToClipboardWithToast(
   {
     successMessage = "Copied",
     errorMessage = "Failed to copy",
+    html,
     imageUrl,
   }: CopyToClipboardOptions = {},
 ): Promise<boolean> {
-  const copied = await copyToClipboard(
-    imageUrl === undefined ? { text } : { text, imageUrl },
-  );
+  const copied = await copyToClipboard({
+    text,
+    ...(html === undefined ? {} : { html }),
+    ...(imageUrl === undefined ? {} : { imageUrl }),
+  });
   if (copied) {
     if (successMessage) appToast.success(successMessage);
     return true;
@@ -232,6 +236,7 @@ export function useClipboardCopy({
   text,
   successMessage = null,
   errorMessage = "Failed to copy",
+  html,
   imageUrl,
 }: ClipboardCopyOptions) {
   const { copied, markCopied } = useCopiedFeedback();
@@ -241,10 +246,11 @@ export function useClipboardCopy({
     const success = await copyToClipboardWithToast(text, {
       successMessage,
       errorMessage,
+      html,
       imageUrl,
     });
     if (success) markCopied();
-  }, [text, imageUrl, copied, successMessage, errorMessage, markCopied]);
+  }, [text, html, imageUrl, copied, successMessage, errorMessage, markCopied]);
 
   return { copied, copy };
 }

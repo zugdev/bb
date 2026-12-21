@@ -54,6 +54,7 @@ import {
   type RehypeKatex,
 } from "./markdown-katex-loader.js";
 import { CopyButton } from "./copy-button.js";
+import { buildGithubReferenceClipboardHtml } from "@/lib/github-reference-clipboard";
 import { Icon } from "@bb/shared-ui/icon";
 import { LINE_WRAP_LABEL } from "@/lib/code-overflow-mode";
 import { useContentHoldingToggle } from "@/components/thread/timeline/conversation-message-overflow";
@@ -857,6 +858,13 @@ function MarkdownCodeBlock({
         : null,
     [language, codeText],
   );
+  const clipboardHtml = useMemo(
+    () =>
+      language === "text"
+        ? buildGithubReferenceClipboardHtml(codeText)
+        : undefined,
+    [language, codeText],
+  );
   const streaming = useContext(StreamingMarkdownContext);
   const [mountedWhileStreaming] = useState(streaming);
   const highlightedMarkup = useMemo(() => {
@@ -905,6 +913,7 @@ function MarkdownCodeBlock({
           </TooltipProvider>
           <CopyButton
             text={codeText}
+            html={clipboardHtml}
             label="Copy code"
             className={COARSE_POINTER_INLINE_ICON_ACTION_CLASS}
           />
