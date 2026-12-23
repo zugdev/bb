@@ -5,7 +5,9 @@ import type {
   ExperimentalSidebarNavigationIcon,
   ExperimentalSidebarNavigationItem,
   ExperimentalSidebarNavigationShortcut,
+  PluginCommandRegistration,
 } from "@get-bb/plugin-sdk";
+import type { PluginCommandPaletteActionSlot } from "@/lib/plugin-slots";
 import type { PluginNavPanelChromeEntry } from "@/lib/plugin-nav-panel-chrome";
 import {
   AUTOMATIONS_PLUGIN_ID,
@@ -77,8 +79,15 @@ const HOST_ROWS: readonly SidebarNavigationRow[] = [
   }),
 ];
 
+export type SidebarNavigationCommand = Pick<
+  PluginCommandPaletteActionSlot,
+  "pluginId" | "id"
+> &
+  Pick<PluginCommandRegistration, "experimental_navigation">;
+
 export function createSidebarNavigationRows(
   panelEntries: readonly PluginNavPanelChromeEntry[],
+  commands: readonly SidebarNavigationCommand[],
 ): SidebarNavigationRow[] {
   return [
     ...HOST_ROWS,
@@ -109,6 +118,30 @@ export function createSidebarNavigationRows(
           panelEntry: entry,
         };
       }),
+    ...commands.flatMap(
+      ({ pluginId, id, experimental_navigation }): SidebarNavigationRow[] =>
+        experimental_navigation === undefined
+          ? []
+          : [
+              {
+                pluginId,
+                id: `command:${id}`,
+                label: experimental_navigation.title,
+                icon: {
+                  kind: "plugin",
+                  pluginId,
+                  icon: experimental_navigation.icon,
+                },
+                action: {
+                  kind: "run-plugin-command",
+                  pluginId,
+                  commandId: id,
+                },
+                ownerPluginId: pluginId,
+                panelEntry: null,
+              },
+            ],
+    ),
   ];
 }
 
@@ -171,11 +204,18 @@ function sameAction(
   left: ExperimentalSidebarNavigationAction,
   right: ExperimentalSidebarNavigationAction,
 ): boolean {
-  if (left.kind !== right.kind) return false;
-  if (left.kind !== "open-plugin-panel" || right.kind !== "open-plugin-panel") {
-    return true;
+  if (left.kind === "open-plugin-panel" && right.kind === "open-plugin-panel") {
+    return left.pluginId === right.pluginId && left.panelId === right.panelId;
   }
-  return left.pluginId === right.pluginId && left.panelId === right.panelId;
+  if (
+    left.kind === "run-plugin-command" &&
+    right.kind === "run-plugin-command"
+  ) {
+    return (
+      left.pluginId === right.pluginId && left.commandId === right.commandId
+    );
+  }
+  return left.kind === right.kind;
 }
 
 export function isSameSidebarNavigationItem(

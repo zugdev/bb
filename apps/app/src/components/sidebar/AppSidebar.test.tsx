@@ -37,6 +37,8 @@ const commands = vi.hoisted(() => ({
   rowIds: [] as string[],
 }));
 
+const mocks = vi.hoisted(() => ({ shortcuts: new Map() }));
+
 vi.mock("@/components/commands/AppCommandProvider", () => ({
   useAppCommandHandler: (command: string, handler: () => boolean) => {
     commands.handlers.set(command, handler);
@@ -45,7 +47,7 @@ vi.mock("@/components/commands/AppCommandProvider", () => ({
     dispatch: () => {},
   }),
   useAppCommandShortcut: () => null,
-  useAppCommandShortcuts: () => [],
+  useAppCommandShortcuts: () => mocks.shortcuts,
   useIndexedAppCommandHandlers: (
     _commands: readonly string[],
     handler: (index: number) => boolean,

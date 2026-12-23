@@ -3544,6 +3544,16 @@ Docs: `frontend-core-slots.md`.
 2. **Split panes.** In a split pane the pane drag starts from the title area
    except on links and buttons; confirm that is enough for rich titles.
 
+## `PluginCommandRegistration.experimental_navigation`
+
+An optional `{ title, icon }` that gives a command a sidebar navigation row with no page. `createSidebarNavigationRows` (`apps/app/src/components/sidebar/sidebarNavigationItems.ts`) appends one row per command, with id `<pluginId>/command:<commandId>` and action `{ kind: "run-plugin-command", pluginId, commandId }`. The colon keeps it apart from nav panel ids, which can't contain one. The Next SDK names the field `navigation`.
+
+**Core callers.** The row's shortcut and click use the paths core's own New thread and Search threads rows use: `useAppCommandShortcuts` and `AppCommandRunner.dispatch`. The plugin caller is Manager (`plugins/manager`). Tests: `SidebarNavigationList.test.tsx` and `plugin-app-commands.test.ts`.
+
+Docs: `frontend-renderer-slots.md`, `frontend-sidebar-navigation.md`.
+
+**Audit before stabilizing.** Command rows aren't in the chrome cache that nav panels use, so they appear once the plugin's bundle loads. Decide whether they should be remembered, and whether a row should look disabled while `isAvailable` returns false.
+
 ## `PluginNavPanelRegistration.experimental_hideFromNavigation`
 
 An optional boolean. When true, `createSidebarNavigationRows`

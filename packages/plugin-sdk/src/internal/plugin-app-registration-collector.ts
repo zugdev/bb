@@ -1026,6 +1026,7 @@ export function collectPluginAppRegistrations(
       );
     }
     const command = collectCommand(kind, registration, keyScope);
+    const navigation = registration.experimental_navigation;
     if (
       registration.isAvailable !== undefined &&
       typeof registration.isAvailable !== "function"
@@ -1036,6 +1037,22 @@ export function collectPluginAppRegistrations(
       target: "app",
       ...command,
       ...(keyScope !== undefined ? { experimental_keyScope: keyScope } : {}),
+      ...(navigation !== undefined
+        ? {
+            experimental_navigation: {
+              title: requireNonEmptyString(
+                kind,
+                "experimental_navigation.title",
+                navigation.title,
+              ),
+              icon: requireNonEmptyString(
+                kind,
+                "experimental_navigation.icon",
+                navigation.icon,
+              ),
+            },
+          }
+        : {}),
       ...(registration.isAvailable !== undefined
         ? { isAvailable: registration.isAvailable }
         : {}),

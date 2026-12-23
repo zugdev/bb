@@ -36,9 +36,12 @@ your placement, or nothing when that plugin is disabled.
 
 Read the items with `experimental_useSidebarNavigation()`. It returns
 `{ items, activeItemId, isHomeActive, isShortcutModifierHeld, actions }`.
-`items` holds New thread, Search threads, Plugins, Skills, and plugin panels
+`items` holds New thread, Search threads, Plugins, Skills, plugin panels, and
+plugin commands with an `experimental_navigation` row (action
+`run-plugin-command`, no page to split or mark active)
 in the user's saved order, hidden ones included. Each item has an `id` (its
-arrangement key, such as `__bb__/new-thread` or `<pluginId>/<panelId>`),
+arrangement key, such as `__bb__/new-thread`, `<pluginId>/<panelId>` or
+`<pluginId>/command:<commandId>`),
 `label`, semantic `icon`, host `action`, `isDisabled`, `isVisible`,
 `isLoading`, the contributing `pluginId` (null for bb's items), shortcut
 metadata, and `badge` (a panel's `experimental_useBadge` value, or null; add

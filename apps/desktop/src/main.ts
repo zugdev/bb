@@ -935,6 +935,13 @@ function refreshApplicationMenu(): void {
         );
       }
     },
+    forwardSystemWindowCyclingShortcut() {
+      getFocusedApplicationWindow()?.webContents.sendInputEvent({
+        type: "keyDown",
+        keyCode: "`",
+        modifiers: ["meta"],
+      });
+    },
     zoomFocusedPage(command) {
       zoomWebContents(electronWebContents.getFocusedWebContents(), command);
     },

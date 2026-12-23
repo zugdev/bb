@@ -44,17 +44,19 @@ import { SidebarNavigationModelProvider } from "./SidebarNavigationModel";
 import { SidebarVisibilityCustomize } from "./SidebarVisibilityControls";
 
 const mocks = vi.hoisted(() => ({
+  shortcuts: new Map([
+    ["plugin:manager/talk", { label: "⌘`", ariaKeyshortcuts: "Meta+`" }],
+  ]),
   dispatch: vi.fn(),
   onNavigate: vi.fn(),
   onNewChat: vi.fn(),
 }));
 
-
 vi.mock("@/components/commands/AppCommandProvider", () => ({
   useAppCommandRunner: () => ({
     dispatch: mocks.dispatch,
   }),
-  useAppCommandShortcut: () => null,
+  useAppCommandShortcuts: () => mocks.shortcuts,
   useIsAppCommandAvailable: () => true,
   useIsAppCommandModifierHeld: () => false,
 }));
@@ -223,6 +225,44 @@ describe("SidebarNavigationList", () => {
       "Skills",
       "Customize navigation",
     ]);
+  });
+
+  it("runs a plugin command from its own row without changing the page", () => {
+    setPluginSlotRegistrations(
+      "manager",
+      registrationSet({
+        commandPaletteActions: [
+          {
+            target: "app",
+            id: "talk",
+            title: "Talk to Manager",
+            defaultShortcut: null,
+            experimental_navigation: { title: "Manager", icon: "Mic" },
+            run: () => {},
+          },
+          {
+            target: "app",
+            id: "other",
+            title: "No row",
+            defaultShortcut: null,
+            run: () => {},
+          },
+        ],
+      }),
+    );
+    renderList(THREAD_PATH, { visibleKeys: ["__bb__/extensions"] });
+
+    expect(rowLabels()).toEqual(["Plugins", "Manager"]);
+    const row = within(list()).getByRole("button", { name: "Manager (⌘`)" });
+    expect(row.getAttribute("aria-keyshortcuts")).toBe("Meta+`");
+    fireEvent.click(row);
+
+    expect(mocks.dispatch).toHaveBeenCalledExactlyOnceWith(
+      "plugin:manager/talk",
+      null,
+    );
+    expect(mocks.onNavigate).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("pathname").textContent).toBe(THREAD_PATH);
   });
 
   it("scrolls the destinations, New thread among them", () => {

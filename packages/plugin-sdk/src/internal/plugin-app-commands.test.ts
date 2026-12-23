@@ -111,6 +111,30 @@ describe("app.commands.register", () => {
     ).toThrow(/experimental_keyScope/);
   });
 
+  it("requires a title and an icon for a navigation row", () => {
+    const collect = (navigation: { title: string; icon: string }) =>
+      collectPluginAppRegistrations({
+        __bbPluginApp: true,
+        setup(app) {
+          app.commands.register({
+            id: "talk",
+            title: "Talk",
+            experimental_navigation: navigation,
+            run() {},
+          });
+        },
+      }).commandPaletteActions[0];
+    expect(collect({ title: "Manager", icon: "Mic" })).toMatchObject({
+      experimental_navigation: { title: "Manager", icon: "Mic" },
+    });
+    expect(() => collect({ title: "", icon: "Mic" })).toThrow(
+      /experimental_navigation\.title/,
+    );
+    expect(() => collect({ title: "Manager", icon: "" })).toThrow(
+      /experimental_navigation\.icon/,
+    );
+  });
+
   it.each(
     entryPoints.flatMap((first) =>
       entryPoints.map((second) => [first, second] as const),

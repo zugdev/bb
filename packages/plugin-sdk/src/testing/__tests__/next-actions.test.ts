@@ -17,6 +17,7 @@ it("uses the existing command palette and forwards the focused panel, not an amb
           title: "Open",
           keyScope: "pluginPage",
           defaultShortcut: { key: "o" },
+          navigation: { title: "Opener", icon: "Mic" },
           isAvailable(input) {
             expectTypeOf(input).not.toHaveProperty("sdk");
             seen(input);
@@ -35,6 +36,7 @@ it("uses the existing command palette and forwards the focused panel, not an amb
     id: "open",
     experimental_keyScope: "pluginPage",
     defaultShortcut: { key: "o" },
+    experimental_navigation: { title: "Opener", icon: "Mic" },
   });
   const context = {
     ...makeActionContext(),

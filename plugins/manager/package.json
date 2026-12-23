@@ -3,16 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "One page with every thread waiting on you: the gist of its last reply, a reply box and quick replies.",
+  "description": "Dictate one request and an agent starts or steers the threads it fits, across every project and the Assistant.",
   "engines": {
     "bb": ">=0.0",
     "bbPluginSdk": ">=0.6.115"
   },
   "bb": {
     "name": "Manager",
-    "description": "One page with every thread waiting on you: the gist of its last reply, a reply box and quick replies.",
+    "description": "Dictate one request and an agent starts or steers the threads it fits, across every project and the Assistant.",
     "branding": {
-      "icon": "LayoutList"
+      "icon": "Mic"
     },
     "server": "./server.ts",
     "app": "./app.tsx"

@@ -156,8 +156,15 @@ export function collectAppSlots(
       return;
     }
     if (target === targets.command) {
-      const { id, title, defaultShortcut, run, isAvailable, keyScope } =
-        registration as targets.CommandRegistration;
+      const {
+        id,
+        title,
+        defaultShortcut,
+        run,
+        isAvailable,
+        keyScope,
+        navigation,
+      } = registration as targets.CommandRegistration;
       requireFunction(kind, "run", run);
       if (isAvailable !== undefined)
         requireFunction(kind, "isAvailable", isAvailable);
@@ -166,6 +173,9 @@ export function collectAppSlots(
         title,
         ...(defaultShortcut === undefined ? {} : { defaultShortcut }),
         ...(keyScope === undefined ? {} : { experimental_keyScope: keyScope }),
+        ...(navigation === undefined
+          ? {}
+          : { experimental_navigation: navigation }),
         ...(isAvailable === undefined
           ? {}
           : {

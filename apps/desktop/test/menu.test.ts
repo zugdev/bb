@@ -11,6 +11,7 @@ import { Menu } from "electron";
 import {
   buildApplicationMenuTemplate,
   SET_SERVER_URL_MENU_LABEL,
+  SYSTEM_WINDOW_CYCLING_ACCELERATOR,
   type InstallApplicationMenuArgs,
 } from "../src/menu.js";
 import { DEFAULT_APPLICATION_MENU_ACCELERATORS } from "../src/desktop-menu-shortcuts.js";
@@ -38,6 +39,7 @@ function menuArgs(
     closeWindowOrSideTab: () => {},
     connectServersSkipReason: null,
     createNewWindow: () => {},
+    forwardSystemWindowCyclingShortcut: () => {},
     isMac: true,
     showBuiltinServer: true,
     toggleBuiltinServer: () => {},
@@ -84,6 +86,30 @@ function findDesktopSettingsServerSubmenu(
 }
 
 describe("application menu", () => {
+  it.each([
+    { isMac: true, forwards: 1 },
+    { isMac: false, forwards: 0 },
+  ])(
+    "hands Command+` to the app only on macOS (isMac: $isMac)",
+    ({ isMac, forwards }) => {
+      const forwardSystemWindowCyclingShortcut = vi.fn();
+      const template = buildApplicationMenuTemplate(
+        menuArgs(() => {}, { isMac, forwardSystemWindowCyclingShortcut }),
+      );
+      const windowMenu = template.find((item) => item.label === "Window");
+      const submenu = windowMenu?.submenu as MenuItemConstructorOptions[];
+      const item = submenu.find(
+        ({ accelerator }) => accelerator === SYSTEM_WINDOW_CYCLING_ACCELERATOR,
+      );
+
+      item?.click?.({} as never, undefined, {} as never);
+
+      expect(forwardSystemWindowCyclingShortcut).toHaveBeenCalledTimes(
+        forwards,
+      );
+    },
+  );
+
   it("closes a native panel when Electron omits its window", () => {
     vi.mocked(Menu.sendActionToFirstResponder).mockClear();
     const closeWindowOrSideTab = vi.fn();

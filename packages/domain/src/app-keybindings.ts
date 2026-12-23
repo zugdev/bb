@@ -277,7 +277,7 @@ export function normalizeAppShortcutInputKey(
   // letter (Russian - PC types "z" on KeyS), so Option chords match by position.
   const usePhysicalKey = input.altKey
     ? isMac || !isAsciiAlphanumeric(input.key)
-    : isNonLatinCharacter(input.key);
+    : input.key === "Dead" || isNonLatinCharacter(input.key);
   if (usePhysicalKey) {
     const fromCode = baseKeyFromCode(input.code);
     if (fromCode !== null) return fromCode;
