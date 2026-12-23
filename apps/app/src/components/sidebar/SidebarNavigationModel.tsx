@@ -8,12 +8,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { pluginCommandId, type KeyboardCommandId } from "@bb/domain";
 import { usePermanentTabPanel, usePinnedTabPanel } from "@/lib/pinned-tab";
 import { useStore } from "jotai";
 import { useOpenNewThread } from "@/hooks/useOpenNewThread";
 import { splitLayoutAtom } from "@/lib/split-layout/atoms";
 import { matchPath, useLocation, useNavigate } from "react-router-dom";
 import type {
+  ExperimentalSidebarNavigationAction,
   ExperimentalSidebarNavigationActions,
   ExperimentalSidebarNavigationIcon,
   ExperimentalSidebarNavigationItem,
@@ -22,7 +24,7 @@ import type {
 import { Icon, type IconName } from "@bb/shared-ui/icon";
 import {
   useAppCommandRunner,
-  useAppCommandShortcut,
+  useAppCommandShortcuts,
   useIsAppCommandAvailable,
   useIsAppCommandModifierHeld,
 } from "@/components/commands/AppCommandProvider";
@@ -34,6 +36,7 @@ import { appToast } from "@/components/ui/app-toast";
 import { invalidatePluginList } from "@/hooks/cache-owners/plugin-cache-owner";
 import { appQueryClient } from "@/lib/app-query-client";
 import { usePluginNavPanelChrome } from "@/lib/plugin-nav-panel-chrome";
+import { usePluginSlotKind } from "@/lib/plugin-slots";
 import {
   getPluginDetailRoutePath,
   getPluginPanelRoutePath,
@@ -165,6 +168,21 @@ async function disableNavigationPlugin({
   }
 }
 
+function sidebarNavigationCommandId(
+  action: ExperimentalSidebarNavigationAction,
+): KeyboardCommandId | null {
+  switch (action.kind) {
+    case "new-thread":
+      return "thread.new";
+    case "search-threads":
+      return "thread.search";
+    case "run-plugin-command":
+      return pluginCommandId(action.pluginId, action.commandId);
+    default:
+      return null;
+  }
+}
+
 function isSettingsPathname(pathname: string): boolean {
   return matchPath(`${SETTINGS_ROUTE_PATH}/*`, pathname) !== null;
 }
@@ -175,6 +193,7 @@ export function SidebarNavigationModelProvider({
 }: SidebarNavigationHostOptions & { children: ReactNode }) {
   const store = useStore();
   const panelEntries = usePluginNavPanelChrome();
+  const commands = usePluginSlotKind("commandPaletteActions");
   const pinnedTab = usePinnedTabPanel();
   const permanentTab = usePermanentTabPanel();
   const rows = useMemo(
@@ -185,8 +204,9 @@ export function SidebarNavigationModelProvider({
             entry.panel === null ||
             (entry.panel !== pinnedTab && entry.panel !== permanentTab),
         ),
+        commands.filter((command) => command.target === "app"),
       ),
-    [panelEntries, pinnedTab, permanentTab],
+    [commands, panelEntries, pinnedTab, permanentTab],
   );
   const arrangement = useSidebarNavigationArrangement(
     rows,
@@ -211,8 +231,11 @@ export function SidebarNavigationModelProvider({
   const splitActions = usePaneContentSplitActions();
   const openNewThread = useOpenNewThread();
   const setPluginEnabled = useSetPluginEnabled();
-  const newThreadShortcut = useAppCommandShortcut("thread.new");
-  const threadSearchShortcut = useAppCommandShortcut("thread.search");
+  const commandIds = useMemo(
+    () => rows.flatMap((row) => sidebarNavigationCommandId(row.action) ?? []),
+    [rows],
+  );
+  const shortcuts = useAppCommandShortcuts(commandIds);
   const searchThreadsDisabled = !useIsAppCommandAvailable("thread.search");
   const newThreadDisabled = host.onNewChat === undefined;
   const activeTabOwner = useActiveTabOwner();
@@ -221,6 +244,9 @@ export function SidebarNavigationModelProvider({
     const visibleSet = new Set(arrangement.visibleKeys);
     return arrangement.ordered.map((row) => {
       const key = getPluginNavPanelKey(row);
+      const commandId = sidebarNavigationCommandId(row.action);
+      const shortcut =
+        commandId === null ? undefined : shortcuts.get(commandId);
       return toSidebarNavigationItem(row, {
         isDisabled:
           row.action.kind === "new-thread"
@@ -230,17 +256,12 @@ export function SidebarNavigationModelProvider({
               : false,
         isVisible: visibleSet.has(key),
         shortcut:
-          row.action.kind === "new-thread" && newThreadShortcut
-            ? {
-                label: newThreadShortcut.label,
-                ariaKeyShortcuts: newThreadShortcut.ariaKeyshortcuts,
-              }
-            : row.action.kind === "search-threads" && threadSearchShortcut
-              ? {
-                  label: threadSearchShortcut.label,
-                  ariaKeyShortcuts: threadSearchShortcut.ariaKeyshortcuts,
-                }
-              : null,
+          shortcut === undefined
+            ? null
+            : {
+                label: shortcut.label,
+                ariaKeyShortcuts: shortcut.ariaKeyshortcuts,
+              },
         badge: badges.get(key) ?? null,
       });
     });
@@ -249,9 +270,8 @@ export function SidebarNavigationModelProvider({
     arrangement.visibleKeys,
     badges,
     newThreadDisabled,
-    newThreadShortcut,
     searchThreadsDisabled,
-    threadSearchShortcut,
+    shortcuts,
   ]);
   const items = useStableItems(rawItems);
   const isShortcutModifierHeld = useIsAppCommandModifierHeld();
@@ -353,6 +373,13 @@ export function SidebarNavigationModelProvider({
           case "search-threads":
             current.host.onSearchThreads?.();
             current.commandRunner.dispatch("thread.search", null);
+            return;
+          case "run-plugin-command":
+            current.host.onNavigate?.();
+            current.commandRunner.dispatch(
+              pluginCommandId(row.action.pluginId, row.action.commandId),
+              null,
+            );
             return;
           case "open-extensions": {
             const routePath = getResourceNavigationRoutePath(row.action);

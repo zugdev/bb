@@ -62,17 +62,18 @@ import { SidebarVisibilityCustomize } from "./SidebarVisibilityControls";
 import { SidebarNavigationModelProvider } from "./SidebarNavigationModel";
 
 const mocks = vi.hoisted(() => ({
+  shortcuts: new Map(),
   dispatch: vi.fn(),
   onNavigate: vi.fn(),
   onNewChat: vi.fn(),
 }));
-
 
 vi.mock("@/components/commands/AppCommandProvider", () => ({
   useAppCommandRunner: () => ({
     dispatch: mocks.dispatch,
   }),
   useAppCommandShortcut: () => null,
+  useAppCommandShortcuts: () => mocks.shortcuts,
   useIsAppCommandAvailable: () => true,
   useIsAppCommandModifierHeld: () => false,
 }));
@@ -815,12 +816,7 @@ describe("Rail", () => {
       visibleKeys: ["__bb__/new-thread", "__bb__/extensions"],
     });
 
-    expect(railLabels()).toEqual([
-      "Home",
-      "Plugins",
-      "More",
-      "Settings",
-    ]);
+    expect(railLabels()).toEqual(["Home", "Plugins", "More", "Settings"]);
   });
 
   it("leaves a panel hidden from navigation out of the rail, More, and the remembered chrome", async () => {

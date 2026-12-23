@@ -373,6 +373,11 @@ export type ExperimentalSidebarNavigationAction =
       kind: "open-plugin-panel";
       pluginId: string;
       panelId: string;
+    }
+  | {
+      kind: "run-plugin-command";
+      pluginId: string;
+      commandId: string;
     };
 
 /**
@@ -392,9 +397,9 @@ export interface ExperimentalSidebarNavigationItem {
   /**
    * Arrangement key, stable across reloads: `__bb__/new-thread`,
    * `__bb__/search-threads`, `__bb__/extensions`, `__bb__/skills`,
-   * `__bb__/automations`, or `<pluginId>/<panelId>`. The same keys appear in
-   * the `sidebar.pluginPanelOrder` and `sidebar.visiblePluginPanels`
-   * settings.
+   * `__bb__/automations`, `<pluginId>/<panelId>`, or
+   * `<pluginId>/command:<commandId>`. The same keys appear in the
+   * `sidebar.pluginPanelOrder` and `sidebar.visiblePluginPanels` settings.
    */
   id: string;
   label: string;
@@ -4824,6 +4829,12 @@ export interface PluginCommandRegistration {
    * Experimental: see docs/api_to_audit.md.
    */
   experimental_keyScope?: "pluginPage";
+  /**
+   * Also give the command a row in the sidebar navigation, beside the nav
+   * panels, that runs it and shows its current shortcut. The row has no page.
+   * Experimental: see docs/api_to_audit.md.
+   */
+  experimental_navigation?: { title: string; icon: string };
   /** Unique within the plugin; letters, digits, `-`, `_`. */
   id: string;
   /** The row's label, e.g. "Linear: open issue for this thread". */

@@ -54,14 +54,14 @@ import {
 } from "./sidebarNavigationProvider";
 import { SidebarVisibilityCustomize } from "./SidebarVisibilityControls";
 
-const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
-
+const mocks = vi.hoisted(() => ({ shortcuts: new Map(), toastError: vi.fn() }));
 
 vi.mock("@/components/commands/AppCommandProvider", () => ({
   useAppCommandRunner: () => ({
     dispatch: () => {},
   }),
   useAppCommandShortcut: () => null,
+  useAppCommandShortcuts: () => mocks.shortcuts,
   useIsAppCommandAvailable: () => true,
   useIsAppCommandModifierHeld: () => false,
 }));

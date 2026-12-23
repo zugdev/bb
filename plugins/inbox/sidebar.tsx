@@ -170,7 +170,6 @@ export function InboxSidebarList({
     });
   return (
     <nav aria-label="Inbox" className="flex flex-col gap-1 px-2">
-      <TalkToManagerButton />
       <ToolsGroup />
       {queue.length === 0 ? (
         <div className="flex flex-col items-center gap-1 px-2 py-6 text-center text-sm text-muted-foreground">
@@ -377,26 +376,6 @@ function SortableProjectGroup({
     >
       {children(listeners ?? {})}
     </div>
-  );
-}
-
-const MANAGER_PANEL_ID = "manager/manager";
-const MANAGER_TALK_EVENT = "bb-manager:talk";
-
-function TalkToManagerButton() {
-  const navigation = experimental_useSidebarNavigation();
-  if (!navigation.items.some((item) => item.id === MANAGER_PANEL_ID)) {
-    return null;
-  }
-  return (
-    <button
-      type="button"
-      className={SECTION_BUTTON_CLASS}
-      onClick={() => window.dispatchEvent(new Event(MANAGER_TALK_EVENT))}
-    >
-      <Icon name="Mic" className="size-3.5" />
-      <span className="truncate">Talk to Manager</span>
-    </button>
   );
 }
 

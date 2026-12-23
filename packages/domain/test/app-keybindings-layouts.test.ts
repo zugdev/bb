@@ -69,6 +69,7 @@ describe("app shortcut keys across keyboard layouts", () => {
     { layout: "numpad", input: press("1", "Numpad1", ctrl), key: "1" },
     { layout: "QWERTZ", input: press("z", "KeyY", ctrl), key: "z" },
     { layout: "QWERTZ", input: press("ü", "BracketLeft", ctrl), key: "ü" },
+    { layout: "Brazilian", input: press("Dead", "Backquote", ctrl), key: "`" },
     { layout: "Turkish", input: press("ı", "KeyI", ctrl), key: "ı" },
   ])("$layout $input.key on $input.code is $key", ({ input, key }) => {
     expect(normalizeAppShortcutInputKey(input, false).toLowerCase()).toBe(key);

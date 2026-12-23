@@ -27,6 +27,7 @@ const UNINSTALL_MENU_LABEL = "How to Uninstall bb";
 const UNINSTALL_URL = "https://getbb.app/uninstall";
 const TOGGLE_DEVELOPER_TOOLS_MENU_LABEL = "Toggle Developer Tools";
 const TOGGLE_DEVELOPER_TOOLS_ACCELERATOR = "Command+Option+I";
+export const SYSTEM_WINDOW_CYCLING_ACCELERATOR = "Command+`";
 const DESKTOP_SETTINGS_MENU_LABEL = "Desktop Settings";
 const SERVER_MENU_LABEL = "Server";
 const DESKTOP_SETTINGS_SERVER_MENU_ITEM_ID = "bb-desktop-settings-server-menu";
@@ -58,6 +59,7 @@ export interface InstallApplicationMenuArgs {
     ignoreCache: boolean,
   ): void;
   zoomFocusedPage(command: BbDesktopZoomCommand): void;
+  forwardSystemWindowCyclingShortcut(): void;
   closeWindowOrSideTab(browserWindow: BaseWindow | undefined): void;
   createNewWindow(): void;
   openLocalLogs(): void;
@@ -350,7 +352,18 @@ export function buildApplicationMenuTemplate(
           submenu: createServerMenuItems(args),
         },
         ...(args.isMac
-          ? [{ type: "separator" as const }, { role: "front" as const }]
+          ? [
+              { type: "separator" as const },
+              { role: "front" as const },
+              {
+                accelerator: SYSTEM_WINDOW_CYCLING_ACCELERATOR,
+                label: "Command+` Shortcut",
+                visible: false,
+                click() {
+                  args.forwardSystemWindowCyclingShortcut();
+                },
+              },
+            ]
           : []),
       ],
     },

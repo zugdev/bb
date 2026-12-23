@@ -297,7 +297,7 @@
   composer })` plus the callback context.
 - `app.commands.register` → a row in bb's quick palette (Mod+Shift+P), listed
   under "Plugins" beside bb's own commands. Host-rendered chrome, no plugin
-  component — registration: `{ id, title, defaultShortcut?, experimental_keyScope?, isAvailable?, run }`. Both callbacks
+  component — registration: `{ id, title, defaultShortcut?, experimental_keyScope?, experimental_navigation?, isAvailable?, run }`. Both callbacks
   receive `{ threadId, projectId }` plus the
   [callback context](frontend-hooks-and-ui.md#callback-context), where
   `threadId` and `projectId` are null on surfaces without one, and
@@ -332,6 +332,12 @@
   it rejects plugin setup. The palette still lists the command wherever
   `isAvailable` allows, so a page command's `run` should work from other pages
   too (Tasks' `new-task` opens the Tasks page first).
+  `experimental_navigation: { title, icon }` also gives the command a row in
+  the sidebar navigation, beside the nav panels. The row runs the command,
+  shows its current shortcut and has no page, so use it for an action such as
+  opening a dialog. Users reorder and hide it under the arrangement key
+  `<pluginId>/command:<id>`. Clicking the row does nothing while `isAvailable`
+  returns false.
   Show a command's current shortcut on the plugin's own buttons with
   `experimental_useCommandShortcut(id)`, which returns
   `{ label, ariaKeyshortcuts }` for the user's binding on this platform, or

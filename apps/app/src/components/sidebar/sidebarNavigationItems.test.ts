@@ -4,19 +4,22 @@ import {
   resolveActiveSidebarNavigationItemId,
 } from "./sidebarNavigationItems";
 
-const rows = createSidebarNavigationRows([
-  {
-    chrome: {
-      pluginId: "inbox",
-      id: "inbox",
-      path: "inbox",
-      title: "Inbox",
-      icon: "Inbox",
-      hideFromNavigation: false,
+const rows = createSidebarNavigationRows(
+  [
+    {
+      chrome: {
+        pluginId: "inbox",
+        id: "inbox",
+        path: "inbox",
+        title: "Inbox",
+        icon: "Inbox",
+        hideFromNavigation: false,
+      },
+      panel: null,
     },
-    panel: null,
-  },
-]);
+  ],
+  [],
+);
 
 describe("resolveActiveSidebarNavigationItemId", () => {
   it("marks a panel's row active while its own tab shows a thread", () => {
