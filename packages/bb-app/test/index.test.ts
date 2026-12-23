@@ -529,6 +529,52 @@ describe("bb-app launcher", () => {
     }
   });
 
+  it("keeps waiting for the daemon when the system clock jumps forward", async () => {
+    const readClock = Date.now;
+    let clockJumpMs = 0;
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => readClock() + clockJumpMs);
+    let statusRequests = 0;
+    const server = createServer((_request, response) => {
+      statusRequests += 1;
+      const connected = clockJumpMs > 0;
+      clockJumpMs = 6 * 60 * 60 * 1_000;
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          connected,
+          hostId: "host-expected",
+          serverUrl: "https://bb.example.test",
+        }),
+      );
+    });
+    await new Promise<void>((resolvePromise, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolvePromise);
+    });
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("Expected status test server to have a TCP address");
+    }
+
+    try {
+      await waitForHostDaemonStatus({
+        childProcess: null,
+        expectedHostId: "host-expected",
+        expectedServerUrl: "https://bb.example.test",
+        port: address.port,
+        timeoutMs: 5_000,
+      });
+      expect(statusRequests).toBe(2);
+    } finally {
+      clock.mockRestore();
+      await new Promise<void>((resolvePromise, reject) => {
+        server.close((error) => (error ? reject(error) : resolvePromise()));
+      });
+    }
+  });
+
   it("does not accept another daemon's successful health response", async () => {
     const server = createServer((request, response) => {
       response.writeHead(200, { "content-type": "application/json" });

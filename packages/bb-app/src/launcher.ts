@@ -2424,13 +2424,13 @@ export async function waitForServerHealth(
   args: WaitForServerHealthArgs,
 ): Promise<void> {
   const timeoutMs = args.timeoutMs ?? HEALTH_CHECK_TIMEOUT_MS;
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   let foreignServerAnswered = false;
   const describeFailure = (reason: string): string =>
     foreignServerAnswered
       ? `${reason}: another server is already answering at ${args.url}`
       : reason;
-  while (Date.now() <= deadline) {
+  while (performance.now() <= deadline) {
     if (args.childProcess && hasProcessExited(args.childProcess)) {
       throw new Error(
         describeFailure("Process exited before becoming healthy"),
@@ -2465,13 +2465,13 @@ export async function waitForHostDaemonStatus(
   args: WaitForHostDaemonStatusArgs,
 ): Promise<void> {
   const timeoutMs = args.timeoutMs ?? HEALTH_CHECK_TIMEOUT_MS;
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   const expectedServerUrl = normalizeServerUrlForComparison(
     args.expectedServerUrl,
   );
   const statusUrl = `http://${BB_LOOPBACK_HOST}:${args.port}/status`;
 
-  while (Date.now() <= deadline) {
+  while (performance.now() <= deadline) {
     args.signal?.throwIfAborted();
     if (args.childProcess && hasProcessExited(args.childProcess)) {
       throw new Error("Host daemon exited before becoming ready");

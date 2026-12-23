@@ -3047,8 +3047,8 @@ function shouldAskBeforeAttaching(): boolean {
 }
 
 async function waitForServerToStop(serverUrl: string): Promise<boolean> {
-  const deadline = Date.now() + FOREIGN_RUNTIME_STOP_TIMEOUT_MS;
-  while (Date.now() <= deadline) {
+  const deadline = performance.now() + FOREIGN_RUNTIME_STOP_TIMEOUT_MS;
+  while (performance.now() <= deadline) {
     const probe = await probeBbServer({
       fetchImpl: localServerFetch,
       serverUrl,

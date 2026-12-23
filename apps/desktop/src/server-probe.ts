@@ -232,14 +232,14 @@ export async function probeBbServer(
 export async function waitForCompatibleServer(
   args: WaitForCompatibleServerArgs,
 ): Promise<ServerProbeResult> {
-  const deadline = Date.now() + args.timeoutMs;
+  const deadline = performance.now() + args.timeoutMs;
   let lastResult: ServerProbeResult = {
     kind: "unavailable",
     reason: "Probe has not started",
     serverUrl: args.serverUrl,
   };
 
-  while (Date.now() <= deadline) {
+  while (performance.now() <= deadline) {
     lastResult = await probeBbServer({
       ...(args.fetchImpl === undefined ? {} : { fetchImpl: args.fetchImpl }),
       serverUrl: args.serverUrl,
