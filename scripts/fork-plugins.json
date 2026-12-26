@@ -17,6 +17,7 @@
     "plugins/haven-dev-perf",
     "plugins/manager",
     "plugins/talk",
-    "plugins/token-usage"
+    "plugins/token-usage",
+    "plugins/mixer"
   ]
 }
