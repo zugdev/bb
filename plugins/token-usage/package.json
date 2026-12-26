@@ -1,0 +1,49 @@
+{
+  "name": "bb-plugin-token-usage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shows where your Claude Code and Codex tokens went: by day, project, thread, model, subagent and token type, with the cost at API prices.",
+  "engines": {
+    "bb": ">=0.0",
+    "bbPluginSdk": ">=0.6.115"
+  },
+  "bb": {
+    "name": "Token usage",
+    "description": "Shows where your Claude Code and Codex tokens went: by day, project, thread, model, subagent and token type, with the cost at API prices.",
+    "branding": {
+      "icon": "ChartColumn"
+    },
+    "server": "./server.ts",
+    "host": "./host.ts",
+    "app": "./app.tsx"
+  },
+  "keywords": [
+    "bb-plugin"
+  ],
+  "scripts": {
+    "test": "vitest run --config vitest.config.ts",
+    "typecheck": "tsrs --noEmit",
+    "lint": "oxlint --ignore-pattern node_modules --ignore-pattern dist ."
+  },
+  "dependencies": {
+    "@bb/shared-ui": "workspace:*",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "workspace:*",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/react": "^16.3.2",
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "better-sqlite3": "12.10.0",
+    "jsdom": "^29.0.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tsrs": "0.18.0-ts7.1.0-dev.20260929",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^4.1.1"
+  }
+}

@@ -9,14 +9,12 @@ const app = await loadPluginApp(() => import("./app"));
 
 afterEach(cleanup);
 
-it("opens from its sidebar row, sends the request and closes", async () => {
+it("opens from its command with no sidebar row, sends the request and closes", async () => {
   const callRpc = vi.fn(async () => ({ threadId: "thr_dispatch" }));
   const [talk] = app.commands;
   const [overlay] = app.appOverlays;
-  expect(talk).toMatchObject({
-    experimental_navigation: { title: "Manager", icon: "Mic" },
-    defaultShortcut: { key: "`", mod: true },
-  });
+  expect(talk).toMatchObject({ defaultShortcut: { key: "`", mod: true } });
+  expect(talk).not.toHaveProperty("experimental_navigation");
   const slot = renderSlot(
     overlay!,
     {},
