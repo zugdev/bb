@@ -15,6 +15,7 @@
     "plugins/btw",
     "plugins/haven-cleanup",
     "plugins/haven-dev-perf",
-    "plugins/manager"
+    "plugins/manager",
+    "plugins/talk"
   ]
 }
