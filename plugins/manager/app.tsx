@@ -147,7 +147,6 @@ export default definePluginApp((app) => {
     id: "talk",
     title: "Talk to Manager",
     defaultShortcut: { key: "`", mod: true },
-    experimental_navigation: { title: "Manager", icon: "Mic" },
     run: () => setTalkOpen(true),
   });
 });

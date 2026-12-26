@@ -379,7 +379,7 @@ function SortableProjectGroup({
   );
 }
 
-const TOOL_PANEL_IDS = ["assistant/finances"];
+const TOOL_PANEL_IDS = ["assistant/finances", "token-usage/token-usage"];
 const TOOLS_OPEN_STORAGE_KEY = "bb.inbox.toolsOpen";
 
 function ToolsGroup() {

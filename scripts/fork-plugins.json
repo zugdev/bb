@@ -16,6 +16,7 @@
     "plugins/haven-cleanup",
     "plugins/haven-dev-perf",
     "plugins/manager",
-    "plugins/talk"
+    "plugins/talk",
+    "plugins/token-usage"
   ]
 }
