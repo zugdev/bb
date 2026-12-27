@@ -39,6 +39,17 @@ describe("a mixer file", () => {
     expect(answer).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps every read out of the browser's cache, which cuts overlapping ranges short", async () => {
+    const answer = serve(mixerFile({ seconds: 6000 }));
+    const mix = await openMix(url, signal);
+    await readPart(mix, mix.versions[0], 0, signal);
+    expect(answer.mock.calls.map(([, init]) => init?.cache)).toEqual([
+      "no-store",
+      "no-store",
+      "no-store",
+    ]);
+  });
+
   it("answers silence for a part that a version doesn't have", async () => {
     serve(mixerFile());
     const mix = await openMix(url, signal);

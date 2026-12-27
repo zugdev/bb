@@ -101,6 +101,7 @@ async function readBytes(
   const end = start + length;
   const response = await fetch(url, {
     credentials: "same-origin",
+    cache: "no-store",
     signal,
     headers: { Range: `bytes=${start}-${end - 1}` },
   });
