@@ -61,8 +61,9 @@ export function playIntoTestAudio(): PlayedSound[] {
       return (performance.now() - this.#opened) / 1000;
     }
     async resume(): Promise<void> {}
-    async suspend(): Promise<void> {}
+    async close(): Promise<void> {}
     async decodeAudioData(bytes: ArrayBuffer): Promise<{ sound: string }> {
+      if (bytes.byteLength === 0) throw new Error("Unable to decode");
       return { sound: new TextDecoder().decode(bytes) };
     }
   }

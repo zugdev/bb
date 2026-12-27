@@ -14,8 +14,8 @@ const LEAD_SECONDS = 0.05;
 const SMOOTHING_SECONDS = 0.012;
 const SHORTEST_WAIT_MS = 15;
 const LONGEST_WAIT_MS = 250;
-const SUSPEND_AFTER_MS = 100;
-const READ_TIMEOUT_MS = 30_000;
+const CLOSE_AFTER_MS = 100;
+const WAKE_TIMEOUT_MS = 3_000;
 const MOST_KEPT_PARTS = 24;
 const LIMITER = {
   threshold: -1,
@@ -55,28 +55,50 @@ export interface PlayerState {
   faders: readonly Faders[];
 }
 
-let sharedContext: AudioContext | null = null;
+let openedContext: AudioContext | null = null;
 let nowPlaying: Player | null = null;
 
 function openContext(): AudioContext {
-  if (sharedContext === null) {
+  if (openedContext === null) {
     const { audioSession } = navigator as Navigator & {
       audioSession?: { type: string };
     };
     if (audioSession !== undefined) audioSession.type = "playback";
     const context = new AudioContext();
     context.addEventListener("statechange", () => {
-      if (context.state === "interrupted") nowPlaying?.pause();
+      if (context.state !== "interrupted" || context !== openedContext) return;
+      nowPlaying?.pause();
+      closeContext();
     });
-    sharedContext = context;
+    openedContext = context;
   }
-  return sharedContext;
+  return openedContext;
 }
 
-function suspendWhenIdle(): void {
+function closeContext(): void {
+  void openedContext?.close();
+  openedContext = null;
+}
+
+function closeWhenIdle(): void {
   setTimeout(() => {
-    if (nowPlaying === null) void sharedContext?.suspend();
-  }, SUSPEND_AFTER_MS);
+    if (nowPlaying === null) closeContext();
+  }, CLOSE_AFTER_MS);
+}
+
+async function wake(context: AudioContext): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("The browser's audio didn't start.")),
+      WAKE_TIMEOUT_MS,
+    );
+  });
+  try {
+    await Promise.race([context.resume(), tooLate]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function openGraph(context: AudioContext, mix: Mix): Graph {
@@ -143,7 +165,9 @@ export class Player {
       other?.release();
     }
     const context = openContext();
-    this.#graph ??= openGraph(context, this.mix);
+    if (this.#graph?.context !== context) {
+      this.#graph = openGraph(context, this.mix);
+    }
     void this.#follow(this.#graph, from, context.currentTime + LEAD_SECONDS);
   }
 
@@ -254,7 +278,7 @@ export class Player {
     this.#set({ playing: true, failed: false, at: from });
     this.#applyGains();
     try {
-      await context.resume();
+      await wake(context);
       let when = begin;
       let piece = pieceAt(from, this.#timeline());
       while (piece !== null) {
@@ -365,7 +389,7 @@ export class Player {
     this.#set({ playing: false, waiting: false, at });
     if (nowPlaying !== this) return;
     nowPlaying = null;
-    suspendWhenIdle();
+    closeWhenIdle();
   }
 
   #applyGains(): void {
@@ -430,7 +454,10 @@ export class Player {
         ),
       ),
     );
-    loading.catch(() => this.#buffers.delete(key));
+    loading.catch(() => {
+      this.#buffers.delete(key);
+      this.#sounds.delete(key);
+    });
     this.#buffers.set(key, loading);
     return loading;
   }
@@ -438,12 +465,7 @@ export class Player {
   #read(key: number, version: number, part: number): Promise<Sounds> {
     const kept = this.#sounds.get(key);
     if (kept !== undefined) return kept;
-    const reading = readPart(
-      this.mix,
-      this.mix.versions[version],
-      part,
-      AbortSignal.timeout(READ_TIMEOUT_MS),
-    );
+    const reading = readPart(this.mix, this.mix.versions[version], part);
     reading.catch(() => this.#sounds.delete(key));
     this.#sounds.set(key, reading);
     dropOldest(this.#sounds, MOST_KEPT_PARTS);
