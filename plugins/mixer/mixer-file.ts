@@ -3,6 +3,7 @@ import { z } from "zod";
 const FIRST_READ_BYTES = 256 * 1024;
 const MOST_INDEX_BYTES = 8 * 1024 * 1024;
 const INDEX_LENGTH_BYTES = 4;
+const READ_TIMEOUTS_MS = [8_000, 30_000];
 const LOUDEST_STEP = 255;
 const MIXER_FILE_NAME = /^\w[\w.-]*\.mixer$/u;
 
@@ -92,16 +93,17 @@ export function mixerFileUrl(threadId: string, file: string): string {
   return `/api/v1/threads/${encodeURIComponent(threadId)}/thread-storage/files/${encodeURIComponent(file)}`;
 }
 
-async function readBytes(
+async function readBytesOnce(
   url: string,
   start: number,
   length: number,
-  signal: AbortSignal,
+  timeoutMs: number,
 ): Promise<ArrayBuffer> {
   const end = start + length;
   const response = await fetch(url, {
     credentials: "same-origin",
-    signal,
+    cache: "no-store",
+    signal: AbortSignal.timeout(timeoutMs),
     headers: { Range: `bytes=${start}-${end - 1}` },
   });
   if (!response.ok) {
@@ -111,6 +113,22 @@ async function readBytes(
   return response.status === 206 ? bytes : bytes.slice(start, end);
 }
 
+async function readBytes(
+  url: string,
+  start: number,
+  length: number,
+): Promise<ArrayBuffer> {
+  let problem: unknown;
+  for (const timeoutMs of READ_TIMEOUTS_MS) {
+    try {
+      return await readBytesOnce(url, start, length, timeoutMs);
+    } catch (error) {
+      problem = error;
+    }
+  }
+  throw problem;
+}
+
 function decibelsOf(levels: string, quietest: number): Float32Array {
   return Float32Array.from(
     atob(levels),
@@ -118,15 +136,15 @@ function decibelsOf(levels: string, quietest: number): Float32Array {
   );
 }
 
-export async function openMix(url: string, signal: AbortSignal): Promise<Mix> {
-  const first = await readBytes(url, 0, FIRST_READ_BYTES, signal);
+export async function openMix(url: string): Promise<Mix> {
+  const first = await readBytes(url, 0, FIRST_READ_BYTES);
   const length = new DataView(first).getUint32(0, true);
   if (length > MOST_INDEX_BYTES) throw new Error("This isn't a mixer file.");
   const soundsStart = INDEX_LENGTH_BYTES + length;
   const head =
     soundsStart <= first.byteLength
       ? first.slice(INDEX_LENGTH_BYTES, soundsStart)
-      : await readBytes(url, INDEX_LENGTH_BYTES, length, signal);
+      : await readBytes(url, INDEX_LENGTH_BYTES, length);
   const index = indexSchema.parse(JSON.parse(new TextDecoder().decode(head)));
   const secondsPerBeat = 60 / index.tempo;
   const secondsPerBar = secondsPerBeat * index.beats_per_bar;
@@ -159,7 +177,6 @@ export async function readPart(
   mix: Mix,
   version: Version,
   part: number,
-  signal: AbortSignal,
 ): Promise<(ArrayBuffer | null)[]> {
   const ranges = version.strips.map((strip) => strip.parts[part] ?? null);
   const sounding = ranges.filter((range) => range !== null);
@@ -170,7 +187,6 @@ export async function readPart(
     mix.url,
     mix.soundsStart + start,
     end - start,
-    signal,
   );
   return ranges.map((range) =>
     range === null

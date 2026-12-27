@@ -12,10 +12,7 @@ beforeEach(async () => {
   vi.resetModules();
   played = playIntoTestAudio();
   serve(mixerFile());
-  const mix = await openMix(
-    mixerFileUrl(THREAD_ID, FILE),
-    new AbortController().signal,
-  );
+  const mix = await openMix(mixerFileUrl(THREAD_ID, FILE));
   const { Player: FreshPlayer } = await import("./player");
   player = new FreshPlayer(mix, [{}, {}]);
 });
@@ -120,5 +117,36 @@ describe("playing", () => {
     player.play();
     await pass(1);
     expect(player.getState()).toMatchObject({ playing: true, failed: false });
+  });
+
+  it("reads a sound again after it arrived broken", async () => {
+    const answer = serve(mixerFile());
+    answer.mockResolvedValueOnce(new Response("", { status: 206 }));
+    player.play();
+    await pass(1);
+    expect(player.getState()).toMatchObject({ playing: false, failed: true });
+    player.play();
+    await pass(1);
+    expect(player.getState()).toMatchObject({ playing: true, failed: false });
+  });
+
+  it("opens new audio when play finds the old one asleep", async () => {
+    const Awake = AudioContext;
+    vi.stubGlobal(
+      "AudioContext",
+      class extends Awake {
+        override resume(): Promise<void> {
+          return new Promise(() => {});
+        }
+      },
+    );
+    player.play();
+    await pass(4);
+    expect(player.getState()).toMatchObject({ playing: false, failed: true });
+    vi.stubGlobal("AudioContext", Awake);
+    player.play();
+    await pass(1);
+    expect(player.getState()).toMatchObject({ playing: true, failed: false });
+    expect(player.position()).toBeGreaterThan(0.5);
   });
 });

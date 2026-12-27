@@ -2,7 +2,6 @@ import { fadersOf, levelsOf, type VersionLevels } from "./levels";
 import { mixerFileUrl, openMix } from "./mixer-file";
 import { dropOldest, Player } from "./player";
 
-const OPEN_TIMEOUT_MS = 30_000;
 const SAVE_AFTER_MS = 400;
 const MOST_PLAYERS = 8;
 
@@ -37,7 +36,7 @@ export function playerFor(
   const kept = players.get(url);
   if (kept !== undefined) return kept;
   const opening = Promise.all([
-    openMix(url, AbortSignal.timeout(OPEN_TIMEOUT_MS)),
+    openMix(url),
     store.read().catch(() => []),
   ]).then(([mix, levels]) => {
     const player = new Player(mix, fadersOf(mix.versions, levels));
