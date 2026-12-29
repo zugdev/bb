@@ -5,13 +5,24 @@ import {
   experimental_useRpcMutation,
   experimental_useRpcQuery,
   useBbNavigate,
+  useSettings,
   type ExperimentalBadge,
 } from "@get-bb/plugin-sdk/app";
 import { assistantRpcContract } from "./contract.js";
 import { FinancesPanel } from "./finances.js";
 import { formatDay, formatUpcoming, localDay, type Dollar, type FinanceHome, type HabitProgress, type Todo } from "./home.js";
 
+const FINANCES_STORAGE_KEY = "bb.assistant.finances";
+
+function useRememberFinances(): void {
+  const enabled = useSettings().values?.finances;
+  useEffect(() => {
+    if (enabled !== undefined) localStorage.setItem(FINANCES_STORAGE_KEY, String(enabled));
+  }, [enabled]);
+}
+
 function useAssistantBadge(): ExperimentalBadge | null {
+  useRememberFinances();
   const { data } = experimental_useRpcQuery({
     contract: assistantRpcContract,
     method: "assistant.badge",
@@ -502,12 +513,14 @@ export default definePluginApp((app) => {
     experimental_ownTab: true,
     experimental_useBadge: useAssistantBadge,
   });
-  app.slots.navPanel({
-    id: "finances",
-    title: "Finances",
-    icon: "ChartColumn",
-    path: "finances",
-    component: FinancesPanel,
-    experimental_ownTab: true,
-  });
+  if (localStorage.getItem(FINANCES_STORAGE_KEY) === "true") {
+    app.slots.navPanel({
+      id: "finances",
+      title: "Finances",
+      icon: "ChartColumn",
+      path: "finances",
+      component: FinancesPanel,
+      experimental_ownTab: true,
+    });
+  }
 });

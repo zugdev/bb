@@ -1,12 +1,15 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   BUILTIN_PLUGIN_ID_PREFIX,
   BUNDLED_PLUGINS,
+  FORK_PLUGINS_FILENAME,
+  readBundledForkPlugins,
   resolveBuiltinPluginRootPathForModuleDir,
 } from "../../../src/services/plugins/builtin-registry.js";
+import { selectForkPlugins } from "../../../scripts/select-fork-plugins.js";
 import { resolveBundledMarketplaceDirectory } from "../../../src/services/plugin-catalog/bundled-marketplace.js";
 
 const UNPREFIXED_BUNDLED_PLUGIN_IDS = [
@@ -59,6 +62,59 @@ describe("bundled plugin ids", () => {
       .sort();
 
     expect(unprefixed).toEqual(UNPREFIXED_BUNDLED_PLUGIN_IDS);
+  });
+});
+
+describe("fork plugins", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "bb-fork-plugins-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("installs the fork plugins a packaged build lists", async () => {
+    const plugins = [{ name: "home", pluginId: "home", defaultEnabled: false }];
+    await mkdir(join(root, "builtin-plugins"));
+    await writeFile(
+      join(root, "builtin-plugins", FORK_PLUGINS_FILENAME),
+      JSON.stringify(plugins),
+    );
+
+    expect(readBundledForkPlugins(root)).toEqual([
+      { ...plugins[0], autoInstall: true },
+    ]);
+  });
+
+  it("adds nothing to a build without a fork plugin list", async () => {
+    expect(readBundledForkPlugins(root)).toEqual([]);
+    await mkdir(join(root, "builtin-plugins"));
+    expect(readBundledForkPlugins(root)).toEqual([]);
+  });
+
+  it("selects plugins that can be prepared and don't clash with bb's own", async () => {
+    const repositoryRoot = resolve(import.meta.dirname, "../../../../..");
+    const selected = await selectForkPlugins(repositoryRoot);
+    const names = new Set(BUNDLED_PLUGINS.map((plugin) => plugin.name));
+    const ids = new Set(BUNDLED_PLUGINS.map((plugin) => plugin.pluginId));
+
+    expect(selected.length).toBeGreaterThan(0);
+    for (const { name, pluginId } of selected) {
+      expect(names).not.toContain(name);
+      expect(ids).not.toContain(pluginId);
+      const manifest = JSON.parse(
+        await readFile(
+          join(repositoryRoot, "plugins", name, "package.json"),
+          "utf8",
+        ),
+      );
+      expect(manifest.scripts["prepare:bundled"]).toBe(
+        "bb-plugin-build prepare-bundled",
+      );
+    }
   });
 });
 

@@ -1,7 +1,8 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RETIRED_PLUGIN_SUCCESSORS } from "@bb/domain";
+import { z } from "zod";
 
 export interface BundledPluginDefinition {
   name: string;
@@ -21,6 +22,8 @@ interface ResolveBuiltinPluginRootPathArgs {
 }
 
 export const BUILTIN_PLUGINS_DIRECTORY_NAME = "builtin-plugins";
+
+const PREPARED_PLUGINS_DIRECTORY = "../../../packages/bundled-plugins/dist";
 
 export const BUILTIN_PLUGIN_ID_PREFIX = "bb--";
 
@@ -313,9 +316,41 @@ export const OFFICIAL_PLUGINS = [
   autoInstall: false,
 }));
 
+export const FORK_PLUGINS_FILENAME = "fork-plugins.json";
+
+const bundledForkPluginsSchema = z.array(
+  z.object({
+    name: z.string().min(1),
+    pluginId: z.string().min(1),
+    defaultEnabled: z.boolean(),
+  }),
+);
+
+export type BundledForkPlugin = z.infer<
+  typeof bundledForkPluginsSchema
+>[number];
+
+export function readBundledForkPlugins(
+  moduleDir: string,
+): BundledPluginDefinition[] {
+  const directory = [
+    path.resolve(moduleDir, PREPARED_PLUGINS_DIRECTORY),
+    path.resolve(moduleDir, BUILTIN_PLUGINS_DIRECTORY_NAME),
+  ].find(existsSync);
+  if (directory === undefined) return [];
+  const manifestPath = path.join(directory, FORK_PLUGINS_FILENAME);
+  if (!existsSync(manifestPath)) return [];
+  return bundledForkPluginsSchema
+    .parse(JSON.parse(readFileSync(manifestPath, "utf8")))
+    .map((plugin) => ({ ...plugin, autoInstall: true }));
+}
+
+const builtinPluginsModuleDir = path.dirname(fileURLToPath(import.meta.url));
+
 export const BUNDLED_PLUGINS: readonly BundledPluginDefinition[] = [
   ...BUILTIN_PLUGINS,
   ...OFFICIAL_PLUGINS,
+  ...readBundledForkPlugins(builtinPluginsModuleDir),
 ];
 
 export interface RetiredBundledPlugin {
@@ -339,8 +374,6 @@ export const RETIRED_BUNDLED_PLUGINS: readonly RetiredBundledPlugin[] =
     }),
   );
 
-const builtinPluginsModuleDir = path.dirname(fileURLToPath(import.meta.url));
-
 export function builtinPluginSource(name: string): string {
   return `builtin:${name}`;
 }
@@ -350,7 +383,7 @@ export function resolveBuiltinPluginRootPathForModuleDir(
 ): string {
   const preparedCandidate = path.resolve(
     args.moduleDir,
-    "../../../packages/bundled-plugins/dist",
+    PREPARED_PLUGINS_DIRECTORY,
     args.name,
   );
   if (existsSync(preparedCandidate)) return preparedCandidate;

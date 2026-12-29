@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { installTestPluginRuntime } from "@get-bb/plugin-sdk/testing/app";
+import { normalizeUsageMeasurement } from "./usage-normalization.js";
 import { resetWeekday, UsageReadout, weeklyReadings } from "./usage-readout.js";
 import type { ProviderUsage, UsageProvider } from "./usage-schema.js";
 
@@ -44,6 +45,34 @@ function windows(fiveHour: number, weekly: number): ProviderUsage {
   };
 }
 
+function antigravityUsage(claude: number, gemini: number): ProviderUsage {
+  return normalizeUsageMeasurement({
+    usage: {
+      status: "ok",
+      accountEmail: null,
+      planLabel: null,
+      windows: [
+        {
+          label: "Claude and GPT models: Weekly Limit",
+          kind: "weekly",
+          model: "claude and GPT",
+          usedPercent: claude,
+          resetsAt: null,
+          cost: null,
+        },
+        {
+          label: "Gemini Models: Weekly Limit",
+          kind: "weekly",
+          model: "gemini",
+          usedPercent: gemini,
+          resetsAt: null,
+          cost: null,
+        },
+      ],
+    },
+  }).usage;
+}
+
 function machine(providers: UsageProvider[]) {
   return {
     id: "host-1",
@@ -58,25 +87,7 @@ describe("weeklyReadings", () => {
   it("reads the Claude, Codex and Antigravity Gemini weekly windows in that order", () => {
     const readings = weeklyReadings(
       machine([
-        provider("acp-antigravity", {
-          status: "ok",
-          accountEmail: null,
-          planLabel: null,
-          windows: [
-            {
-              label: "Claude and GPT models: Weekly Limit",
-              usedPercent: 90,
-              resetsAt: null,
-              cost: null,
-            },
-            {
-              label: "Gemini Models: Weekly Limit",
-              usedPercent: 12,
-              resetsAt: null,
-              cost: null,
-            },
-          ],
-        }),
+        provider("acp-antigravity", antigravityUsage(90, 12)),
         provider("codex", windows(5, 17.4)),
         provider("opencode", windows(1, 50)),
         provider("claude-code", windows(80, 42)),
