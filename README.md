@@ -22,6 +22,10 @@ or hand off to another agent.
   <img alt="bb desktop app showing a code review thread, dispatch panel, and task board" src="assets/app-screenshot.png" width="800">
 </p>
 
+## Run your own fork
+
+This is a personal fork of [get-bb/bb](https://github.com/get-bb/bb). To get your own copy on Windows with this fork's plugins included, follow [docs/fork-install.md](docs/fork-install.md) (in Portuguese).
+
 ## Use bb
 
 ### Download the desktop app
