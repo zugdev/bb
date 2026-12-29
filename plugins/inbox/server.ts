@@ -5,10 +5,16 @@ import {
   type PluginCliResult,
 } from "@get-bb/plugin-sdk";
 import {
+  createOtherServerThread,
+  readOtherServerExecution,
+  readOtherServerProjects,
+} from "./other-server-execution";
+import {
   markOtherServerThreadRead,
   readOtherServerTimeline,
   readOtherServerTurnItems,
   sendToOtherServerThread,
+  setOtherServerThreadArchived,
 } from "./other-server-thread";
 import {
   MAX_TIMELINE_PAGES,
@@ -18,18 +24,60 @@ import {
 } from "./other-servers-contract";
 import { parseOtherServers, readOtherServerThreads } from "./other-servers";
 
+const SERVER_POSITIONAL = {
+  name: "server",
+  description: "The server's name in the otherServers setting",
+  required: true,
+} as const;
+
 const REMOTE_THREAD_POSITIONALS = [
-  {
-    name: "server",
-    description: "The server's name in the otherServers setting",
-    required: true,
-  },
+  SERVER_POSITIONAL,
   {
     name: "thread",
     description: "The thread's id on that server",
     required: true,
   },
 ] as const;
+
+const PROJECT_POSITIONAL = {
+  name: "project",
+  description: "The project's id from other-server-projects",
+  required: true,
+} as const;
+
+const MESSAGE_POSITIONAL = {
+  name: "message",
+  description: "The message to send",
+  required: true,
+} as const;
+
+const JSON_OPTION = {
+  type: "boolean",
+  description: "Emit machine-readable JSON",
+} as const;
+
+const PROVIDER_OPTION = {
+  type: "string",
+  description: "A provider's id from other-server-models",
+} as const;
+
+const MODEL_OPTIONS = {
+  model: {
+    type: "string",
+    description: "A model's id from other-server-models",
+  },
+  reasoning: {
+    type: "string",
+    description: "One of that model's reasoning levels",
+  },
+} as const;
+
+const modelChoice = (options: { model?: string; reasoning?: string }) => ({
+  ...(options.model === undefined ? {} : { model: options.model }),
+  ...(options.reasoning === undefined
+    ? {}
+    : { reasoningLevel: options.reasoning }),
+});
 
 function formatTimelineItem(item: OtherServerTimelineItem): string {
   switch (item.kind) {
@@ -55,7 +103,7 @@ export default function inbox(bb: BbPluginApi) {
       type: "string",
       label: "Other bb servers",
       description:
-        "Show the open threads of other bb servers in the Inbox sidebar. Write one server per line as Name | https://address. Add | field=value to show only the threads whose field contains that value, such as | projectId=proj_abc.",
+        "Show the threads of other bb servers in the Inbox sidebar. Write one server per line as Name | https://address. Add | field=value to show only the threads whose field contains that value, such as | projectId=proj_abc.",
       experimental_multiline: true,
       default: "",
     },
@@ -75,8 +123,20 @@ export default function inbox(bb: BbPluginApi) {
   bb.rpc.register(otherServersContract, {
     otherServerNames: async () =>
       (await otherServers()).map((server) => server.name),
-    otherServerThreads: async ({ server }) =>
-      readOtherServerThreads(await findServer(server)),
+    otherServerThreads: async ({ server, archived }) =>
+      readOtherServerThreads(await findServer(server), archived),
+    otherServerProjects: async ({ server }) =>
+      readOtherServerProjects(await findServer(server)),
+    otherServerExecution: async ({ server, target }) =>
+      readOtherServerExecution(await findServer(server), target),
+    createOtherServerThread: async ({ server, ...thread }) => {
+      const result = await createOtherServerThread(
+        await findServer(server),
+        thread,
+      );
+      refreshThreadLists();
+      return result;
+    },
     otherServerTimeline: async ({ server, threadId, pageCount }) =>
       readOtherServerTimeline(await findServer(server), threadId, pageCount),
     otherServerTurnItems: async ({ server, threadId, turn }) =>
@@ -97,6 +157,15 @@ export default function inbox(bb: BbPluginApi) {
       refreshThreadLists();
       return result;
     },
+    setOtherServerThreadArchived: async ({ server, threadId, archived }) => {
+      const result = await setOtherServerThreadArchived(
+        await findServer(server),
+        threadId,
+        archived,
+      );
+      bb.rpc.experimental_invalidateAll();
+      return result;
+    },
   });
 
   bb.cli.register(
@@ -109,16 +178,20 @@ export default function inbox(bb: BbPluginApi) {
           description:
             "Reads every server in the Inbox plugin's otherServers setting. Each line has the server, status, title and URL of a thread, separated by tabs.",
           options: {
-            json: {
+            archived: {
               type: "boolean",
-              description: "Emit machine-readable JSON",
+              description: "List the archived threads instead",
             },
+            json: JSON_OPTION,
           },
           async run(input) {
             const results = await Promise.all(
               (await otherServers()).map(async (server) => ({
                 server: server.name,
-                ...(await readOtherServerThreads(server)),
+                ...(await readOtherServerThreads(
+                  server,
+                  input.options.archived === true,
+                )),
               })),
             );
             const failures = results.filter((result) => result.error !== null);
@@ -152,10 +225,7 @@ export default function inbox(bb: BbPluginApi) {
               max: MAX_TIMELINE_PAGES,
               default: 1,
             },
-            json: {
-              type: "boolean",
-              description: "Emit machine-readable JSON",
-            },
+            json: JSON_OPTION,
           },
           async run({ positionals, options }) {
             const { error, timeline } = await readOtherServerTimeline(
@@ -180,19 +250,13 @@ export default function inbox(bb: BbPluginApi) {
           summary: "Send a message to a thread on another bb server",
           description:
             "A message to a running thread waits until its turn ends, unless --steer is given.",
-          positionals: [
-            ...REMOTE_THREAD_POSITIONALS,
-            {
-              name: "message",
-              description: "The message to send",
-              required: true,
-            },
-          ],
+          positionals: [...REMOTE_THREAD_POSITIONALS, MESSAGE_POSITIONAL],
           options: {
             steer: {
               type: "boolean",
               description: "Send into the running turn",
             },
+            ...MODEL_OPTIONS,
           },
           async run({ positionals, options }) {
             const { error } = await sendToOtherServerThread(
@@ -201,11 +265,119 @@ export default function inbox(bb: BbPluginApi) {
                 threadId: positionals.thread,
                 text: positionals.message,
                 mode: options.steer ? "steer-if-active" : "queue-if-active",
+                ...modelChoice(options),
               },
             );
             if (error !== null) return failedCommand(error);
             refreshThreadLists();
             return { exitCode: 0, stdout: "Sent" };
+          },
+        }),
+        "other-server-archive": cliCommand({
+          summary: "Archive a thread on another bb server",
+          description:
+            "Archives the thread and the threads it started. --undo brings the thread back.",
+          positionals: REMOTE_THREAD_POSITIONALS,
+          options: {
+            undo: { type: "boolean", description: "Unarchive the thread" },
+          },
+          async run({ positionals, options }) {
+            const archived = options.undo !== true;
+            const { error } = await setOtherServerThreadArchived(
+              await findServer(positionals.server),
+              positionals.thread,
+              archived,
+            );
+            if (error !== null) return failedCommand(error);
+            bb.rpc.experimental_invalidateAll();
+            return {
+              exitCode: 0,
+              stdout: archived ? "Archived" : "Unarchived",
+            };
+          },
+        }),
+        "other-server-projects": cliCommand({
+          summary: "List the projects of another bb server",
+          description:
+            "Each line has a project's id and name, separated by a tab.",
+          positionals: [SERVER_POSITIONAL],
+          options: { json: JSON_OPTION },
+          async run({ positionals, options }) {
+            const { error, projects } = await readOtherServerProjects(
+              await findServer(positionals.server),
+            );
+            if (error !== null) return failedCommand(error);
+            return {
+              exitCode: 0,
+              stdout: options.json
+                ? JSON.stringify(projects)
+                : projects.map(({ id, name }) => `${id}\t${name}`).join("\n"),
+            };
+          },
+        }),
+        "other-server-models": cliCommand({
+          summary: "List the models a project on another bb server can use",
+          description:
+            "Prints the providers, then a line per model with its id and reasoning levels. * marks what a new thread uses by default.",
+          positionals: [SERVER_POSITIONAL, PROJECT_POSITIONAL],
+          options: { provider: PROVIDER_OPTION, json: JSON_OPTION },
+          async run({ positionals, options }) {
+            const { error, execution } = await readOtherServerExecution(
+              await findServer(positionals.server),
+              {
+                kind: "project",
+                projectId: positionals.project,
+                providerId: options.provider ?? null,
+              },
+            );
+            if (execution === null) return failedCommand(error ?? "No answer");
+            const mark = (isDefault: boolean) => (isDefault ? "* " : "  ");
+            return {
+              exitCode: 0,
+              stdout: options.json
+                ? JSON.stringify(execution)
+                : [
+                    "Providers",
+                    ...execution.providers.map(
+                      ({ id }) => mark(id === execution.providerId) + id,
+                    ),
+                    "Models",
+                    ...execution.models.map(
+                      ({ id, reasoningLevels }) =>
+                        `${mark(id === execution.model)}${id}\t${reasoningLevels.map((level) => level.id).join(",")}`,
+                    ),
+                  ].join("\n"),
+              ...(execution.modelError === null
+                ? {}
+                : { stderr: execution.modelError }),
+            };
+          },
+        }),
+        "other-server-new": cliCommand({
+          summary: "Start a thread on another bb server",
+          description:
+            "Prints the new thread's id. That server picks the machine and branch, and the model unless --model is given.",
+          positionals: [
+            SERVER_POSITIONAL,
+            PROJECT_POSITIONAL,
+            MESSAGE_POSITIONAL,
+          ],
+          options: { provider: PROVIDER_OPTION, ...MODEL_OPTIONS },
+          async run({ positionals, options }) {
+            const { error, threadId } = await createOtherServerThread(
+              await findServer(positionals.server),
+              {
+                projectId: positionals.project,
+                text: positionals.message,
+                ...(options.provider === undefined
+                  ? {}
+                  : { providerId: options.provider }),
+                ...modelChoice(options),
+              },
+            );
+            if (threadId === null) return failedCommand(error ?? "No answer");
+            refreshThreadLists();
+            return { exitCode: 0, stdout: threadId };
           },
         }),
       },

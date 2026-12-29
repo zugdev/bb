@@ -13,6 +13,7 @@ const remoteThread = {
   runtime: { displayStatus: "active" },
   lastReadAt: 50,
   latestAttentionAt: 100,
+  archivedAt: null,
   queuedMessageCount: 2,
 };
 
@@ -97,6 +98,7 @@ describe("other server timeline", () => {
         isRunning: true,
         isUnread: true,
         isWaitingForAnswer: true,
+        isArchived: false,
         queuedMessageCount: 2,
         hasEarlierItems: false,
         items: [],
@@ -269,6 +271,8 @@ describe("other server writes", () => {
         ...THREAD,
         text: "Ship it",
         mode: "steer-if-active",
+        model: "large",
+        reasoningLevel: "high",
       }),
     ).toEqual({ error: null });
     expect(requests).toEqual([
@@ -278,7 +282,30 @@ describe("other server writes", () => {
         body: {
           input: [{ type: "text", text: "Ship it", mentions: [] }],
           mode: "steer-if-active",
+          model: "large",
+          reasoningLevel: "high",
         },
+      },
+    ]);
+  });
+
+  it.each([
+    [true, "archive-all"],
+    [false, "unarchive"],
+  ])("sets archived to %s", async (archived, route) => {
+    const requests = serve(() => ({ ok: true }));
+    const harness = await loadInbox();
+    expect(
+      await harness.callRpc("setOtherServerThreadArchived", {
+        ...THREAD,
+        archived,
+      }),
+    ).toEqual({ error: null });
+    expect(requests).toEqual([
+      {
+        method: "POST",
+        url: new URL(`${WORK_THREADS}/thr_1/${route}`),
+        body: null,
       },
     ]);
   });

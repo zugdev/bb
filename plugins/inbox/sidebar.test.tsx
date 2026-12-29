@@ -1,14 +1,24 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OtherServerThreads } from "./other-servers-contract";
+import type {
+  OtherServerThread,
+  OtherServerThreads,
+} from "./other-servers-contract";
 
 const app = await loadPluginApp(() => import("./app"));
 
 function renderSidebar(
   threadsByServer: Record<string, Partial<OtherServerThreads>>,
+  archivedThreads: OtherServerThread[] = [],
 ) {
   const onNavigate = vi.fn();
   const view = renderSlot(
@@ -24,23 +34,30 @@ function renderSidebar(
       pluginId: "inbox",
       rpc: {
         otherServerNames: () => Object.keys(threadsByServer),
-        otherServerThreads: (input) => ({
-          error: null,
-          readAt: 1_000,
-          threads: [],
-          ...threadsByServer[(input as { server: string }).server],
-        }),
+        otherServerThreads: (input) => {
+          const { server, archived } = input as {
+            server: string;
+            archived: boolean;
+          };
+          return {
+            error: null,
+            readAt: 1_000,
+            threads: archivedThreads,
+            ...(archived ? {} : threadsByServer[server]),
+          };
+        },
+        setOtherServerThreadArchived: () => ({ error: null }),
       },
     },
   );
   return { view, onNavigate };
 }
 
-const otherThread = (id: string) => ({
+const otherThread = (id: string): OtherServerThread => ({
   id,
   title: `Title ${id}`,
   url: `https://work.example/projects/p/threads/${id}`,
-  arrivedAt: 0,
+  timestamp: 0,
   dot: null,
 });
 
@@ -99,10 +116,61 @@ describe("other server sections", () => {
     cleanup();
 
     const { view } = renderSidebar(servers);
-    const header = await screen.findByRole("button", { name: /^Work/ });
+    const header = await screen.findByRole("button", { name: "Work" });
     expect(header.getAttribute("aria-expanded")).toBe("false");
     expect(view.rpcCalls.map((call) => call.method)).toEqual([
       "otherServerNames",
     ]);
+  });
+
+  it("starts a thread on that server", async () => {
+    const { view } = renderSidebar({ Work: {} });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "New thread on Work" }),
+    );
+    expect(view.navigateCalls).toMatchObject([
+      { path: "other-server", options: { subPath: "new/Work" } },
+    ]);
+  });
+
+  it("reads archived threads only once they are opened", async () => {
+    const { view } = renderSidebar({ Work: { threads: [otherThread("a")] } }, [
+      otherThread("old"),
+    ]);
+    const archivedReads = () =>
+      view.rpcCalls.filter(
+        ({ method, input }) =>
+          method === "otherServerThreads" &&
+          (input as { archived: boolean }).archived,
+      );
+    await screen.findByText("Title a");
+    expect(archivedReads()).toHaveLength(0);
+    const work = within(screen.getByRole("region", { name: "Work" }));
+    fireEvent.click(work.getByRole("button", { name: "Archived" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Unarchive Title old" }),
+    );
+    await waitFor(() =>
+      expect(view.rpcCalls.at(-1)).toMatchObject({
+        method: "setOtherServerThreadArchived",
+        input: { server: "Work", threadId: "old", archived: false },
+      }),
+    );
+  });
+
+  it("takes an archived thread off the list at once", async () => {
+    const { view } = renderSidebar({
+      Work: { threads: [otherThread("a"), otherThread("b")] },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Archive Title a" }),
+    );
+    await waitFor(() => expect(screen.queryByText("Title a")).toBeNull());
+    screen.getByText("Title b");
+    expect(
+      view.rpcCalls.find(
+        ({ method }) => method === "setOtherServerThreadArchived",
+      )?.input,
+    ).toEqual({ server: "Work", threadId: "a", archived: true });
   });
 });

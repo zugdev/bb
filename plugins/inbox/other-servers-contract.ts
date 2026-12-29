@@ -5,7 +5,7 @@ const otherServerThreadSchema = z.object({
   id: z.string(),
   title: z.string(),
   url: z.string(),
-  arrivedAt: z.number(),
+  timestamp: z.number(),
   dot: z.enum(["working", "done", "waiting", "failed"]).nullable(),
 });
 
@@ -60,16 +60,61 @@ const otherServerTimelineSchema = z.object({
   isRunning: z.boolean(),
   isUnread: z.boolean(),
   isWaitingForAnswer: z.boolean(),
+  isArchived: z.boolean(),
   queuedMessageCount: z.number(),
   hasEarlierItems: z.boolean(),
   items: z.array(otherServerTimelineItemSchema),
+});
+
+const modelChoiceSchema = z.object({
+  model: z.string().optional(),
+  reasoningLevel: z.string().optional(),
 });
 
 const otherServerMessageSchema = remoteThreadInputSchema.extend({
   text: z.string().min(1),
   mode: z.enum(["queue-if-active", "steer-if-active"]),
   sendAt: z.number().optional(),
+  ...modelChoiceSchema.shape,
 });
+
+const otherServerNewThreadSchema = z
+  .object({
+    server: z.string(),
+    projectId: z.string().min(1),
+    text: z.string().min(1),
+    sendAt: z.number().optional(),
+    providerId: z.string().optional(),
+    ...modelChoiceSchema.shape,
+  })
+  .strict();
+
+const executionTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("thread"), threadId: z.string().min(1) }),
+  z.object({
+    kind: z.literal("project"),
+    projectId: z.string().min(1),
+    providerId: z.string().nullable(),
+  }),
+]);
+
+const otherServerModelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  reasoningLevels: z.array(z.object({ id: z.string(), label: z.string() })),
+  defaultReasoningLevel: z.string().nullable(),
+});
+
+const otherServerExecutionSchema = z.object({
+  providers: z.array(z.object({ id: z.string(), name: z.string() })),
+  providerId: z.string().nullable(),
+  model: z.string().nullable(),
+  reasoningLevel: z.string().nullable(),
+  models: z.array(otherServerModelSchema),
+  modelError: z.string().nullable(),
+});
+
+const otherServerProjectSchema = z.object({ id: z.string(), name: z.string() });
 
 const failureSchema = z.object({ error: z.string().nullable() });
 
@@ -88,13 +133,39 @@ export type OtherServerMessage = Omit<
   z.infer<typeof otherServerMessageSchema>,
   "server"
 >;
+export type OtherServerNewThread = Omit<
+  z.infer<typeof otherServerNewThreadSchema>,
+  "server"
+>;
+export type OtherServerExecutionTarget = z.infer<typeof executionTargetSchema>;
+export type OtherServerModel = z.infer<typeof otherServerModelSchema>;
+export type OtherServerExecution = z.infer<typeof otherServerExecutionSchema>;
+export type OtherServerProject = z.infer<typeof otherServerProjectSchema>;
 
 export const otherServersContract = defineRpcContract({
   otherServerNames: { input: z.null(), output: z.array(z.string()) },
   otherServerThreads: {
-    input: z.object({ server: z.string() }).strict(),
+    input: z.object({ server: z.string(), archived: z.boolean() }).strict(),
     output: otherServerThreadsSchema,
-    tags: () => [OTHER_SERVER_THREADS_TAG],
+    tags: ({ archived }) => (archived ? [] : [OTHER_SERVER_THREADS_TAG]),
+  },
+  otherServerProjects: {
+    input: z.object({ server: z.string() }).strict(),
+    output: failureSchema.extend({
+      projects: z.array(otherServerProjectSchema),
+    }),
+  },
+  otherServerExecution: {
+    input: z
+      .object({ server: z.string(), target: executionTargetSchema })
+      .strict(),
+    output: failureSchema.extend({
+      execution: otherServerExecutionSchema.nullable(),
+    }),
+  },
+  createOtherServerThread: {
+    input: otherServerNewThreadSchema,
+    output: failureSchema.extend({ threadId: z.string().nullable() }),
   },
   otherServerTimeline: {
     input: remoteThreadInputSchema.extend({
@@ -116,6 +187,10 @@ export const otherServersContract = defineRpcContract({
   },
   markOtherServerThreadRead: {
     input: remoteThreadInputSchema,
+    output: failureSchema,
+  },
+  setOtherServerThreadArchived: {
+    input: remoteThreadInputSchema.extend({ archived: z.boolean() }),
     output: failureSchema,
   },
 });

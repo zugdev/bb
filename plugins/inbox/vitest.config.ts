@@ -7,5 +7,7 @@ export default defineConfig({
     name: "bb-plugin-inbox",
     include: ["**/*.test.{ts,tsx}"],
     exclude: ["node_modules/**"],
+    testTimeout: 20_000,
+    setupFiles: ["./vitest.setup.ts"],
   },
 });

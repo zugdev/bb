@@ -1,17 +1,29 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
-  experimental_FollowUpComposer as FollowUpComposer,
   experimental_Icon as Icon,
   experimental_useRpcMutation,
   experimental_useRpcQuery,
   Markdown,
   useBbNavigate,
-  type FollowUpRequest,
   type PluginNavPanelProps,
 } from "@get-bb/plugin-sdk/app";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { Button } from "@/components/ui/button";
+import {
+  ModelPickers,
+  modelChoiceInput,
+  OtherServerComposer,
+  useOtherServerExecution,
+  type ModelChoice,
+  type OtherServerDraft,
+} from "./other-server-composer";
+import { OtherServerNewThread } from "./other-server-new-thread";
+import {
+  NEW_THREAD_ID,
+  parseOtherServerSubPath,
+  type RemoteThread,
+} from "./other-server-route";
 import {
   MAX_TIMELINE_PAGES,
   otherServersContract,
@@ -20,22 +32,8 @@ import {
   type OtherServerTurn,
 } from "./other-servers-contract";
 
-export const OTHER_SERVER_PANEL_PATH = "other-server";
 const RUNNING_REFRESH_MS = 5_000;
 const IDLE_REFRESH_MS = 20_000;
-
-interface RemoteThread {
-  server: string;
-  threadId: string;
-}
-
-export const otherServerSubPath = ({ server, threadId }: RemoteThread) =>
-  `${threadId}/${server}`;
-
-export function parseOtherServerSubPath(subPath: string): RemoteThread {
-  const [threadId = "", ...server] = subPath.split("/").map(decodeURIComponent);
-  return { threadId, server: server.join("/") };
-}
 
 export function useRefetchWhileVisible(
   refetch: () => Promise<void>,
@@ -51,15 +49,57 @@ export function useRefetchWhileVisible(
   }, [enabled, intervalMs, refetch]);
 }
 
+export function useSetArchived() {
+  const { mutate, isPending } = experimental_useRpcMutation({
+    contract: otherServersContract,
+    method: "setOtherServerThreadArchived",
+    optimistic: ({ server, threadId, archived }, cache) =>
+      cache.update(
+        "otherServerThreads",
+        { server, archived: !archived },
+        (current) => ({
+          ...current,
+          threads: current.threads.filter(({ id }) => id !== threadId),
+        }),
+      ),
+  });
+  const setArchived = async (thread: RemoteThread, archived: boolean) => {
+    try {
+      const { error } = await mutate({ ...thread, archived });
+      if (error !== null) throw new Error(error);
+    } catch (error) {
+      const action = archived ? "archive" : "unarchive";
+      toast.error(`Couldn't ${action} on ${thread.server}`, {
+        description: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    if (archived) {
+      toast("Thread archived", {
+        action: {
+          label: "Undo",
+          onClick: () => void setArchived(thread, false),
+        },
+      });
+    }
+  };
+  return { setArchived, isPending };
+}
+
 const useTimeline = (thread: RemoteThread, pageCount: number) =>
   experimental_useRpcQuery({
     contract: otherServersContract,
     method: "otherServerTimeline",
     input: { ...thread, pageCount },
+    enabled: thread.threadId !== NEW_THREAD_ID,
   });
 
 export function useOtherServerPageTitle({ subPath }: PluginNavPanelProps) {
-  const { data } = useTimeline(parseOtherServerSubPath(subPath), 1);
+  const thread = parseOtherServerSubPath(subPath);
+  const { data } = useTimeline(thread, 1);
+  if (thread.threadId === NEW_THREAD_ID) {
+    return { title: `New thread on ${thread.server}` };
+  }
   const title = data?.timeline?.title;
   return title === undefined ? null : { title };
 }
@@ -68,28 +108,58 @@ export function OtherServerHeader({ subPath }: PluginNavPanelProps) {
   const thread = parseOtherServerSubPath(subPath);
   const navigate = useBbNavigate();
   const { data } = useTimeline(thread, 1);
-  const url = data?.timeline?.url;
-  return url === undefined ? null : (
+  const { setArchived, isPending } = useSetArchived();
+  const timeline = data?.timeline ?? null;
+  if (timeline === null) return null;
+  const { url, isArchived } = timeline;
+  return (
+    <>
+      <HeaderButton
+        icon={isArchived ? "ArchiveRestore" : "Archive"}
+        label={isArchived ? "Unarchive" : "Archive"}
+        disabled={isPending}
+        onClick={() => void setArchived(thread, !isArchived)}
+      />
+      <HeaderButton
+        icon="ExternalLink"
+        label={`Open on ${thread.server}`}
+        onClick={() => navigate.openUrl(url)}
+      />
+    </>
+  );
+}
+
+function HeaderButton({
+  icon,
+  label,
+  disabled = false,
+  onClick,
+}: {
+  icon: string;
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
     <Button
       variant="ghost"
       size="sm"
-      aria-label={`Open on ${thread.server}`}
-      onClick={() => navigate.openUrl(url)}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
     >
-      <Icon name="ExternalLink" className="size-3.5" />
-      <span className="hidden @min-[40rem]/page-header:inline">
-        Open on {thread.server}
-      </span>
+      <Icon name={icon} className="size-3.5" />
+      <span className="hidden @min-[40rem]/page-header:inline">{label}</span>
     </Button>
   );
 }
 
 export function OtherServerPanel({ subPath }: PluginNavPanelProps) {
-  return (
-    <OtherServerThreadView
-      key={subPath}
-      thread={parseOtherServerSubPath(subPath)}
-    />
+  const thread = parseOtherServerSubPath(subPath);
+  return thread.threadId === NEW_THREAD_ID ? (
+    <OtherServerNewThread key={subPath} server={thread.server} />
+  ) : (
+    <OtherServerThreadView key={subPath} thread={thread} />
   );
 }
 
@@ -99,14 +169,11 @@ function OtherServerThreadView({ thread }: { thread: RemoteThread }) {
   const { data, error, isFetching, refetch } = useTimeline(thread, pageCount);
   const [timeline, setTimeline] = useState(data?.timeline ?? null);
   if (data?.timeline && data.timeline !== timeline) setTimeline(data.timeline);
-  const { mutate: sendMessage } = experimental_useRpcMutation({
-    contract: otherServersContract,
-    method: "sendToOtherServerThread",
-  });
   const { mutate: markRead } = experimental_useRpcMutation({
     contract: otherServersContract,
     method: "markOtherServerThreadRead",
   });
+  const { setArchived, isPending: isArchiving } = useSetArchived();
   const isRunning = timeline?.isRunning ?? false;
   const isUnread = timeline?.isUnread ?? false;
 
@@ -117,31 +184,6 @@ function OtherServerThreadView({ thread }: { thread: RemoteThread }) {
   useEffect(() => {
     if (isUnread) markRead({ server, threadId }).catch(() => {});
   }, [isUnread, markRead, server, threadId]);
-
-  const send = async (request: FollowUpRequest) => {
-    try {
-      if (request.pluginSubmission !== undefined) {
-        throw new Error(`Only a plain message can go to ${server}`);
-      }
-      const { error: failure } = await sendMessage({
-        server,
-        threadId,
-        text: request.input
-          .flatMap((part) => (part.type === "text" ? [part.text] : []))
-          .join("\n\n"),
-        mode: request.mode,
-        ...(request.sendAt === undefined ? {} : { sendAt: request.sendAt }),
-      });
-      if (failure !== null) throw new Error(failure);
-    } catch (sendError) {
-      toast.error(`Couldn't send to ${server}`, {
-        description:
-          sendError instanceof Error ? sendError.message : String(sendError),
-      });
-      throw sendError;
-    }
-    await refetch();
-  };
 
   const failure = data?.error ?? error?.message;
   if (timeline === null) {
@@ -190,19 +232,81 @@ function OtherServerThreadView({ thread }: { thread: RemoteThread }) {
             Waiting to send: {timeline.queuedMessageCount}
           </p>
         ) : null}
-        <FollowUpComposer
-          threadIds={[threadId]}
-          projectId={null}
-          environmentId={null}
-          providerId={null}
-          draftKey={`${OTHER_SERVER_PANEL_PATH}/${otherServerSubPath(thread)}`}
-          placeholder={`Reply on ${server}`}
-          submitLabel={`Send to ${server} (Enter)`}
-          steerable={isRunning}
-          onSubmit={send}
-        />
+        {timeline.isArchived ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border-seam px-4 py-2 text-sm text-muted-foreground">
+            This thread is archived
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isArchiving}
+              onClick={() => void setArchived(thread, false)}
+            >
+              Unarchive to reply
+            </Button>
+          </div>
+        ) : (
+          <ReplyBox thread={thread} isRunning={isRunning} onSent={refetch} />
+        )}
       </div>
     </div>
+  );
+}
+
+function ReplyBox({
+  thread,
+  isRunning,
+  onSent,
+}: {
+  thread: RemoteThread;
+  isRunning: boolean;
+  onSent: () => Promise<void>;
+}) {
+  const { server, threadId } = thread;
+  const { execution, failure } = useOtherServerExecution(server, {
+    kind: "thread",
+    threadId,
+  });
+  const [choice, setChoice] = useState<ModelChoice | null>(null);
+  const { mutate: sendMessage } = experimental_useRpcMutation({
+    contract: otherServersContract,
+    method: "sendToOtherServerThread",
+  });
+  const send = async ({ text, mode, schedule }: OtherServerDraft) => {
+    const { error } = await sendMessage({
+      server,
+      threadId,
+      text,
+      mode,
+      ...schedule,
+      ...modelChoiceInput(choice),
+    });
+    if (error === null) await onSent();
+    return error;
+  };
+  return (
+    <>
+      {failure === null ? null : (
+        <p className="text-sm text-muted-foreground">
+          Couldn't list the models: {failure}
+        </p>
+      )}
+      <OtherServerComposer
+        thread={thread}
+        placeholder={`Reply on ${server}`}
+        submitLabel={`Send to ${server} (Enter)`}
+        steerable={isRunning}
+        executionControls={
+          execution === null ? null : (
+            <ModelPickers
+              execution={execution}
+              choice={choice}
+              onChange={setChoice}
+            />
+          )
+        }
+        onSend={send}
+      />
+    </>
   );
 }
 

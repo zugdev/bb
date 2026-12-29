@@ -36,6 +36,7 @@ const remoteThreadsSchema = z.array(
     hasPendingInteraction: z.boolean(),
     lastReadAt: z.number().nullable(),
     latestAttentionAt: z.number(),
+    archivedAt: z.number().nullable(),
   }),
 );
 
@@ -137,7 +138,7 @@ export async function requestServer(
   signal: AbortSignal,
   init: RequestInit = {},
 ): Promise<Response> {
-  const response = await fetch(`${server.url}/api/v1/threads${path}`, {
+  const response = await fetch(`${server.url}/api/v1${path}`, {
     ...init,
     headers: { accept: "application/json", ...init.headers },
     redirect: "manual",
@@ -157,21 +158,23 @@ export async function requestServer(
 
 async function readThreadPage(
   server: ReachableServer,
+  archived: boolean,
   offset: number,
   signal: AbortSignal,
 ): Promise<RemoteThread[]> {
   const query = new URLSearchParams({
-    archived: "false",
+    archived: String(archived),
     hasParent: "false",
     limit: String(PAGE_SIZE),
     offset: String(offset),
   });
-  const response = await requestServer(server, `?${query}`, signal);
+  const response = await requestServer(server, `/threads?${query}`, signal);
   return remoteThreadsSchema.parse(await response.json());
 }
 
-async function readOpenThreads(
+async function readAllThreads(
   server: ReachableServer,
+  archived: boolean,
 ): Promise<RemoteThread[]> {
   const signal = requestDeadline();
   const threads = new Map<string, RemoteThread>();
@@ -180,12 +183,27 @@ async function readOpenThreads(
   let knownCount: number;
   do {
     knownCount = threads.size;
-    page = await readThreadPage(server, offset, signal);
+    page = await readThreadPage(server, archived, offset, signal);
     for (const thread of page) threads.set(thread.id, thread);
     offset += PAGE_SIZE;
   } while (page.length === PAGE_SIZE && threads.size > knownCount);
   return [...threads.values()];
 }
+
+export const postToServer = (
+  server: ReachableServer,
+  path: string,
+  body?: Record<string, unknown>,
+): Promise<Response> =>
+  requestServer(server, path, requestDeadline(), {
+    method: "POST",
+    ...(body === undefined
+      ? {}
+      : {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+  });
 
 export function describeServerFailure(error: unknown): string {
   if (error instanceof OtherServerError) return error.message;
@@ -218,13 +236,14 @@ function toOtherServerThread(
     id: thread.id,
     title: experimental_threadDisplayTitle(thread),
     url: otherServerThreadUrl(server, thread),
-    arrivedAt: thread.latestAttentionAt,
+    timestamp: thread.archivedAt ?? thread.latestAttentionAt,
     dot: remoteThreadDot(thread),
   };
 }
 
 export async function readOtherServerThreads(
   server: OtherServer,
+  archived: boolean,
 ): Promise<OtherServerThreads> {
   const readAt = Date.now();
   if (server.error !== null) {
@@ -232,13 +251,13 @@ export async function readOtherServerThreads(
   }
   const { filter } = server;
   try {
-    const threads = (await readOpenThreads(server))
+    const threads = (await readAllThreads(server, archived))
       .filter(
         (thread) =>
           filter === null || containsValue(thread[filter.field], filter.value),
       )
       .map((thread) => toOtherServerThread(server, thread))
-      .sort((a, b) => b.arrivedAt - a.arrivedAt);
+      .sort((a, b) => b.timestamp - a.timestamp);
     return { error: null, readAt, threads };
   } catch (error) {
     return { error: describeServerFailure(error), readAt, threads: [] };

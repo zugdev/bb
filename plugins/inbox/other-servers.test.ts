@@ -13,6 +13,7 @@ const remoteThread = (id: string, overrides: Record<string, unknown> = {}) => ({
   hasPendingInteraction: false,
   lastReadAt: 100,
   latestAttentionAt: 100,
+  archivedAt: null,
   ...overrides,
 });
 
@@ -37,9 +38,9 @@ async function loadInbox(otherServers: string) {
   return harness;
 }
 
-async function readThreads(otherServers: string, server = "Work") {
+async function readThreads(otherServers: string, archived = false) {
   const harness = await loadInbox(otherServers);
-  return harness.callRpc("otherServerThreads", { server });
+  return harness.callRpc("otherServerThreads", { server: "Work", archived });
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -111,9 +112,25 @@ describe("other server threads", () => {
       id: "thr_1000",
       title: "thr_1000",
       url: "https://work.example/projects/proj_1/threads/thr_1000",
-      arrivedAt: 1_000,
+      timestamp: 1_000,
       dot: "done",
     });
+  });
+
+  it("lists archived threads by when they were archived", async () => {
+    const requests = serveThreads([
+      remoteThread("old", { archivedAt: 200, latestAttentionAt: 900 }),
+      remoteThread("new", { archivedAt: 300 }),
+    ]);
+    expect(
+      await readThreads("Work | https://work.example", true),
+    ).toMatchObject({
+      threads: [
+        { id: "new", timestamp: 300 },
+        { id: "old", timestamp: 200 },
+      ],
+    });
+    expect(requests[0]?.searchParams.get("archived")).toBe("true");
   });
 
   it("stops when a server ignores the offset", async () => {

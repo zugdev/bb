@@ -12,6 +12,7 @@ import {
   isRunning,
   isUnread,
   otherServerThreadUrl,
+  postToServer,
   requestDeadline,
   requestServer,
   type OtherServer,
@@ -26,6 +27,7 @@ const remoteThreadSchema = z.object({
   runtime: z.object({ displayStatus: z.string() }),
   lastReadAt: z.number().nullable(),
   latestAttentionAt: z.number(),
+  archivedAt: z.number().nullable(),
   queuedMessageCount: z.number().default(0),
 });
 
@@ -100,6 +102,9 @@ const remoteTurnSchema = z.object({
   rows: z.array(remoteRowSchema),
   olderCursor: z.string().nullish(),
 });
+
+export const remoteThreadPath = (threadId: string) =>
+  `/threads/${encodeURIComponent(threadId)}`;
 
 function stepState(status: string | null): OtherServerStep["state"] {
   if (status === "pending") return "running";
@@ -214,7 +219,7 @@ export async function readOtherServerTimeline(
   pageCount: number,
 ): Promise<{ error: string | null; timeline: OtherServerTimeline | null }> {
   if (server.error !== null) return { error: server.error, timeline: null };
-  const threadPath = `/${encodeURIComponent(threadId)}`;
+  const threadPath = remoteThreadPath(threadId);
   const signal = requestDeadline();
   try {
     const [threadResponse, interactionsResponse, { rows, hasEarlierItems }] =
@@ -237,6 +242,7 @@ export async function readOtherServerTimeline(
         isWaitingForAnswer: interactions.some(
           ({ status }) => status === "pending",
         ),
+        isArchived: thread.archivedAt !== null,
         queuedMessageCount: thread.queuedMessageCount,
         hasEarlierItems,
         items: toTimelineItems(rows),
@@ -265,7 +271,7 @@ export async function readOtherServerTurnItems(
     for (;;) {
       const response = await requestServer(
         server,
-        `/${encodeURIComponent(threadId)}/timeline/turn-summary-details?${query}`,
+        `${remoteThreadPath(threadId)}/timeline/turn-summary-details?${query}`,
         signal,
       );
       const page = remoteTurnSchema.parse(await response.json());
@@ -282,17 +288,12 @@ export async function readOtherServerTurnItems(
 async function postToThread(
   server: OtherServer,
   threadId: string,
-  action: "read" | "send",
-  init: RequestInit = {},
+  action: "read" | "send" | "archive-all" | "unarchive",
+  body?: Record<string, unknown>,
 ): Promise<{ error: string | null }> {
   if (server.error !== null) return { error: server.error };
   try {
-    await requestServer(
-      server,
-      `/${encodeURIComponent(threadId)}/${action}`,
-      requestDeadline(),
-      { ...init, method: "POST" },
-    );
+    await postToServer(server, `${remoteThreadPath(threadId)}/${action}`, body);
     return { error: null };
   } catch (error) {
     return { error: describeServerFailure(error) };
@@ -301,18 +302,20 @@ async function postToThread(
 
 export const sendToOtherServerThread = (
   server: OtherServer,
-  { threadId, text, mode, sendAt }: OtherServerMessage,
+  { threadId, text, ...options }: OtherServerMessage,
 ) =>
   postToThread(server, threadId, "send", {
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      input: [{ type: "text", text, mentions: [] }],
-      mode,
-      sendAt,
-    }),
+    input: [{ type: "text", text, mentions: [] }],
+    ...options,
   });
 
 export const markOtherServerThreadRead = (
   server: OtherServer,
   threadId: string,
 ) => postToThread(server, threadId, "read");
+
+export const setOtherServerThreadArchived = (
+  server: OtherServer,
+  threadId: string,
+  archived: boolean,
+) => postToThread(server, threadId, archived ? "archive-all" : "unarchive");
