@@ -2,7 +2,7 @@ name: Fork Windows installer
 
 on:
   push:
-    branches: [main, shareable-fork]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
