@@ -21,9 +21,9 @@ import {
   providerMaintenanceParamsSchema,
   providerInstallationRunParamsSchema,
   providerInstallationStatusParamsSchema,
-  experimental_sessionsListParamsSchema,
-  experimental_sessionsReadParamsSchema,
-} from "@get-bb/plugin-sdk/provider-bridge";
+  sessionsListParamsSchema,
+  sessionsReadParamsSchema,
+} from "@get-bb/plugin/provider-bridge";
 import { z } from "zod";
 import { claudePermissionModeSchema } from "../interactive-contract.js";
 
@@ -181,11 +181,11 @@ const claudeCodeCommandSchema = z.discriminatedUnion("method", [
   }),
   z.object({
     method: z.literal("sessions/list"),
-    params: experimental_sessionsListParamsSchema,
+    params: sessionsListParamsSchema,
   }),
   z.object({
     method: z.literal("sessions/read"),
-    params: experimental_sessionsReadParamsSchema,
+    params: sessionsReadParamsSchema,
   }),
 ]);
 

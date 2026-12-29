@@ -48,13 +48,11 @@ import {
   hosts,
   pendingInteractions,
   projects,
-  terminalSessions,
   threadPurges,
   threadSearchSegments,
   threads,
 } from "../schema.js";
 import { createThreadId } from "../ids.js";
-import { NON_TERMINAL_SESSION_STATUSES } from "./terminal-sessions.js";
 import { createOrderKeyBetween } from "./order-keys.js";
 import { insertThreadPluginMetadata } from "./thread-plugin-metadata.js";
 
@@ -152,7 +150,7 @@ interface UpsertThreadSearchSegmentArgs extends UpsertThreadSearchSegmentInput {
 
 interface ListThreadSearchMatchRowsArgs {
   limitPerGroup: number;
-  tokenMatchQueries: readonly string[];
+  tokens: readonly string[];
 }
 
 interface ThreadSearchMatchRow {
@@ -464,6 +462,24 @@ const prepareGetThread = (db: DbQueryConnection) =>
     .from(threads)
     .where(eq(threads.id, placeholder("id")))
     .prepare();
+
+export function stampThreadLastUserMessage(
+  db: DbQueryConnection,
+  args: { threadId: string; sentAt: number },
+): void {
+  db.update(threads)
+    .set({ lastUserMessageAt: args.sentAt })
+    .where(
+      and(
+        eq(threads.id, args.threadId),
+        or(
+          isNull(threads.lastUserMessageAt),
+          lt(threads.lastUserMessageAt, args.sentAt),
+        ),
+      ),
+    )
+    .run();
+}
 
 export function getThread(db: ThreadWriteConnection, id: string) {
   return prepareCachedQuery(db, prepareGetThread).get({ id }) ?? null;
@@ -954,14 +970,8 @@ function listThreadSearchQueryTokens(query: string): string[] {
   return tokens;
 }
 
-function buildThreadSearchTokenMatchQuery(token: string): string {
-  return `"${token.replaceAll('"', '""')}"*`;
-}
-
-function listThreadSearchTokenMatchQueries(
-  tokens: readonly string[],
-): string[] {
-  return [...new Set(tokens.map(buildThreadSearchTokenMatchQuery))];
+function quoteThreadSearchToken(token: string): string {
+  return `"${token.replaceAll('"', '""')}"`;
 }
 
 function mergeHighlightRanges(
@@ -1151,14 +1161,54 @@ function buildThreadSearchSnippet(args: {
   };
 }
 
+const prepareRarestThreadSearchToken = (db: DbQueryConnection) =>
+  db
+    .select({
+      matchQuery: sql<string>`word.value || '*'`,
+      segmentCount: sql<number>`CASE WHEN EXISTS (
+        SELECT 1 FROM thread_search_segments_fts
+        WHERE thread_search_segments_fts MATCH word.value
+        LIMIT 1 OFFSET ${THREAD_SEARCH_RARE_SEGMENT_MAX}
+      ) THEN ${THREAD_SEARCH_RARE_SEGMENT_MAX + 1} ELSE (
+        SELECT count(*) FROM (
+          SELECT 1 FROM thread_search_segments_fts
+          WHERE thread_search_segments_fts MATCH (word.value || '*')
+          LIMIT ${THREAD_SEARCH_RARE_SEGMENT_MAX + 1}
+        )
+      ) END`.as("segmentCount"),
+    })
+    .from(sql`json_each(${placeholder("words")}) AS word`)
+    .orderBy(sql`segmentCount`, sql`word.key`)
+    .limit(1)
+    .prepare();
+
 function listThreadSearchMatchRows(
   db: DbConnection,
   args: ListThreadSearchMatchRowsArgs,
 ): ThreadSearchMatchRow[] {
-  const tokenCount = sql.raw(String(args.tokenMatchQueries.length));
-  const tokens = args.tokenMatchQueries.map((_, index) =>
-    sql.raw(String(index)),
-  );
+  const probeWords = args.tokens
+    .filter((word) => !/^[a-z0-9]$/i.test(word))
+    .map(quoteThreadSearchToken);
+  const rarest = prepareCachedQuery(db, prepareRarestThreadSearchToken).get({
+    words: JSON.stringify(probeWords),
+  });
+  if (rarest?.segmentCount === 0) return [];
+  const useCandidates =
+    rarest !== undefined && rarest.segmentCount <= THREAD_SEARCH_RARE_SEGMENT_MAX;
+  const candidates = useCandidates
+    ? sql`
+    candidate_threads AS MATERIALIZED (
+      SELECT DISTINCT segment.thread_id AS threadId
+      FROM thread_search_segments_fts AS hits
+      CROSS JOIN thread_search_segments AS segment ON segment.rowid = hits.rowid
+      WHERE thread_search_segments_fts MATCH ${rarest.matchQuery}
+    ),`
+    : sql``;
+  const threadSource = useCandidates
+    ? sql`candidate_threads CROSS JOIN threads AS t ON t.id = candidate_threads.threadId`
+    : sql`threads AS t`;
+  const tokenCount = sql.raw(String(args.tokens.length));
+  const tokens = args.tokens.map((_, index) => sql.raw(String(index)));
   const everyTokenMatches = sql.join(
     tokens.map(
       (token) => sql`EXISTS (
@@ -1195,20 +1245,8 @@ function listThreadSearchMatchRows(
       return sql`
         SELECT * FROM (
           SELECT ${walkArgs.columns}
-          FROM threads AS t
-          WHERE (SELECT rare FROM search_mode) = 0
-            AND ${inGroup}
-            AND ${walkArgs.matches}
-          ${orderBy}
-          LIMIT ${walkArgs.limit}
-        )
-        UNION ALL
-        SELECT * FROM (
-          SELECT ${walkArgs.columns}
-          FROM candidate_threads
-          CROSS JOIN threads AS t ON t.id = candidate_threads.threadId
-          WHERE (SELECT rare FROM search_mode) = 1
-            AND ${inGroup}
+          FROM ${threadSource}
+          WHERE ${inGroup}
             AND ${walkArgs.matches}
           ${orderBy}
           LIMIT ${walkArgs.limit}
@@ -1298,56 +1336,21 @@ function listThreadSearchMatchRows(
         )`;
 
   return db.all<ThreadSearchMatchRow>(sql`
-    WITH query_tokens(token) AS MATERIALIZED (
+    WITH query_tokens(token, matchQuery) AS MATERIALIZED (
       VALUES ${sql.join(
-        tokens.map((token) => sql`(${token})`),
+        args.tokens.map(
+          (word, index) =>
+            sql`(${tokens[index]}, ${quoteThreadSearchToken(word)} || '*')`,
+        ),
         sql`, `,
       )}
     ),
-    token_segment_keys AS MATERIALIZED (
-      ${sql.join(
-        args.tokenMatchQueries.map(
-          (matchQuery, index) => sql`
-            SELECT rowid * ${tokenCount} + ${tokens[index]} AS tokenSegmentKey
-            FROM thread_search_segments_fts
-            WHERE thread_search_segments_fts MATCH ${matchQuery}
-          `,
-        ),
-        sql` UNION ALL `,
-      )}
-    ),
-    token_counts AS MATERIALIZED (
-      ${sql.join(
-        tokens.map(
-          (token) => sql`
-            SELECT ${token} AS token, (
-              SELECT count(*) FROM (
-                SELECT 1 FROM token_segment_keys
-                WHERE tokenSegmentKey % ${tokenCount} = ${token}
-                LIMIT ${THREAD_SEARCH_RARE_SEGMENT_MAX + 1}
-              )
-            ) AS segmentCount
-          `,
-        ),
-        sql` UNION ALL `,
-      )}
-    ),
-    rare_token AS MATERIALIZED (
-      SELECT token FROM token_counts
-      WHERE segmentCount <= ${THREAD_SEARCH_RARE_SEGMENT_MAX}
-      ORDER BY segmentCount ASC, token ASC
-      LIMIT 1
-    ),
-    search_mode AS MATERIALIZED (
-      SELECT EXISTS (SELECT 1 FROM rare_token) AS rare
-    ),
-    candidate_threads AS MATERIALIZED (
-      SELECT DISTINCT segment.thread_id AS threadId
-      FROM rare_token
-      CROSS JOIN token_segment_keys
-      CROSS JOIN thread_search_segments AS segment
-        ON segment.rowid = token_segment_keys.tokenSegmentKey / ${tokenCount}
-      WHERE token_segment_keys.tokenSegmentKey % ${tokenCount} = rare_token.token
+    ${candidates}
+    token_segment_keys AS NOT MATERIALIZED (
+      SELECT hits.rowid * ${tokenCount} + query_tokens.token
+      FROM query_tokens
+      CROSS JOIN thread_search_segments_fts AS hits
+      WHERE thread_search_segments_fts MATCH query_tokens.matchQuery
     ),
     segment_tokens AS (
       SELECT
@@ -1501,9 +1504,8 @@ export function searchThreadsWithPendingInteractionState(
   db: DbConnection,
   args: SearchThreadsWithPendingInteractionStateArgs,
 ): ThreadSearchResults {
-  const tokens = listThreadSearchQueryTokens(args.query);
-  const tokenMatchQueries = listThreadSearchTokenMatchQueries(tokens);
-  if (tokenMatchQueries.length === 0) {
+  const tokens = [...new Set(listThreadSearchQueryTokens(args.query))];
+  if (tokens.length === 0) {
     return {
       active: { total: 0, totalCapped: false, results: [] },
       archived: { total: 0, totalCapped: false, results: [] },
@@ -1516,7 +1518,7 @@ export function searchThreadsWithPendingInteractionState(
 
   const rows = listThreadSearchMatchRows(db, {
     limitPerGroup,
-    tokenMatchQueries,
+    tokens,
   });
 
   return {
@@ -1789,6 +1791,7 @@ export interface ArchivedTeardownThreadRow {
 
 export function listArchivedThreadsPendingTeardown(
   db: DbQueryConnection,
+  threadIdsWithOpenTerminals: readonly string[],
 ): ArchivedTeardownThreadRow[] {
   const selection = {
     archivedAt: threads.archivedAt,
@@ -1816,18 +1819,7 @@ export function listArchivedThreadsPendingTeardown(
         .where(
           and(
             archived,
-            inArray(
-              threads.id,
-              db
-                .select({ threadId: terminalSessions.threadId })
-                .from(terminalSessions)
-                .where(
-                  inArray(
-                    terminalSessions.status,
-                    NON_TERMINAL_SESSION_STATUSES,
-                  ),
-                ),
-            ),
+            inArray(threads.id, [...threadIdsWithOpenTerminals]),
           ),
         ),
     )

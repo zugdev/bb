@@ -5,15 +5,14 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { createStore, Provider } from "jotai";
 import { afterEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import {
-  installTestPluginRuntime,
-  renderSlot,
-} from "@get-bb/plugin-sdk/testing/app";
+import { loadPluginApp, renderSlot } from "@get-bb/plugin/bb-only/testing/app";
 import { makePluginProject, makeSidebarThread } from "../model/fixtures.js";
 import { preferencesReadyAtom } from "../preferences/preferences-sync.js";
 import { sidebarOrganizationModeAtom } from "../preferences/atoms.js";
 
-installTestPluginRuntime();
+const app = await loadPluginApp(() => import("../../app"), {
+  pluginId: "thread-list",
+});
 const { ProjectList } = await import("./ProjectList.js");
 const { resetSidebarDataCacheForTest } =
   await import("../model/use-sidebar-data.js");
@@ -46,6 +45,7 @@ describe("the personal project group in project mode", () => {
       { component: Harness },
       { children: <ProjectList activeThreadId={null} />, store },
       {
+        appContext: app,
         sidebarThreads: {
           threads: [makeSidebarThread({ id: "thr_alpha" })],
           projects: [

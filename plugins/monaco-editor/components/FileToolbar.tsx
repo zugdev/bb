@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { experimental_copyToClipboard } from "@get-bb/plugin-sdk/app";
+import { copyToClipboard } from "@get-bb/plugin/ui";
 import { ActivityMotion } from "@/components/ui/activity-motion";
 import { cn } from "@/lib/utils";
 
@@ -152,7 +152,7 @@ function CopyablePath({ path }: { path: string }) {
   );
 
   const copy = useCallback(() => {
-    void experimental_copyToClipboard({ text: path }).then((copiedPath) => {
+    void copyToClipboard({ text: path }).then((copiedPath) => {
       if (!copiedPath) {
         toast.error("Failed to copy file path");
         return;
@@ -226,7 +226,11 @@ function ArrowIcon({ direction }: { direction: "back" | "forward" }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className="size-3.5" aria-hidden>
       <path
-        d={direction === "back" ? "M19 12H5M12 19l-7-7 7-7" : "M5 12h14M12 5l7 7-7 7"}
+        d={
+          direction === "back"
+            ? "M19 12H5M12 19l-7-7 7-7"
+            : "M5 12h14M12 5l7 7-7 7"
+        }
         stroke="currentColor"
         strokeWidth="2"
         strokeLinecap="round"

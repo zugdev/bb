@@ -1,17 +1,17 @@
 import type {
-  PluginSidebarProject,
-  PluginSidebarThread,
-} from "@get-bb/plugin-sdk/app";
+  SidebarProject as PluginSidebarProject,
+  SidebarThread,
+} from "@get-bb/plugin/ui";
 import type { SidebarProject } from "./use-sidebar-data.js";
 
 export type SidebarThreadEnvironment = NonNullable<
-  PluginSidebarThread["environment"]
+  SidebarThread["environment"]
 >;
 
 export type SidebarThreadOverrides = Partial<
-  Omit<PluginSidebarThread, "activity">
+  Omit<SidebarThread, "activity">
 > & {
-  activity?: Partial<PluginSidebarThread["activity"]>;
+  activity?: Partial<SidebarThread["activity"]>;
 };
 
 function defaultDisplayTitle(
@@ -41,7 +41,7 @@ export function makeSidebarEnvironment(
 
 export function makeSidebarThread(
   overrides: SidebarThreadOverrides = {},
-): PluginSidebarThread {
+): SidebarThread {
   const id = overrides.id ?? "thr_test";
   const projectId = overrides.projectId ?? "proj_test";
   const title = overrides.title === undefined ? "Thread" : overrides.title;
@@ -86,11 +86,11 @@ export function makeSidebarThread(
     updatedAt: 1,
     lastReadAt,
     latestAttentionAt,
-    experimental_lastUserMessageAt: null,
-    experimental_snoozedUntil: null,
-    experimental_incognito: false,
-    experimental_statusChangedAt: 0,
-    experimental_workEnvironmentIds: [],
+    lastUserMessageAt: null,
+    snoozedUntil: null,
+    incognito: false,
+    statusChangedAt: 0,
+    workEnvironmentIds: [],
     ...overrides,
     activity: {
       workflows: 0,

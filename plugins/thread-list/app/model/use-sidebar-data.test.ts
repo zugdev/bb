@@ -32,17 +32,17 @@ describe("buildSidebarData", () => {
       makeSidebarThread({
         id: "t1",
         projectId: "proj_a",
-        host: { id: "h1", name: "Mac", experimental_icon: "machine:unknown" },
+        host: { id: "h1", name: "Mac", icon: "machine:unknown" },
       }),
       makeSidebarThread({
         id: "t2",
         projectId: "proj_me",
-        host: { id: "h2", name: "Box", experimental_icon: "machine:unknown" },
+        host: { id: "h2", name: "Box", icon: "machine:unknown" },
       }),
       makeSidebarThread({
         id: "t3",
         projectId: "proj_a",
-        host: { id: "h1", name: "Mac", experimental_icon: "machine:unknown" },
+        host: { id: "h1", name: "Mac", icon: "machine:unknown" },
       }),
       makeSidebarThread({ id: "t4", projectId: "proj_gone" }),
     ];
@@ -71,8 +71,8 @@ describe("buildSidebarData", () => {
     });
     expect(data.personalProject?.id).toBe("proj_me");
     expect([...data.hostsById.entries()]).toEqual([
-      ["h1", { id: "h1", name: "Mac", experimental_icon: "machine:unknown" }],
-      ["h2", { id: "h2", name: "Box", experimental_icon: "machine:unknown" }],
+      ["h1", { id: "h1", name: "Mac", icon: "machine:unknown" }],
+      ["h2", { id: "h2", name: "Box", icon: "machine:unknown" }],
     ]);
   });
 });
@@ -137,10 +137,10 @@ describe("buildSidebarData structural sharing", () => {
     const state = {
       status: "ready" as const,
       threads: [makeSidebarThread({ id: "a1", projectId: "proj_a" })],
-      experimental_hosts: [],
+      hosts: [],
       projects,
       sections: [],
-      experimental_archived: null,
+      archived: null,
     };
     const data = getSidebarData(state);
     expect(getSidebarData({ ...state })).toBe(data);

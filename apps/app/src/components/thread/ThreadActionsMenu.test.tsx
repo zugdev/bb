@@ -12,7 +12,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createStore, Provider } from "jotai";
 import { useSyncExternalStore, type ReactElement } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   experimental_THREAD_ACTION_GROUPS,
@@ -36,7 +36,11 @@ import {
   resetPluginSlotStoreForTest,
   setPluginSlotRegistrations,
 } from "@/lib/plugin-slots";
-import { getThreadLocationPath } from "@/lib/route-paths";
+import { useRootComposeProjectId } from "@/lib/root-compose-selection";
+import {
+  getRootComposeRoutePath,
+  getThreadLocationPath,
+} from "@/lib/route-paths";
 import type { SplitLayout } from "@/lib/split-layout";
 import { splitLayoutAtom } from "@/lib/split-layout/atoms";
 import { threadRequestsAtom } from "@/lib/thread-requests";
@@ -422,6 +426,7 @@ describe.each(SURFACES)("thread actions on the $name", (surface) => {
       desktop: [
         "Open in split",
         "Copy link",
+        "New thread in environment",
         "---",
         "Pin",
         "Mark unread",
@@ -517,6 +522,7 @@ describe.each(SURFACES)("thread actions on the $name", (surface) => {
       desktop: [
         "Open in split",
         "Copy link",
+        "New thread in environment",
         "---",
         "Mark unread",
         "---",
@@ -557,6 +563,7 @@ describe.each(SURFACES)("thread actions on the $name", (surface) => {
       layout: null,
       desktop: [
         "Copy link",
+        "New thread in environment",
         "---",
         "Pin",
         "Mark unread",
@@ -604,6 +611,7 @@ describe.each(SURFACES)("thread actions on the $name", (surface) => {
       desktop: [
         "Focus split",
         "Copy link",
+        "New thread in environment",
         "---",
         "Pin",
         "Mark unread",
@@ -650,6 +658,7 @@ describe.each(SURFACES)("thread actions on the $name", (surface) => {
       layout: twoPaneLayout("pane_target"),
       desktop: [
         "Copy link",
+        "New thread in environment",
         "---",
         "Pin",
         "Mark unread",
@@ -699,7 +708,76 @@ describe.each(SURFACES)("thread actions on the $name", (surface) => {
     },
   );
 
-  it.skipIf(!surface.compact).each([
+  it("offers the configured environment action and opens a preselected composer", async () => {
+    const key = "bb--core/newThreadInEnvironment";
+    const name = "New thread in environment";
+    function QuickActionProbe() {
+      const actions = useThreadActionEntries(baseThread, { keys: [key] });
+      const [projectId] = useRootComposeProjectId();
+      const { pathname, state } = useLocation();
+      return (
+        <>
+          {actions.map((entry) => (
+            <button
+              key={entry.key}
+              onClick={() => void entry.action.run()}
+              type="button"
+            >
+              {entry.action.label}
+            </button>
+          ))}
+          <output data-testid="compose-destination">
+            {JSON.stringify({ projectId, pathname, state })}
+          </output>
+        </>
+      );
+    }
+
+    renderSurface(
+      {
+        ...surface,
+        render: (options) => (
+          <>
+            <QuickActionProbe />
+            {surface.render(options)}
+          </>
+        ),
+      },
+      { thread: baseThread },
+      {
+        route: getThreadLocationPath({
+          projectId: baseThread.projectId,
+          threadId: baseThread.id,
+        }),
+      },
+    );
+
+    const quickAction = screen.queryByRole("button", { name });
+    expect.soft(quickAction, "configured quick action").not.toBeNull();
+    if (quickAction !== null) {
+      fireEvent.click(quickAction);
+      await waitFor(() =>
+        expect(
+          JSON.parse(
+            screen.getByTestId("compose-destination").textContent ?? "",
+          ),
+        ).toEqual({
+          projectId: baseThread.projectId,
+          pathname: getRootComposeRoutePath(),
+          state: {
+            reuseEnvironmentId: baseThread.environmentId,
+            placement: { sectionId: baseThread.sectionId, pinned: false },
+            focusPrompt: true,
+          },
+        }),
+      );
+    }
+
+    await surface.open();
+    expect(await menuRows(), "row actions menu").toContain(name);
+  });
+
+  it.each([
     {
       environmentStatus: "ready",
       environmentHostLifecycle: "active",
@@ -854,7 +932,9 @@ describe.each(SURFACES)("thread actions on the $name", (surface) => {
       renderSurface(surface, { thread: baseThread });
       await surface.open();
       const menu = await openMenu();
-      expect(within(menu).getByRole("menuitem", { name: "Rename" })).not.toBeNull();
+      expect(
+        within(menu).getByRole("menuitem", { name: "Rename" }),
+      ).not.toBeNull();
       expect(within(menu).queryByRole("menuitem", { name: "Pin" })).toBeNull();
     } finally {
       threadListState.showsBundledList = true;

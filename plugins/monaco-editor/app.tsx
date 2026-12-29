@@ -6,20 +6,19 @@ import {
   useState,
   type ComponentType,
 } from "react";
+import { Shell } from "@get-bb/plugin";
+import { definePlugin, useService } from "@get-bb/plugin/app";
 import {
-  definePluginApp,
-  experimental_useCodeTheme,
-  experimental_useFixedTabTarget,
-  useRpc,
-  type ExperimentalFixedTabTargetContract,
+  useCodeTheme,
+  useFixedTabTarget,
+  type FileOpenerProps,
   type JsonValue,
-  type ExperimentalThreadTabProps,
-  type PluginFileOpenerProps,
-  type PluginFileOpenerSource,
-} from "@get-bb/plugin-sdk/app";
+  type ThreadTabProps,
+} from "@get-bb/plugin/ui";
 import type * as MonacoNs from "monaco-editor";
 import { Icon } from "@/components/ui/icon";
-import type { rpcContract } from "./server.js";
+import type { z } from "zod";
+import { MonacoEditor, type sourceSchema } from "./contract.js";
 import {
   CLAIMED_EXTENSIONS,
   CLAIMED_FILENAMES,
@@ -68,7 +67,7 @@ type SaveState =
 
 function revealLineRange(
   editor: MonacoNs.editor.IStandaloneCodeEditor,
-  lineRange: PluginFileOpenerProps["experimental_lineRange"],
+  lineRange: FileOpenerProps["lineRange"],
 ) {
   const model = editor.getModel();
   if (lineRange == null || model === null) return;
@@ -87,7 +86,7 @@ function revealLineRange(
   editor.revealRangeInCenter(selection);
 }
 
-type FileSource = PluginFileOpenerSource;
+type FileSource = z.infer<typeof sourceSchema>;
 
 interface ActiveFile {
   path: string;
@@ -106,7 +105,7 @@ let diffBaseCounter = 0;
 
 type EditorTabTarget = { kind: "quickOpen" };
 
-const editorTabTarget: ExperimentalFixedTabTargetContract<EditorTabTarget> = {
+const editorTabTarget = {
   validate(value: JsonValue): value is EditorTabTarget {
     return (
       typeof value === "object" &&
@@ -121,10 +120,10 @@ const EDITOR_TAB_REFERENCE = {
   id: "editor",
   context: { kind: "thread" },
   availability: "fixed",
-  experimental_target: editorTabTarget,
+  target: editorTabTarget,
 } as const;
 
-type LineRange = PluginFileOpenerProps["experimental_lineRange"];
+type LineRange = FileOpenerProps["lineRange"];
 
 function rangeToLineRange(range: MonacoNs.IRange | null): LineRange {
   if (range === null) return null;
@@ -148,15 +147,21 @@ function workspaceSourceOf(source: FileSource): FileSource {
 
 function MonacoFileOpener({
   path,
-  source,
+  source: openedSource,
   Original,
-  experimental_lineRange,
-}: PluginFileOpenerProps) {
+  lineRange,
+}: FileOpenerProps) {
+  const source = useMemo<FileSource>(() => {
+    const { hostId, ...rest } = openedSource;
+    return hostId === undefined
+      ? rest
+      : { ...rest, experimental_hostId: hostId };
+  }, [openedSource]);
   return (
     <WorkspaceEditor
       path={path}
       source={source}
-      lineRange={experimental_lineRange}
+      lineRange={lineRange}
       Original={Original}
       docked={false}
       environmentId={null}
@@ -186,7 +191,7 @@ function storeLastFile(threadId: string, file: ActiveFile) {
   } catch {}
 }
 
-function EditorTab({ threadId, environment }: ExperimentalThreadTabProps) {
+function EditorTab({ threadId, environment }: ThreadTabProps) {
   const environmentId = environment?.id ?? null;
   const source = useMemo<FileSource>(
     () => ({ kind: "workspace", threadId, environmentId, projectId: null }),
@@ -198,7 +203,7 @@ function EditorTab({ threadId, environment }: ExperimentalThreadTabProps) {
     [threadId],
   );
   const changes = useWorkspaceChanges(environmentId);
-  const tabTarget = experimental_useFixedTabTarget(EDITOR_TAB_REFERENCE);
+  const tabTarget = useFixedTabTarget(EDITOR_TAB_REFERENCE);
   const clearTabTarget = tabTarget?.clear;
   const quickOpenSequence =
     tabTarget?.target.kind === "quickOpen" ? tabTarget.sequence : null;
@@ -240,8 +245,8 @@ function WorkspaceEditor({
   changes: WorkspaceChanges | null;
   quickOpenSequence: number | null;
 }) {
-  const rpc = useRpc<typeof rpcContract>();
-  const codeTheme = experimental_useCodeTheme();
+  const service = useService(MonacoEditor);
+  const codeTheme = useCodeTheme();
   const codeThemeRef = useRef(codeTheme);
   codeThemeRef.current = codeTheme;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -360,7 +365,7 @@ function WorkspaceEditor({
       if (!editor || activeFile === null) return;
       setSaveState({ kind: "saving" });
       try {
-        const result = await rpc.call("write", {
+        const result = await service.write({
           path: activeFile.path,
           source: activeFile.source,
           content: editor.getValue(),
@@ -382,7 +387,7 @@ function WorkspaceEditor({
         });
       }
     },
-    [activeFile, rpc, setSaveState],
+    [activeFile, service, setSaveState],
   );
 
   const save = useCallback(async () => {
@@ -402,7 +407,7 @@ function WorkspaceEditor({
     if (!editor || activeFile === null) return;
     setIsRefreshing(true);
     try {
-      const file = await rpc.call("read", {
+      const file = await service.read({
         path: activeFile.path,
         source: activeFile.source,
       });
@@ -426,7 +431,7 @@ function WorkspaceEditor({
     } finally {
       if (editorRef.current === editor) setIsRefreshing(false);
     }
-  }, [activeFile, rpc, setSaveState]);
+  }, [activeFile, service, setSaveState]);
 
   const undoReload = useCallback(() => {
     const current = saveStateRef.current;
@@ -452,8 +457,8 @@ function WorkspaceEditor({
     let cancelled = false;
     let settled = false;
     setTree((current) => ({ ...current, isLoading: true, error: null }));
-    void rpc
-      .call("tree", { path: path ?? ".", source })
+    void service
+      .tree({ path: path ?? ".", source })
       .then((result) => {
         if (cancelled) return;
         settled = true;
@@ -482,7 +487,7 @@ function WorkspaceEditor({
       cancelled = true;
       if (!settled) treeRequestedRef.current = null;
     };
-  }, [needsTree, path, rpc, source, treeKey]);
+  }, [needsTree, path, service, source, treeKey]);
 
   const requestOpen = useCallback(
     (next: ActiveFile) => {
@@ -614,8 +619,8 @@ function WorkspaceEditor({
     void (async () => {
       try {
         const [{ baseUrl }, file] = await Promise.all([
-          rpc.call("assets"),
-          rpc.call("read", {
+          service.assets(),
+          service.read({
             path: activeFile.path,
             source: activeFile.source,
           }),
@@ -694,19 +699,18 @@ function WorkspaceEditor({
         });
         unbind = bindEditor(editor, model, {
           async definitions(content, at) {
-            const result = await rpc.call("definition", position(content, at));
+            const result = await service.definition(position(content, at));
             for (const target of result.definitions) {
               relativeByAbsolute.set(target.absolutePath, target.relativePath);
             }
             return result.definitions;
           },
           async hover(content, at) {
-            return (await rpc.call("hover", position(content, at))).contents;
+            return (await service.hover(position(content, at))).contents;
           },
           async readFile(absolutePath) {
             const relativePath = relativeByAbsolute.get(absolutePath) ?? null;
-            const result = await rpc.call(
-              "read",
+            const result = await service.read(
               relativePath === null
                 ? {
                     path: absolutePath,
@@ -791,7 +795,7 @@ function WorkspaceEditor({
       }
       editorRef.current = null;
     };
-  }, [activeFile, diffBase, docked, rpc, setSaveState]);
+  }, [activeFile, diffBase, docked, service, setSaveState]);
 
   useEffect(() => {
     navigationRef.current = { path, lineRange };
@@ -944,7 +948,7 @@ function WorkspaceEditor({
       <div
         ref={containerRef}
         className={cn(
-          "min-h-0 flex-1",
+          "monaco-component min-h-0 flex-1",
           (activeFile === null || status.kind === "delegate") && "hidden",
         )}
       />
@@ -1177,43 +1181,46 @@ function NoticeAction({
   );
 }
 
-export default definePluginApp((app) => {
-  app.slots.fileOpener({
-    id: "monaco",
-    title: "File Editor",
-    extensions: CLAIMED_EXTENSIONS,
-    experimental_filenames: CLAIMED_FILENAMES,
-    component: MonacoFileOpener,
-  });
-
-  app.slots.experimental_tab({
-    ...EDITOR_TAB_REFERENCE,
-    title: "Code",
-    icon: "Code",
-    layout: "flush",
-    component: EditorTab,
-    useVisible: ({ environment }) => environment !== null,
-  });
-
-  app.commands.register({
-    id: "go-to-file",
-    title: "Go to file",
-    defaultShortcut: { key: "p", mod: true },
-    isAvailable: (context) => context.threadId !== null,
-    run(context) {
-      context.panel.openTab({
-        tab: EDITOR_TAB_REFERENCE,
-        target: { kind: "quickOpen" },
-      });
-    },
-  });
-
-  for (const command of EDITOR_COMMANDS) {
-    app.commands.register({
-      id: command.id,
-      title: command.title,
-      isAvailable: () => isCommandAvailable(command),
-      run: () => runEditorCommand(command),
+export default definePlugin({
+  inject: [MonacoEditor, Shell],
+  apply(ctx) {
+    ctx.shell.fileOpener.add({
+      id: "monaco",
+      title: "File Editor",
+      extensions: CLAIMED_EXTENSIONS,
+      filenames: CLAIMED_FILENAMES,
+      component: MonacoFileOpener,
     });
-  }
+
+    ctx.shell.tab.add({
+      ...EDITOR_TAB_REFERENCE,
+      title: "Code",
+      icon: "Code",
+      layout: "flush",
+      component: EditorTab,
+      useVisible: ({ environment }: ThreadTabProps) => environment !== null,
+    });
+
+    ctx.shell.command.add({
+      id: "go-to-file",
+      title: "Go to file",
+      defaultShortcut: { key: "p", mod: true },
+      isAvailable: (context) => context.threadId !== null,
+      run(context) {
+        context.panel.openTab({
+          tab: EDITOR_TAB_REFERENCE,
+          target: { kind: "quickOpen" },
+        });
+      },
+    });
+
+    for (const command of EDITOR_COMMANDS) {
+      ctx.shell.command.add({
+        id: command.id,
+        title: command.title,
+        isAvailable: () => isCommandAvailable(command),
+        run: () => runEditorCommand(command),
+      });
+    }
+  },
 });

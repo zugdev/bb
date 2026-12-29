@@ -16,7 +16,7 @@ import {
 import { Button } from "@bb/shared-ui/button";
 import { recordTelemetryEvent } from "@/components/onboarding/onboarding-telemetry";
 import { operationFailureReason } from "@/components/onboarding/operation-failure-reason";
-import { getSettingsTargetPath } from "@/components/settings/settings-sections";
+import { getSettingsTargetPath } from "@/lib/settings-sections";
 import {
   useCallback,
   useEffect,
@@ -1383,6 +1383,13 @@ export function NewThreadComposer({
   const providerMachine = providerSelection?.machine ?? null;
   const providerHostId =
     providerMachine?.type === "existing" ? providerMachine.hostId : null;
+  const missingCheckoutHost =
+    providerHostId !== null &&
+    currentProject !== undefined &&
+    selectedEnvironmentProvider?.requires.projectCheckout &&
+    !findLocalPathProjectSourceForHost(projectSources, providerHostId)
+      ? machineByHostId.get(providerHostId)
+      : undefined;
   const selectedProviderMachineUnavailable =
     providerHostId !== null &&
     !(
@@ -2262,7 +2269,24 @@ export function NewThreadComposer({
                   onChange={setSessionOption}
                 />
               ),
-            environmentProviderInputsSlot,
+            environmentProviderInputsSlot:
+              missingCheckoutHost?.status === "connected" &&
+              options.onRequestMachineSetup ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={locks.environment}
+                  aria-label={`No checkout · Set up on ${missingCheckoutHost.name}`}
+                  onClick={() =>
+                    options.onRequestMachineSetup?.(missingCheckoutHost)
+                  }
+                >
+                  No checkout · Set up
+                </Button>
+              ) : (
+                environmentProviderInputsSlot
+              ),
             machineProviderInputsSlot: machineProviderInputs.control,
             incognitoControl: options.incognitoControl,
             banner:
@@ -2466,6 +2490,7 @@ export function NewThreadComposer({
       environmentSetupRequiredReason,
       navigate,
       environmentProviderInputsSlot,
+      missingCheckoutHost,
       machineProviderInputs.control,
       inputsControlProviderIds,
       providerHostId,

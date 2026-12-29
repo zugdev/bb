@@ -132,6 +132,7 @@ describe("toPluginSidebarThread", () => {
       id: "host_gone",
       name: "host_gone",
       experimental_icon: "machine:unknown",
+      icon: "machine:unknown",
     });
   });
 });

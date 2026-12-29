@@ -1,3 +1,4 @@
+import { emitThreadWrite } from "../plugins/plugin-thread-writes.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   deleteThreadEventSuffixInTransaction,
@@ -655,17 +656,24 @@ function rewindThreadHistoryInTransaction(
       },
     },
   });
-  const cancelledRetries =
-    deleteQueuedRetriesForThreadEventSuffixInTransaction(tx, {
+  const cancelledRetries = deleteQueuedRetriesForThreadEventSuffixInTransaction(
+    tx,
+    {
       cutoffSequence: target.requestSequence,
       oldMaxSequence: target.oldMaxSequence,
       threadId: editableThread.id,
-    });
+    },
+  );
   deleteThreadEventSuffixInTransaction(tx, {
     cutoffSequence: target.requestSequence,
     oldMaxSequence: target.oldMaxSequence,
     threadId: editableThread.id,
   });
+  emitThreadWrite(tx, "rewound", () => ({
+    threadId: editableThread.id,
+    from: target.requestSequence,
+    to: target.oldMaxSequence,
+  }));
   appendThreadEventsInTransaction(tx, carriedSettlements);
   return { cancelledRetries };
 }
@@ -739,24 +747,20 @@ export async function editThreadMessage(
         kind: "operation",
         environment: args.environment,
         beforeAppendInTransaction: ({ tx }) => {
-          ({ cancelledRetries } = rewindThreadHistoryInTransaction(
-            deps,
-            tx,
-            {
-              action: "editing",
-              operation: (carriedSettlementCount) => {
-                requestSequence =
-                  target.oldMaxSequence + 2 + carriedSettlementCount;
-                return {
-                  operation: "edit_message",
-                  message: "Message edited",
-                  operationId: args.payload.operationId,
-                  metadata: { fingerprint, requestSequence },
-                };
-              },
-              staged,
+          ({ cancelledRetries } = rewindThreadHistoryInTransaction(deps, tx, {
+            action: "editing",
+            operation: (carriedSettlementCount) => {
+              requestSequence =
+                target.oldMaxSequence + 2 + carriedSettlementCount;
+              return {
+                operation: "edit_message",
+                message: "Message edited",
+                operationId: args.payload.operationId,
+                metadata: { fingerprint, requestSequence },
+              };
             },
-          ));
+            staged,
+          }));
         },
         historyReplacement: {
           forkSourceProviderThreadId: staged.stagedProviderThreadId,

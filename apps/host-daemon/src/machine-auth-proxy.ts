@@ -6,6 +6,7 @@ import http, {
 import https from "node:https";
 import type { AddressInfo, Socket } from "node:net";
 import type { Duplex } from "node:stream";
+import { TLSSocket } from "node:tls";
 import { isLoopbackHostname } from "@bb/config/loopback";
 
 const LOOPBACK_HOST = "127.0.0.1";
@@ -65,7 +66,10 @@ export function signedMachineProxyTarget(args: {
   }
   return {
     url: args.target.url,
-    headers: { authorization: `Bearer ${args.hostKey}`, ...args.target.headers },
+    headers: {
+      authorization: `Bearer ${args.hostKey}`,
+      ...args.target.headers,
+    },
   };
 }
 
@@ -181,7 +185,10 @@ function whenUpstreamReady(
   onReady: () => void,
 ): void {
   upstream.once("socket", (socket) => {
-    if (upstream.reusedSocket) {
+    if (
+      upstream.reusedSocket ||
+      (socket instanceof TLSSocket && socket.authorized)
+    ) {
       onReady();
       return;
     }

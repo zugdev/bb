@@ -1,4 +1,4 @@
-import { experimental_ProviderIcon as ProviderIcon } from "@get-bb/plugin-sdk/app";
+import { ProviderIcon } from "@get-bb/plugin/ui";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { UsageMachine, UsageProvider } from "./usage-schema.js";

@@ -20,13 +20,14 @@
     "host.ts",
     "contract.ts",
     "app.tsx",
+    "contract.ts",
     "components",
     "lib",
     "README.md"
   ],
   "engines": {
     "bb": ">=0.0",
-    "bbPluginSdk": ">=0.6.113"
+    "bbPluginSdk": ">=0.6.330"
   },
   "bb": {
     "name": "File Editor",
@@ -56,6 +57,7 @@
   },
   "devDependencies": {
     "@bb/plugin-build": "workspace:*",
+    "@get-bb/plugin": "workspace:*",
     "@get-bb/plugin-sdk": "workspace:*",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",

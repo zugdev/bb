@@ -53,7 +53,7 @@ export function cycleProjectFromComposer(composer: PluginComposerApi): boolean {
 
 function ProjectChipsSection({
   projectId,
-  experimental_setProjectId: setProjectId,
+  experimental_setProjectId: setProjectId = null,
 }: PluginHomepageSectionProps) {
   const [showArchived, setShowArchived] = useShowArchived();
   const { threads, projects } = experimental_useSidebarThreads({
@@ -106,7 +106,7 @@ function ProjectChipsSection({
 
 function NewThreadOverviewSection({
   projectId,
-  experimental_setProjectId: setProjectId,
+  experimental_setProjectId: setProjectId = null,
 }: PluginHomepageSectionProps) {
   const settings = useSettings().values;
   const showFilters = settings?.showFilters === true;

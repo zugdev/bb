@@ -1,9 +1,6 @@
 import { canonicalPluginReadInput, type JsonValue } from "@bb/domain";
 import { wireInput } from "../service.js";
-type Scope = {
-  keyed?: boolean;
-  tagsForKey?: (key: string) => readonly string[];
-};
+type Scope = { keyed?: boolean };
 function fingerprint(value: JsonValue) {
   const text = canonicalPluginReadInput(value);
   let a = 0x811c9dc5,
@@ -33,8 +30,5 @@ export function readTag(method: string, identity: JsonValue) {
 export function readTags(method: string, scope: Scope, value: unknown) {
   const input = wireInput(value, method);
   if (!scope.keyed) return [readTag(method, input)];
-  return streamKeys(input).flatMap((key) => {
-    const aliases = scope.tagsForKey?.(key);
-    return aliases?.length ? [...aliases] : [readTag(method, key)];
-  });
+  return streamKeys(input).map((key) => readTag(method, key));
 }

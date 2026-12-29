@@ -1,17 +1,81 @@
-import type { PluginProviders } from "@get-bb/plugin-sdk";
-import type { Providers } from "../providers.js";
+import type {
+  PluginProviderDeclaration,
+  PluginProviderOptionDescriptor,
+  PluginProviders,
+} from "@get-bb/plugin-sdk";
+import type { Providers, ProviderModelsOptions } from "../providers.js";
+import type { ProviderOptionDescriptor } from "./plain-names.js";
+import { withPreviewNames } from "./preview-names.js";
 import { resourceId, scopedRequest, type ResolveSdk } from "./resources.js";
-export function providerService(
-  registrar: PluginProviders,
+export function providerCalls(
   resolve: ResolveSdk,
   signal: AbortSignal,
-): Providers {
+): Omit<Providers, "register"> {
   const read = scopedRequest(signal);
   function sdk() {
     signal.throwIfAborted();
     return resolve();
   }
   return {
+    async catalog() {
+      return sdk().providers.catalog();
+    },
+    async list(options) {
+      return sdk().providers.list(read(options));
+    },
+    async models(
+      target?: string | Parameters<Providers["models"]>[0],
+      options?: ProviderModelsOptions,
+    ) {
+      return sdk().providers.models(
+        typeof target === "string"
+          ? { ...read(options), providerId: resourceId(target) }
+          : read(target),
+      );
+    },
+    async states(options) {
+      return sdk().system.providerStates(read(options));
+    },
+    async usage(
+      target?: string | Parameters<Providers["usage"]>[0],
+      options?: Parameters<Providers["usage"]>[0],
+    ) {
+      return sdk().system.usageLimits(
+        typeof target === "string"
+          ? { ...read(options), providerId: resourceId(target) }
+          : read(target),
+      );
+    },
+    async state(id, options) {
+      const providerId = resourceId(id);
+      const { providers } = await sdk().system.providerStates({
+        ...read(options),
+        providerId,
+      });
+      return providers.find((row) => row.providerId === providerId) ?? null;
+    },
+    async setEnabled(id, enabled) {
+      return sdk().providers.setEnabled({
+        providerId: resourceId(id),
+        enabled,
+      });
+    },
+  };
+}
+
+type V1ServerBridge = ReturnType<
+  NonNullable<PluginProviderDeclaration["experimental_serverBridge"]>
+>;
+const nativeOption = (option: ProviderOptionDescriptor) =>
+  withPreviewNames(option, ["icon"]) as PluginProviderOptionDescriptor;
+
+export function providerService(
+  registrar: PluginProviders,
+  resolve: ResolveSdk,
+  signal: AbortSignal,
+): Providers {
+  return {
+    ...providerCalls(resolve, signal),
     register(declaration) {
       signal.throwIfAborted();
       const {
@@ -23,10 +87,20 @@ export function providerService(
         nativeSkillRoots,
         nativeCommandRoots,
         resolvesNativeRoots,
+        guidedSignIn,
+        serviceTiers,
+        reasoningLevels,
         ...rest
       } = declaration;
       return registrar.register({
         ...rest,
+        ...(serviceTiers && { serviceTiers: serviceTiers.map(nativeOption) }),
+        ...(reasoningLevels && {
+          reasoningLevels: reasoningLevels.map(nativeOption),
+        }),
+        ...(guidedSignIn === undefined
+          ? {}
+          : { internal_DO_NOT_USE_guidedSignIn: guidedSignIn }),
         ...(bridgeOptions === undefined
           ? {}
           : { experimental_bridgeOptions: bridgeOptions }),
@@ -38,7 +112,12 @@ export function providerService(
           : { experimental_placement: placement }),
         ...(serverBridge === undefined
           ? {}
-          : { experimental_serverBridge: serverBridge }),
+          : {
+              experimental_serverBridge: (...args) =>
+                withPreviewNames(serverBridge(...args), [
+                  "backgroundScriptStop",
+                ]) as V1ServerBridge,
+            }),
         ...(activeTurnDisplay === undefined
           ? {}
           : { experimental_activeTurnDisplay: activeTurnDisplay }),
@@ -52,51 +131,6 @@ export function providerService(
           ? {}
           : { experimental_resolvesNativeRoots: resolvesNativeRoots }),
       });
-    },
-    async catalog() {
-      return sdk().providers.catalog();
-    },
-    async list(options) {
-      return sdk().providers.list(read(options));
-    },
-    async models(options) {
-      return sdk().providers.models(read(options));
-    },
-    async states(options) {
-      return sdk().system.providerStates(read(options));
-    },
-    async usage(options) {
-      return sdk().system.usageLimits(read(options));
-    },
-    byId(id) {
-      const providerId = resourceId(id);
-      return {
-        id,
-        contributeEnv(resolve) {
-          signal.throwIfAborted();
-          registrar.experimental_contributeEnv(providerId, resolve);
-        },
-        contributeEnvHealth(resolve) {
-          signal.throwIfAborted();
-          registrar.experimental_contributeEnvHealth(providerId, resolve);
-        },
-        async models(options) {
-          return sdk().providers.models({ ...read(options), providerId });
-        },
-        async state(options) {
-          const { providers } = await sdk().system.providerStates({
-            ...read(options),
-            providerId,
-          });
-          return providers.find((row) => row.providerId === providerId) ?? null;
-        },
-        async usage(options) {
-          return sdk().system.usageLimits({ ...read(options), providerId });
-        },
-        async setEnabled(enabled) {
-          return sdk().providers.setEnabled({ providerId, enabled });
-        },
-      };
     },
   };
 }

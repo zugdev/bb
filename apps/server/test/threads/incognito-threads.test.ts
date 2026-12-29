@@ -25,7 +25,6 @@ function withTestHarness<T>(
     registerFakeAiService(harness.deps.aiServices, {
       id: "codex",
       pluginId: "provider-codex",
-      builtin: true,
       complete: (prompt) => completeTitle(prompt),
     });
     return run(harness);

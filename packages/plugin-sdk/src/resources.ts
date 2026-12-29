@@ -2,14 +2,14 @@ import type { PluginBbSdk } from "@get-bb/plugin-sdk";
 import type { Observable } from "./client.js";
 
 type WithoutId<T, K extends string> = T extends unknown ? Omit<T, K> : never;
-type BoundCall<F, K extends string> = F extends (
+export type BoundCall<F, K extends string> = F extends (
   args: infer Input,
 ) => infer Result
   ? keyof Input extends K
-    ? () => Result
+    ? (id: string) => Result
     : {} extends WithoutId<Input, K>
-      ? (options?: WithoutId<Input, K>) => Result
-      : (options: WithoutId<Input, K>) => Result
+      ? (id: string, options?: WithoutId<Input, K>) => Result
+      : (id: string, options: WithoutId<Input, K>) => Result
   : never;
 
 type Machines = PluginBbSdk["hosts"];
@@ -26,15 +26,13 @@ export interface Hosts {
   list: Machines["list"];
   listProviders: Machines["experimental_listProviders"];
   create: Machines["experimental_create"];
-  byId(id: string): Host;
+  /** @deprecated Use `create` and `enrollmentCommand`. */
+  createJoinCode: Machines["createJoinCode"];
   /** Reread after reconnect: changes during a disconnect may have been missed. */
   onChange(
     listener: (event: HostChange) => void,
     options?: { hostId?: string; signal?: AbortSignal },
   ): () => void;
-}
-export interface Host {
-  readonly id: string;
   get: HostCall<Machines["get"]>;
   update: HostCall<Machines["update"]>;
   delete: HostCall<Machines["delete"]>;
@@ -64,16 +62,21 @@ export interface Host {
 /** Current app data, not a server handle. Empty or failed reads have no data. */
 export type ResourceSnapshot<T> =
   | { readonly status: "ready"; readonly data: T }
-  | { readonly status: "loading" | "notFound" | "error"; readonly data: null };
-export interface AppResource<T> {
-  readonly id: string;
-  observe(): Observable<ResourceSnapshot<T>>;
-}
+  | { readonly status: "loading" | "notFound"; readonly data: null }
+  | {
+      readonly status: "error";
+      readonly data: null;
+      readonly error?: Error;
+    };
 export interface AppHosts {
   observe(): Observable<
     ResourceSnapshot<Readonly<Awaited<ReturnType<Machines["list"]>>>>
   >;
-  byId(id: string): AppResource<Awaited<ReturnType<Machines["list"]>>[number]>;
+  observe(
+    id: string,
+  ): Observable<
+    ResourceSnapshot<Awaited<ReturnType<Machines["list"]>>[number]>
+  >;
 }
 
 type EnvApi = PluginBbSdk["environments"];
@@ -83,13 +86,9 @@ export interface Environments {
     listener: (event: ChangeEvent<"environment:changed">) => void,
     options?: { environmentId?: string; signal?: AbortSignal },
   ): () => void;
-  byId(id: string): Environment;
   list: EnvApi["list"];
   listProviders: EnvApi["listProviders"];
   create: EnvApi["experimental_create"];
-}
-export interface Environment {
-  readonly id: string;
   get: EnvCall<"get">;
   update: EnvCall<"update">;
   repos: EnvCall<"experimental_repos">;
@@ -100,7 +99,9 @@ export interface Environment {
   delete: EnvCall<"delete">;
 }
 export interface AppEnvironments {
-  byId(id: string): AppResource<Awaited<ReturnType<EnvApi["get"]>>>;
+  observe(
+    id: string,
+  ): Observable<ResourceSnapshot<Awaited<ReturnType<EnvApi["get"]>>>>;
 }
 
 type ProjectApi = PluginBbSdk["projects"];
@@ -110,12 +111,8 @@ export interface Projects {
     listener: (event: ChangeEvent<"project:changed">) => void,
     options?: { projectId?: string; signal?: AbortSignal },
   ): () => void;
-  byId(id: string): Project;
   list: ProjectApi["list"];
   create: ProjectApi["create"];
-}
-export interface Project {
-  readonly id: string;
   get: ProjectCall<ProjectApi["get"]>;
   update: ProjectCall<ProjectApi["update"]>;
   delete: ProjectCall<ProjectApi["delete"]>;
@@ -156,5 +153,11 @@ export interface Project {
   };
 }
 export interface AppProjects {
-  byId(id: string): AppResource<Awaited<ReturnType<ProjectApi["get"]>>>;
+  /** All projects, also the personal one. */
+  observe(): Observable<
+    ResourceSnapshot<Readonly<Awaited<ReturnType<ProjectApi["list"]>>>>
+  >;
+  observe(
+    id: string,
+  ): Observable<ResourceSnapshot<Awaited<ReturnType<ProjectApi["get"]>>>>;
 }
