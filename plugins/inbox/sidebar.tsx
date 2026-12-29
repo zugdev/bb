@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type MouseEvent,
-  type ReactNode,
-} from "react";
+import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   closestCenter,
@@ -29,6 +23,7 @@ import {
   experimental_useSidebarThreads,
   experimental_useThreadActions,
   experimental_useThreadSearch,
+  useBbContext,
   useBbNavigate,
   useSdk,
   type PluginSidebarProject,
@@ -69,6 +64,12 @@ import {
   otherServersContract,
   type OtherServerThread,
 } from "./other-servers-contract";
+import {
+  OTHER_SERVER_PANEL_PATH,
+  otherServerSubPath,
+  parseOtherServerSubPath,
+  useRefetchWhileVisible,
+} from "./other-server-panel";
 import { ActivityMotion } from "@/components/ui/activity-motion";
 
 interface InboxSectionSpec {
@@ -551,13 +552,7 @@ function OtherServerSection({
     input: { server: name },
     enabled: open,
   });
-  useEffect(() => {
-    if (!open) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void refetch();
-    }, OTHER_SERVER_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [open, refetch]);
+  useRefetchWhileVisible(refetch, OTHER_SERVER_REFRESH_MS, open);
   const toggle = () => {
     localStorage.setItem(storageKey, String(open));
     setOpen(!open);
@@ -592,6 +587,7 @@ function OtherServerSection({
         </p>
       ) : (
         <OtherServerThreadList
+          server={name}
           threads={data.threads}
           now={data.readAt}
           onNavigate={onNavigate}
@@ -602,38 +598,55 @@ function OtherServerSection({
 }
 
 function OtherServerThreadList({
+  server,
   threads,
   now,
   onNavigate,
 }: {
+  server: string;
   threads: readonly OtherServerThread[];
   now: number;
   onNavigate: () => void;
 }) {
   const navigate = useBbNavigate();
+  const { experimental_pluginPanel: panel } = useBbContext();
+  const shown =
+    panel?.path === OTHER_SERVER_PANEL_PATH
+      ? parseOtherServerSubPath(panel.subPath)
+      : null;
   const [visibleCount, setVisibleCount] = useState(OTHER_SERVER_STEP);
   return (
     <ul className="flex flex-col">
-      {threads.slice(0, visibleCount).map((thread) => (
-        <li key={thread.id}>
-          <button
-            type="button"
-            className={ROW_BUTTON_CLASS}
-            onClick={() => {
-              navigate.openUrl(thread.url);
-              onNavigate();
-            }}
-          >
-            <span className="flex size-3 shrink-0 items-center justify-center">
-              <ThreadStatusDot dot={thread.dot} />
-            </span>
-            <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-            <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
-              {formatCompactRelativeTime({ timestamp: thread.arrivedAt, now })}
-            </span>
-          </button>
-        </li>
-      ))}
+      {threads.slice(0, visibleCount).map((thread) => {
+        const isCurrent =
+          shown?.server === server && shown.threadId === thread.id;
+        return (
+          <li key={thread.id}>
+            <button
+              type="button"
+              aria-current={isCurrent ? "true" : undefined}
+              className={cn(ROW_BUTTON_CLASS, isCurrent && "bg-sidebar-accent")}
+              onClick={() => {
+                navigate.toPluginPanel(OTHER_SERVER_PANEL_PATH, {
+                  subPath: otherServerSubPath({ server, threadId: thread.id }),
+                });
+                onNavigate();
+              }}
+            >
+              <span className="flex size-3 shrink-0 items-center justify-center">
+                <ThreadStatusDot dot={thread.dot} />
+              </span>
+              <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+              <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
+                {formatCompactRelativeTime({
+                  timestamp: thread.arrivedAt,
+                  now,
+                })}
+              </span>
+            </button>
+          </li>
+        );
+      })}
       {threads.length > visibleCount ? (
         <li>
           <button

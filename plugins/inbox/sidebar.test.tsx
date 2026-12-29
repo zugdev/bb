@@ -48,7 +48,7 @@ beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 describe("other server sections", () => {
-  it("opens a thread on its own server", async () => {
+  it("opens a thread inside bb", async () => {
     const { view, onNavigate } = renderSidebar({
       Work: { threads: [{ ...otherThread("a"), dot: "waiting" }] },
     });
@@ -58,8 +58,9 @@ describe("other server sections", () => {
     fireEvent.click(row);
     expect(view.navigateCalls).toEqual([
       {
-        method: "openUrl",
-        url: "https://work.example/projects/p/threads/a",
+        method: "toPluginPanel",
+        path: "other-server",
+        options: { subPath: "a/Work" },
       },
     ]);
     expect(onNavigate).toHaveBeenCalledOnce();
