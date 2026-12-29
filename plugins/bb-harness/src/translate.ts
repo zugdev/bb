@@ -1,7 +1,7 @@
 import {
-  experimental_COMPACTION_PRESENTATION as COMPACTION_PRESENTATION,
+  COMPACTION_PRESENTATION,
   type ThreadDelta,
-} from "@get-bb/plugin-sdk/provider-bridge";
+} from "@get-bb/plugin/provider-bridge";
 import type { NestedCallsOfConversation } from "./nested-calls.js";
 import { shownPicturesOf } from "./shown-pictures.js";
 
@@ -887,7 +887,8 @@ export class RunTranslator {
       return;
     }
     if (item.presenter.liveOutput === "progress") {
-      const message = output.trimEnd().split("\n").at(-1) ?? "";
+      const trimmed = output.trimEnd();
+      const message = trimmed.slice(trimmed.lastIndexOf("\n") + 1);
       if (item.progress.has(message)) {
         return;
       }

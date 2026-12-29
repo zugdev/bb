@@ -3,7 +3,7 @@ import type {
   AppThreads,
   Observable,
   ThreadSnapshot,
-} from "@get-bb/plugin-sdk/next";
+} from "@get-bb/plugin-sdk/internal/graph-types";
 import { threadQueryOptions } from "@/hooks/queries/thread-queries";
 import { wsManager } from "@/lib/ws";
 import { sidebarThreadEntriesStoreFor } from "./sidebar-thread-entries";
@@ -96,11 +96,12 @@ export function createAppThreads(
     };
     return source;
   }
-  return {
-    byId(id) {
+  const threads = {
+    observe(id: string) {
       if (typeof id !== "string" || !id.trim())
         throw new TypeError("Expected a thread id");
-      return { id, observe: () => observe(id) };
+      return observe(id);
     },
   };
+  return threads;
 }

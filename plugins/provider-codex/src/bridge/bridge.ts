@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-import { experimental_selectedSkillMentions as selectedSkillMentions } from "@get-bb/plugin-sdk/provider-bridge";
-import type { BridgeMcpServer } from "@get-bb/plugin-sdk/provider-bridge";
+import { selectedSkillMentions } from "@get-bb/plugin/provider-bridge";
+import type { BridgeMcpServer } from "@get-bb/plugin/provider-bridge";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -41,19 +41,19 @@ import {
   createBridgeLineHandler,
   decodeBridgeJsonRpcResponse,
   runBridgeRequest,
-  experimental_buildProviderCliEnv as buildProviderCliEnv,
+  buildProviderCliEnv,
   type BridgeJsonRpcResponse,
   type DecodedInteractiveRequest,
   type PreparedProviderCommandDispatch,
   type ProviderRuntimeEvent,
-  experimental_defineProviderBridge,
-  experimental_unansweredInteractionErrorMessage,
-  experimental_unansweredInteractionWarning,
-  experimental_compareVersions as compareVersions,
+  defineProviderBridge,
+  unansweredInteractionErrorMessage,
+  unansweredInteractionWarning,
+  compareVersions,
   type UnansweredInteractionCause,
-  experimental_versionFrom as versionFrom,
+  versionFrom,
   type ProviderRecoveryHint,
-} from "@get-bb/plugin-sdk/provider-bridge";
+} from "@get-bb/plugin/provider-bridge";
 import { z } from "zod";
 import { resumeWithProviderMigration } from "./provider-migration.js";
 import {
@@ -917,7 +917,7 @@ function handleChildRequest(
       session.stopsRequested === stopsAtRequest
     ) {
       sendThreadDeltas(session, [
-        experimental_unansweredInteractionWarning({
+        unansweredInteractionWarning({
           cause,
           answer:
             response === null
@@ -927,10 +927,7 @@ function handleChildRequest(
       ]);
     }
     if (response === null) {
-      responder.error(
-        errorCode,
-        experimental_unansweredInteractionErrorMessage(cause),
-      );
+      responder.error(errorCode, unansweredInteractionErrorMessage(cause));
       return;
     }
     responder.result(response);
@@ -1109,6 +1106,10 @@ function handleChildExit(
       : {}),
     message,
   });
+  settleChildWork(session);
+}
+
+function settleChildWork(session: CodexBridgeSession): void {
   if (session.codexThreadId !== null) {
     sendThreadDeltas(
       session,
@@ -1436,6 +1437,7 @@ async function constructThreadSession(
   };
   sessionsByBbThreadId.set(args.threadId, session);
   if (existing) {
+    settleChildWork(existing);
     const previousChildExit = releaseSession(existing);
     session.previousChildExit = previousChildExit;
     await previousChildExit;
@@ -2535,12 +2537,7 @@ async function handleThreadStop(
       },
     ]);
   }
-  sendThreadDeltas(
-    session,
-    session.translator.clearExitedChildThreadState({
-      providerThreadId: session.codexThreadId,
-    }),
-  );
+  settleChildWork(session);
   await releaseSession(session);
   sendResult(id, { ok: true });
 }
@@ -3118,7 +3115,7 @@ function killAllChildren(): void {
 /** @internal Test cleanup for bridge tests that create a persistent child. */
 export const experimental_killAllChildrenForTests = killAllChildren;
 
-export const experimental_providerBridge = experimental_defineProviderBridge({
+export const providerBridge = defineProviderBridge({
   handleLine,
   onClose: () => {
     killAllChildren();

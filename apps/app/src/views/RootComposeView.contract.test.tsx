@@ -29,11 +29,15 @@ import {
   CONTRACT_PLUGIN_ID,
   ContractActionTab,
   ContractStateProbe,
-  contractActionPanelTabId,
+  ContractAnyPanelTab,
+  contractAction,
+  contractAnyPanelTab,
+  contractTabLifecycle,
   describePanelControllerContract,
   readContractNavigate,
   snapshotFromState,
   type ContractStateSink,
+  type PanelContractSurface,
 } from "@/test/panel-controller-contract";
 import { makeTerminalSession } from "@/test/fixtures/terminal-sessions";
 import { RootComposeView } from "./RootComposeView";
@@ -258,6 +262,13 @@ beforeEach(() => {
           title: "Chat",
           component: ContractActionTab,
         });
+        app.slots.experimental_tab({
+          ...contractAnyPanelTab,
+          title: "Anywhere",
+          icon: "Chat",
+          component: ContractAnyPanelTab,
+          ...contractTabLifecycle,
+        });
       }),
     ),
   );
@@ -344,10 +355,10 @@ describe("New thread screen homepage sections", () => {
   );
 });
 
-describePanelControllerContract(
-  "New thread screen",
-  { fixedTabs: false, actionTabs: true, navigation: true },
-  async () => {
+function mountNewThreadScreen(
+  action: PanelContractSurface["action"],
+): () => Promise<PanelContractSurface> {
+  return async () => {
     const sink: ContractStateSink = { current: null };
     renderNewThreadScreen(sink);
     await screen.findByTestId("new-thread-prompt-box");
@@ -379,7 +390,12 @@ describePanelControllerContract(
       renderedTarget: () => null,
       renderedTabVisible: () => null,
       command: (id) => appCommandHandlers.get(id)?.() !== false,
-      action: { tab: actionTab, panelTabId: contractActionPanelTabId("chat") },
+      action,
+      panelSurface: {
+        kind: "new-thread",
+        projectId: null,
+        location: { kind: "host", hostId: CONTRACT_HOST_ID, path: null },
+      },
       fixed: null,
       foreignTab: {
         id: "chat",
@@ -388,5 +404,24 @@ describePanelControllerContract(
       },
       toggleRestoresActiveTab: false,
     };
-  },
+  };
+}
+
+const NEW_THREAD_SUPPORT = {
+  fixedTabs: false,
+  actionTabs: true,
+  actionTabLifecycle: false,
+  navigation: true,
+} as const;
+
+describePanelControllerContract(
+  "New thread screen",
+  NEW_THREAD_SUPPORT,
+  mountNewThreadScreen(contractAction(actionTab)),
+);
+
+describePanelControllerContract(
+  "New thread screen, tab for every side panel",
+  { ...NEW_THREAD_SUPPORT, actionTabLifecycle: true, panelTab: true },
+  mountNewThreadScreen(contractAction(contractAnyPanelTab)),
 );

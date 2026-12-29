@@ -1,9 +1,13 @@
-import type { PluginThreadEventPayloads } from "@get-bb/plugin-sdk";
+import type {
+  BbPluginApi,
+  PluginThreadEventPayloads,
+} from "@get-bb/plugin-sdk";
 import {
   createFakePluginHost,
   makeMessageDispatchHookContext,
-  makeThreadResponse,
-} from "@get-bb/plugin-sdk/testing";
+  startPlugin,
+} from "@get-bb/plugin/bb-only/testing";
+import { makeThreadResponse } from "@get-bb/plugin/testing";
 import { EnvHttpProxyAgent } from "undici";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -15,8 +19,13 @@ import {
   parseStoredNotificationLevel,
   type NotificationLevel,
 } from "./preferences.js";
-import { createPushNotificationsApply, inject, provides } from "./server.js";
-import { definePlugin, testFactory } from "@get-bb/plugin-sdk/next";
+import {
+  createPushNotificationsApply,
+  inject,
+  provides,
+  settings,
+} from "./server.js";
+import { definePlugin } from "@get-bb/plugin/server";
 import type {
   ExpoAlertPushMessage,
   ExpoPushMessage,
@@ -30,13 +39,17 @@ type PendingInteraction =
 function createPushNotificationsPlugin(
   options: Parameters<typeof createPushNotificationsApply>[0],
 ) {
-  return testFactory(
-    definePlugin({
-      inject,
-      provides,
-      apply: createPushNotificationsApply(options),
-    }),
-  );
+  return async (bb: BbPluginApi) => {
+    await startPlugin(
+      definePlugin({
+        inject,
+        provides,
+        settings,
+        apply: createPushNotificationsApply(options),
+      }),
+      { bb },
+    );
+  };
 }
 
 const COALESCE_MS = 10;
@@ -2125,6 +2138,33 @@ describe("sending notifications", () => {
 });
 
 describe("thread notification levels", () => {
+  it("answers keyed reads and tells every client which threads changed", async () => {
+    const host = await setup();
+    try {
+      const parent = host.setThread({ id: "parent" });
+      const child = host.setThread({
+        id: "child",
+        parentThreadId: parent.id,
+      });
+      await host.setLevel(parent.id, "muted");
+      await expect(
+        host.harness.behavior.callRpc("threadNotifications.keyed", {
+          keys: [child.id],
+        }),
+      ).resolves.toEqual({
+        child: {
+          own: "inherit",
+          ancestorCap: { level: "muted", threadId: "parent" },
+        },
+      });
+      expect(host.harness.experimental_rpcInvalidations.flat()).toEqual(
+        expect.arrayContaining(["thread:parent", "thread:child"]),
+      );
+    } finally {
+      await host.cleanup();
+    }
+  });
+
   it.each([
     {
       name: "unset worker under an unset parent gets the child default",

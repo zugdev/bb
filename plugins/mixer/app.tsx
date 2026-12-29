@@ -1,11 +1,8 @@
-import { definePlugin } from "@get-bb/plugin-sdk/next";
 import {
-  messageDirective,
-  type MessageDirectiveProps,
-} from "@get-bb/plugin-sdk/next/app";
-import {
+  definePluginApp,
   experimental_WideBlock as WideBlock,
   useRpc,
+  type PluginMessageDirectiveProps,
 } from "@get-bb/plugin-sdk/app";
 import { useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,7 +35,7 @@ function MixerDirective({
   attributes,
   source,
   message: { threadId },
-}: MessageDirectiveProps) {
+}: PluginMessageDirectiveProps) {
   const rpc = useRpc<typeof mixerRpcContract>();
   const file = attributes.file?.trim() ?? "";
   const isValid = isMixerFileName(file);
@@ -102,23 +99,18 @@ function MixerDirective({
   );
 }
 
-const entry = definePlugin({
-  runtime: "app",
-  inject: ["slots"],
-  apply(ctx) {
-    ctx.slots.register(messageDirective, {
-      id: "mixer",
-      component: (props) => (
-        <MixerDirective
-          key={JSON.stringify([
-            props.message.threadId,
-            props.message.id,
-            props.attributes.file ?? "",
-          ])}
-          {...props}
-        />
-      ),
-    });
-  },
+export default definePluginApp((app) => {
+  app.slots.messageDirective({
+    id: "mixer",
+    component: (props) => (
+      <MixerDirective
+        key={JSON.stringify([
+          props.message.threadId,
+          props.message.id,
+          props.attributes.file ?? "",
+        ])}
+        {...props}
+      />
+    ),
+  });
 });
-export default entry;

@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  useBbNavigate,
-  useBbContext,
-  useRpc,
-  useSettings,
-} from "@get-bb/plugin-sdk/app";
-import {
-  notifications,
-  type pushNotificationsRpcContract,
-} from "./contract.js";
+import { useBbContext, useSettings } from "@get-bb/plugin/ui";
+import { Navigate, Shell, ThreadsView } from "@get-bb/plugin";
+import { definePlugin, useEvent, useService } from "@get-bb/plugin/app";
+import { Notifications } from "./contract.js";
 import {
   clientChannel,
   createClientDelivery,
@@ -19,24 +13,16 @@ import {
 } from "./client.js";
 import { notificationsThreadAction } from "./notificationsAction.js";
 
-import {
-  appOverlay,
-  settingsSection,
-  threadAction,
-} from "@get-bb/plugin-sdk/next/app";
-import { definePlugin } from "@get-bb/plugin-sdk/next";
-import { createContextHook } from "@get-bb/plugin-sdk/next/react";
-
 const CLIENT_CHECK_IN_MS = 2 * 60 * 1_000;
 
 function useClientRegistration(): { current: string | null } {
-  const rpc = useRpc<typeof pushNotificationsRpcContract>();
+  const client = useService(Notifications);
   const clientId = useRef<string | null>(null);
   useEffect(() => {
     let disposed = false;
     const register = () => {
       void describeRegistration()
-        .then((input) => rpc.call("clients.register", input))
+        .then((input) => client.registerClient(input))
         .then((result) => {
           if (!disposed) clientId.current = result.clientId;
         })
@@ -50,15 +36,14 @@ function useClientRegistration(): { current: string | null } {
       clearInterval(timer);
       window.removeEventListener("focus", register);
     };
-  }, [rpc]);
+  }, [client]);
   return clientId;
 }
 
 function NotificationDelivery() {
-  const events = useEntry();
-  const navigate = useBbNavigate();
+  const navigate = useService(Navigate);
+  const client = useService(Notifications);
   const clientId = useClientRegistration();
-  const rpc = useRpc<typeof pushNotificationsRpcContract>();
   const { values } = useSettings();
   const { threadId } = useBbContext();
   const currentThreadId = useRef(threadId);
@@ -86,48 +71,39 @@ function NotificationDelivery() {
         if (channel !== "mobile" && notificationPermission() !== "granted") {
           return;
         }
-        void rpc.call("presence.touch", { channel }).catch(() => undefined);
+        void client.touch({ channel }).catch(() => undefined);
       }),
-    [rpc],
+    [client],
   );
-  useEffect(
-    () =>
-      events.on("delivery/received", (payload) => {
-        const channel = clientChannel();
-        const enabled =
-          channel !== null && values?.[`${channel}Enabled`] === true;
-        const current = delivery.current;
-        if (current === null) return;
+  useEvent(Notifications, "received", (payload) => {
+    const channel = clientChannel();
+    const enabled = channel !== null && values?.[`${channel}Enabled`] === true;
+    const current = delivery.current;
+    if (current === null) return;
 
-        void current
-          .deliver(payload, enabled)
-          .then(() => {
-            if (
-              !enabled ||
-              channel === null ||
-              !payload.channels.includes(channel) ||
-              notificationPermission() !== "granted"
-            ) {
-              return;
-            }
-            return rpc.call("notifications.received", { id: payload.id });
-          })
-          .catch(() => undefined);
-      }),
-    [events, values, rpc],
-  );
-  useEffect(
-    () =>
-      events.on("delivery/dismissed", (payload) =>
-        delivery.current?.dismiss(payload),
-      ),
-    [events],
+    void current
+      .deliver(payload, enabled)
+      .then(() => {
+        if (
+          !enabled ||
+          channel === null ||
+          !payload.channels.includes(channel) ||
+          notificationPermission() !== "granted"
+        ) {
+          return;
+        }
+        return client.acknowledge({ id: payload.id });
+      })
+      .catch(() => undefined);
+  });
+  useEvent(Notifications, "dismissed", (payload) =>
+    delivery.current?.dismiss(payload),
   );
   return null;
 }
 
 function NotificationSettings() {
-  const rpc = useRpc<typeof pushNotificationsRpcContract>();
+  const client = useService(Notifications);
   const { values } = useSettings();
   const channel = clientChannel();
   const [permission, setPermission] = useState(notificationPermission);
@@ -158,7 +134,7 @@ function NotificationSettings() {
     setMessage(null);
     try {
       setPermission(await Notification.requestPermission());
-      await rpc.call("clients.register", await describeRegistration());
+      await client.registerClient(await describeRegistration());
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     } finally {
@@ -171,7 +147,7 @@ function NotificationSettings() {
     setBusy(true);
     setMessage(null);
     try {
-      await rpc.call("notifications.test", { channel });
+      await client.test({ channel });
       setMessage(
         `Test sent to connected ${channel} clients with notification permission.`,
       );
@@ -228,20 +204,17 @@ function NotificationSettings() {
   );
 }
 
-const entry = definePlugin({
-  runtime: "app",
-  inject: ["slots", notifications],
-  apply({ slots }) {
-    slots.register(appOverlay, {
+export default definePlugin({
+  inject: [Navigate, Notifications, Shell, ThreadsView],
+  apply(ctx) {
+    ctx.shell.appOverlay.add({
       id: "delivery",
       component: NotificationDelivery,
     });
-    slots.register(settingsSection, {
+    ctx.shell.settingsSection.add({
       id: "device",
       component: NotificationSettings,
     });
-    slots.register(threadAction, notificationsThreadAction);
+    ctx.threadsView.action.add(notificationsThreadAction);
   },
 });
-const useEntry = createContextHook<typeof entry>();
-export default entry;

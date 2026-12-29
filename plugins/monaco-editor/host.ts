@@ -2,12 +2,9 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { experimental_forkHostProcess as fork } from "@get-bb/plugin-sdk/process";
-import {
-  experimental_defineHostEntry,
-  type ExperimentalHostWorkerLease,
-} from "@get-bb/plugin-sdk/host";
-import { tsHostContract } from "./contract.js";
+import { definePlugin, type HostWorkerLease } from "@get-bb/plugin/host";
+import { forkHostProcess as fork } from "@get-bb/plugin/process";
+import { MonacoEditorHost } from "./contract.js";
 
 const REQUEST_TIMEOUT_MS = 60_000;
 const IDLE_SHUTDOWN_MS = 15 * 60_000;
@@ -22,7 +19,9 @@ export function findTsServer(file: string): string | null {
   const direct = join(dirname(packageJson), "lib", "tsserver.js");
   if (existsSync(direct)) return direct;
   try {
-    return createRequire(packageJson).resolve("@typescript/old/lib/tsserver.js");
+    return createRequire(packageJson).resolve(
+      "@typescript/old/lib/tsserver.js",
+    );
   } catch {
     return null;
   }
@@ -34,13 +33,18 @@ interface Pending {
   timer: NodeJS.Timeout;
 }
 
-export function parseFrames(buffer: Buffer): { messages: unknown[]; rest: Buffer } {
+export function parseFrames(buffer: Buffer): {
+  messages: unknown[];
+  rest: Buffer;
+} {
   const messages: unknown[] = [];
   let rest = buffer;
   for (;;) {
     const headerEnd = rest.indexOf("\r\n\r\n");
     if (headerEnd < 0) break;
-    const match = /Content-Length: (\d+)/i.exec(rest.subarray(0, headerEnd).toString("utf8"));
+    const match = /Content-Length: (\d+)/i.exec(
+      rest.subarray(0, headerEnd).toString("utf8"),
+    );
     const start = headerEnd + 4;
     if (match === null) {
       rest = rest.subarray(start);
@@ -48,7 +52,9 @@ export function parseFrames(buffer: Buffer): { messages: unknown[]; rest: Buffer
     }
     const length = Number(match[1]);
     if (rest.length < start + length) break;
-    messages.push(JSON.parse(rest.subarray(start, start + length).toString("utf8")));
+    messages.push(
+      JSON.parse(rest.subarray(start, start + length).toString("utf8")),
+    );
     rest = rest.subarray(start + length);
   }
   return { messages, rest };
@@ -63,7 +69,7 @@ class TsServer {
 
   constructor(
     private readonly child: ChildProcess,
-    private readonly lease: ExperimentalHostWorkerLease,
+    private readonly lease: HostWorkerLease,
     private readonly onExit: () => void,
   ) {
     child.stdout?.on("data", (chunk: Buffer) => this.receive(chunk));
@@ -105,7 +111,8 @@ class TsServer {
         body?: unknown;
         message?: string;
       };
-      if (response.type !== "response" || response.request_seq === undefined) continue;
+      if (response.type !== "response" || response.request_seq === undefined)
+        continue;
       const entry = this.pending.get(response.request_seq);
       if (entry === undefined) continue;
       this.pending.delete(response.request_seq);
@@ -135,27 +142,34 @@ class TsServer {
 
   async sync(file: string, content: string) {
     if (this.openFiles.get(file) === content) return;
-    await this.request("updateOpen", { openFiles: [{ file, fileContent: content }] });
+    await this.request("updateOpen", {
+      openFiles: [{ file, fileContent: content }],
+    });
     this.openFiles.set(file, content);
   }
 }
 
-const servers = new Map<string, TsServer>();
-
 function serverFor(
+  servers: Map<string, TsServer>,
   file: string,
-  retain: () => ExperimentalHostWorkerLease,
+  retain: () => HostWorkerLease,
 ): TsServer | null {
   const tsserverPath = findTsServer(file);
   if (tsserverPath === null) return null;
   const existing = servers.get(tsserverPath);
   if (existing !== undefined) return existing;
-  const child = fork(tsserverPath, ["--disableAutomaticTypingAcquisition", "--locale", "en"], {
-    cwd: dirname(file),
-    execArgv: [],
-    stdio: ["pipe", "pipe", "pipe", "ipc"],
-  });
-  const server = new TsServer(child, retain(), () => servers.delete(tsserverPath));
+  const child = fork(
+    tsserverPath,
+    ["--disableAutomaticTypingAcquisition", "--locale", "en"],
+    {
+      cwd: dirname(file),
+      execArgv: [],
+      stdio: ["pipe", "pipe", "pipe", "ipc"],
+    },
+  );
+  const server = new TsServer(child, retain(), () =>
+    servers.delete(tsserverPath),
+  );
   servers.set(tsserverPath, server);
   return server;
 }
@@ -164,47 +178,65 @@ function documentationText(documentation: unknown): string {
   if (typeof documentation === "string") return documentation;
   if (!Array.isArray(documentation)) return "";
   return documentation
-    .map((part: { text?: unknown }) => (typeof part.text === "string" ? part.text : ""))
+    .map((part: { text?: unknown }) =>
+      typeof part.text === "string" ? part.text : "",
+    )
     .join("");
 }
 
-export default experimental_defineHostEntry({
-  contract: tsHostContract,
-  handlers: {
-    async definition({ file, content, line, offset }, context) {
-      const server = serverFor(file, () => context.experimental_retainWorker());
-      if (server === null) return { definitions: [] };
-      await server.sync(file, content);
-      const body = (await server.request("definitionAndBoundSpan", { file, line, offset })) as {
-        definitions?: { file: string; start: { line: number; offset: number }; end: { line: number; offset: number } }[];
-      } | undefined;
-      return {
-        definitions: (body?.definitions ?? []).map((entry) => ({
-          file: entry.file,
-          start: { line: entry.start.line, offset: entry.start.offset },
-          end: { line: entry.end.line, offset: entry.end.offset },
-        })),
-      };
-    },
-    async hover({ file, content, line, offset }, context) {
-      const server = serverFor(file, () => context.experimental_retainWorker());
-      if (server === null) return { contents: [] };
-      await server.sync(file, content);
-      const body = (await server
-        .request("quickinfo", { file, line, offset })
-        .catch(() => undefined)) as { displayString?: string; documentation?: unknown } | undefined;
-      if (body?.displayString === undefined || body.displayString === "") return { contents: [] };
-      const documentation = documentationText(body.documentation);
-      return {
-        contents: [
-          `\`\`\`typescript\n${body.displayString}\n\`\`\``,
-          ...(documentation === "" ? [] : [documentation]),
-        ],
-      };
-    },
-  },
-  dispose() {
-    for (const server of servers.values()) server.kill();
-    servers.clear();
+export default definePlugin({
+  provides: [MonacoEditorHost],
+  apply(ctx) {
+    const servers = new Map<string, TsServer>();
+    ctx.effect(() => () => {
+      for (const server of servers.values()) server.kill();
+      servers.clear();
+    });
+    ctx.provide(MonacoEditorHost, {
+      async definition({ file, content, line, offset }, call) {
+        const server = serverFor(servers, file, () => call.retainWorker());
+        if (server === null) return { definitions: [] };
+        await server.sync(file, content);
+        const body = (await server.request("definitionAndBoundSpan", {
+          file,
+          line,
+          offset,
+        })) as
+          | {
+              definitions?: {
+                file: string;
+                start: { line: number; offset: number };
+                end: { line: number; offset: number };
+              }[];
+            }
+          | undefined;
+        return {
+          definitions: (body?.definitions ?? []).map((entry) => ({
+            file: entry.file,
+            start: { line: entry.start.line, offset: entry.start.offset },
+            end: { line: entry.end.line, offset: entry.end.offset },
+          })),
+        };
+      },
+      async hover({ file, content, line, offset }, call) {
+        const server = serverFor(servers, file, () => call.retainWorker());
+        if (server === null) return { contents: [] };
+        await server.sync(file, content);
+        const body = (await server
+          .request("quickinfo", { file, line, offset })
+          .catch(() => undefined)) as
+          | { displayString?: string; documentation?: unknown }
+          | undefined;
+        if (body?.displayString === undefined || body.displayString === "")
+          return { contents: [] };
+        const documentation = documentationText(body.documentation);
+        return {
+          contents: [
+            `\`\`\`typescript\n${body.displayString}\n\`\`\``,
+            ...(documentation === "" ? [] : [documentation]),
+          ],
+        };
+      },
+    });
   },
 });

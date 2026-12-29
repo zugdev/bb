@@ -1,5 +1,10 @@
 {
   "protocolVersion": 298,
-  "sha256": "8e50746cdbfb368d2193c4712fd5d66673a4244450f7bf414bc5ee7b8e729621",
-  "compatibleChanges": []
+  "sha256": "59a0831d7498b5f971598549a0eaa6f839bca3e9f90941ea476a87805dfd783f",
+  "compatibleChanges": [
+    {
+      "sha256": "59a0831d7498b5f971598549a0eaa6f839bca3e9f90941ea476a87805dfd783f",
+      "reason": "Only the provider.health response changes: setupPlanLabel is optional and new, and its previous name is no longer in the schema. The health schema keeps fields it does not know, so both names pass through old and new daemons, and a daemon that sends neither is still valid (test/contract.test.ts)."
+    }
+  ]
 }

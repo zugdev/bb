@@ -684,8 +684,8 @@ function TokenUsagePage() {
       ? { from: data?.from ?? "", to: data?.to ?? "" }
       : { from: period.from ?? "", to: period.to ?? "" };
   return (
-    <div className="@container h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
+    <div className="h-full overflow-y-auto">
+      <div className="@container mx-auto flex max-w-5xl flex-col gap-6 p-4">
         <div className="flex flex-wrap items-center gap-1">
           {PRESETS.map(({ days, label }) => (
             <button

@@ -5,14 +5,14 @@ import {
   useState,
   type ComponentProps,
 } from "react";
-import { observeSharedResize } from "@/lib/shared-resize-observer";
 import {
-  experimental_SidebarNavigationIcon as SidebarNavigationIcon,
-  experimental_useSidebarNavigation,
-  experimental_useSidebarNavigationSplit,
-  type ExperimentalSidebarNavigationItem,
-  type ExperimentalSidebarNavigationProps,
-} from "@get-bb/plugin-sdk/app";
+  type SidebarNavigationProps,
+  SidebarNavigationIcon,
+  useSidebarNavigation,
+  useSidebarNavigationSplit,
+  type SidebarNavigationItem,
+} from "@get-bb/plugin/ui";
+import { observeSharedResize } from "@/lib/shared-resize-observer";
 import { Button } from "@/components/ui/button";
 import {
   COARSE_POINTER_HEADER_ICON_BUTTON_CLASS,
@@ -81,12 +81,12 @@ function NavigationListRow({
   item,
   isCompactViewport,
 }: {
-  item: ExperimentalSidebarNavigationItem;
+  item: SidebarNavigationItem;
   isCompactViewport: boolean;
 }) {
   const { activeItemId, actions, isShortcutModifierHeld } =
-    experimental_useSidebarNavigation();
-  const split = experimental_useSidebarNavigationSplit(item.id);
+    useSidebarNavigation();
+  const split = useSidebarNavigationSplit(item.id);
   const [isDropdownOpen, setDropdownOpen] = useState(false);
   const [isContextMenuOpen, setContextMenuOpen] = useState(false);
   const shortcut = isShortcutModifierHeld ? item.shortcut : null;
@@ -266,7 +266,7 @@ const HeaderMoreButton = forwardRef<
 HeaderMoreButton.displayName = "HeaderMoreButton";
 
 export function TopListMoreButton() {
-  const { items } = experimental_useSidebarNavigation();
+  const { items } = useSidebarNavigation();
   const hidden = items.filter((item) => !item.isVisible);
   if (hidden.length === 0) return null;
   const hiddenBadgeLabels = hiddenNavigationBadgeLabels(hidden);
@@ -302,10 +302,8 @@ export function TopListMoreButton() {
   );
 }
 
-export function TopList({
-  isCompactViewport,
-}: ExperimentalSidebarNavigationProps) {
-  const { items } = experimental_useSidebarNavigation();
+export function TopList({ isCompactViewport }: SidebarNavigationProps) {
+  const { items } = useSidebarNavigation();
   const visible = items.filter((item) => item.isVisible);
   const [destinationsRef, destinationsOverflow] = useScrollOverflow(
     visible.length,

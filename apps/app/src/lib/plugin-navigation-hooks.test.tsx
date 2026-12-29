@@ -27,7 +27,7 @@ import { PluginContext } from "@/components/plugin/plugin-context";
 import { PluginSlotMount } from "@/components/plugin/PluginSlotMount";
 import { CompactViewportOverrideProvider } from "@bb/shared-ui/hooks/use-compact-viewport";
 import { RouteNavigationProvider } from "@/components/ui/app-route-anchor";
-import type { SettingsSectionId } from "@/components/settings/settings-sections";
+import type { SettingsSectionId } from "@/lib/settings-sections";
 import {
   threadDetailBootstrapQueryKey,
   threadQueryKey,

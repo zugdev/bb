@@ -47,12 +47,16 @@ function windows(fiveHour: number, weekly: number): ProviderUsage {
 
 function antigravityUsage(claude: number, gemini: number): ProviderUsage {
   return normalizeUsageMeasurement({
+    accountKey: null,
+    observedAt: null,
     usage: {
       status: "ok",
+      plan: null,
       accountEmail: null,
       planLabel: null,
       windows: [
         {
+          id: "claude-weekly",
           label: "Claude and GPT models: Weekly Limit",
           kind: "weekly",
           model: "claude and GPT",
@@ -61,6 +65,7 @@ function antigravityUsage(claude: number, gemini: number): ProviderUsage {
           cost: null,
         },
         {
+          id: "gemini-weekly",
           label: "Gemini Models: Weekly Limit",
           kind: "weekly",
           model: "gemini",

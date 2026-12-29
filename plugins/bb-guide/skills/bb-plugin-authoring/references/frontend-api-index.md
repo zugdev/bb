@@ -1,6 +1,6 @@
 # Frontend API symbol index
 
-Use this index to check public imports from `@get-bb/plugin-sdk/app`, `/next/app` and `/next/react`.
+Use this index to check public imports from `@get-bb/plugin-sdk/app`.
 Read the other frontend references for behavior, fields, and examples.
 Read the installed SDK declarations for the exact current signatures.
 
@@ -106,8 +106,9 @@ Read the installed SDK declarations for the exact current signatures.
 `ExperimentalMessageMetadataPlacement`, `ExperimentalMessageMetadataProps`,
 `ExperimentalMessageMetadataRegistration`, `ExperimentalOpenTabOptions`, `ExperimentalOwnTab`,
 `ExperimentalOwnTabPane`, `ExperimentalOwnTabTarget`, `ExperimentalPageBreadcrumb`,
-`ExperimentalPageTitle`, `ExperimentalPanelController`, `ExperimentalPanelTab`,
-`ExperimentalPanelTabDetail`, `ExperimentalPanelTabIconProps`, `ExperimentalPanelTabs`,
+`ExperimentalPageTitle`, `ExperimentalPanelController`, `ExperimentalPanelLocation`,
+`ExperimentalPanelSurface`, `ExperimentalPanelTab`, `ExperimentalPanelTabDetail`,
+`ExperimentalPanelTabIconProps`, `ExperimentalPanelTabProps`, `ExperimentalPanelTabs`,
 `ExperimentalPermissionModePickerProps`, `ExperimentalPluginActionContext`,
 `ExperimentalPluginBrowserPage`, `ExperimentalPluginBrowserPageEvaluateOptions`,
 `ExperimentalPluginBrowserPageWorld`, `ExperimentalPluginBrowserToolbarActionProps`,
@@ -135,8 +136,12 @@ Read the installed SDK declarations for the exact current signatures.
 `ExperimentalSidebarNavigationRegistration`, `ExperimentalSidebarNavigationShortcut`,
 `ExperimentalSidebarNavigationSplit`, `ExperimentalSidebarNavigationSplitOptions`,
 `ExperimentalSidebarNavigationState`, `ExperimentalSidebarNavigationTarget`,
-`ExperimentalTabContext`, `ExperimentalTabReference`, `ExperimentalTabRegistration`,
-`ExperimentalTabTargetReference`, `ExperimentalThread`, `ExperimentalThreadActionTabProps`,
+`ExperimentalTabContext`, `ExperimentalTabLauncher`, `ExperimentalTabPresentation`,
+`ExperimentalTabReference`, `ExperimentalTabRegistration`, `ExperimentalTabTargetReference`,
+`ExperimentalTerminalAppearance`, `ExperimentalTerminalColor`, `ExperimentalTerminalConnectOptions`,
+`ExperimentalTerminalConnection`, `ExperimentalTerminalConnectionState`, `ExperimentalTerminalFile`,
+`ExperimentalTerminalRendererProps`, `ExperimentalTerminalRendererRegistration`,
+`ExperimentalTerminalSession`, `ExperimentalThread`, `ExperimentalThreadActionTabProps`,
 `ExperimentalThreadChatMessageAction`, `ExperimentalThreadComposerOverlayProps`,
 `ExperimentalThreadComposerOverlayRegistration`, `ExperimentalThreadContextCardProps`,
 `ExperimentalThreadContextCardRowProps`, `ExperimentalThreadContextCardRowRegistration`,
@@ -209,29 +214,3 @@ Read the installed SDK declarations for the exact current signatures.
 `StandardSchemaV1`, `StandardSchemaV1InferInput`, `StandardSchemaV1InferOutput`,
 `StandardSchemaV1Issue`, `StandardSchemaV1Result`, `ThreadChatMessageReference`, `ThreadChatProps`,
 `UrlLinkProps`, `UseBranchesArgs`, `UseCheckoutStateArgs`
-
-## `@get-bb/plugin-sdk/next/app`
-
-### Runtime values
-
-`appOverlay`, `codeFenceRenderer`, `command`, `composer`, `composerCommand`,
-`composerCustomization`, `defineInteraction`, `defineSlot`, `dialogs`, `fileOpener`,
-`homepageSection`, `interactions`, `mentions`, `messageDirective`, `navigate`, `navigation`,
-`settingsSection`, `sidebar`, `sidebarFooter`, `tab`, `threadAction`, `threadContextItem`,
-`threadInfoRow`, `threadInfoSection`, `threadRowMetadata`
-
-### Type exports
-
-`AppOutlet`, `AppSlots`, `CodeFenceRendererProps`, `CommandContext`, `CommandRegistration`,
-`ComposerCommandRegistration`, `ComposerCustomization`, `ComposerTarget`, `FileOpenerProps`,
-`FileOpenerRegistration`, `FileOpenerSource`, `Interaction`, `InteractionOptions`,
-`InteractionProps`, `InteractionResult`, `Interactions`, `MentionContext`, `MentionProvider`,
-`MentionSearch`, `Mentions`, `MessageDirectiveProps`, `SidebarFooterAction`,
-`SidebarFooterController`, `SidebarFooterDisclosureProps`, `Slot`, `ThreadActionDataInput`,
-`ThreadActionRegistration`
-
-## `@get-bb/plugin-sdk/next/react`
-
-### Runtime values
-
-`createContextHook`, `useObserve`, `usePluginContext`, `useService`

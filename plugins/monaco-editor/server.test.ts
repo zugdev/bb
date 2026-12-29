@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import {
+  createFakePluginHost,
+  startPlugin,
+} from "@get-bb/plugin/bb-only/testing";
 import plugin from "./server";
 
 const source = {
@@ -32,7 +35,7 @@ async function setup(root = storageRootPath) {
       files: { read, listPaths, write },
     },
   });
-  await plugin(bb);
+  await startPlugin(plugin, { bb });
   return { harness, storageLocation, read, listPaths, write };
 }
 
@@ -47,8 +50,12 @@ describe("thread storage host routing", () => {
       hostId,
       rootPath: storageRootPath,
       path: `${storageRootPath}/notes/document.txt`,
+      signal: expect.any(AbortSignal),
     });
-    expect(storageLocation).toHaveBeenCalledWith({ threadId: source.threadId });
+    expect(storageLocation).toHaveBeenCalledWith({
+      threadId: source.threadId,
+      signal: expect.any(AbortSignal),
+    });
     expect(result).toMatchObject({
       kind: "text",
       content: "saved text",
@@ -76,6 +83,7 @@ describe("thread storage host routing", () => {
         hostId,
         rootPath: root,
         path: expected,
+        signal: expect.any(AbortSignal),
       });
     } finally {
       await harness.lifecycle.dispose();
@@ -104,6 +112,7 @@ describe("thread storage host routing", () => {
         "worktrees",
         "dist",
       ],
+      signal: expect.any(AbortSignal),
     });
     expect(result).toEqual({
       root: storageRootPath,
@@ -157,7 +166,7 @@ describe("go to definition", () => {
         ],
       }),
     });
-    await plugin(bb);
+    await startPlugin(plugin, { bb });
     const result = await harness.callRpc("definition", {
       source: {
         kind: "workspace",
@@ -172,7 +181,7 @@ describe("go to definition", () => {
     });
     expect(harness.experimental_hostRpcCalls).toEqual([
       {
-        method: "definition",
+        method: "svc.monaco-editor.host.definition",
         hostId: "laptop",
         input: {
           file: `${workspace}/src/host.ts`,
@@ -181,6 +190,7 @@ describe("go to definition", () => {
           offset: 4,
         },
         timeoutMs: 90_000,
+        signal: expect.any(AbortSignal),
       },
     ]);
     expect(result).toEqual({

@@ -2,12 +2,9 @@
 
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type {
-  ExperimentalBadge,
-  ExperimentalSidebarNavigationItem,
-  ExperimentalSidebarNavigationProps,
-} from "@get-bb/plugin-sdk/app";
-import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import type { Badge, SidebarNavigationItem } from "@get-bb/plugin/ui";
+import type { ExperimentalSidebarNavigationProps } from "@get-bb/plugin-sdk/app";
+import { loadPluginApp, renderSlot } from "@get-bb/plugin/bb-only/testing/app";
 
 const app = await loadPluginApp(() => import("./app"));
 const rail = app.experimentalSidebarNavigations.find(
@@ -25,9 +22,9 @@ if (!TopListHeader) throw new Error("Top list registers no header");
 function hostItem(
   id: string,
   label: string,
-  action: ExperimentalSidebarNavigationItem["action"],
-  overrides: Partial<ExperimentalSidebarNavigationItem> = {},
-): ExperimentalSidebarNavigationItem {
+  action: SidebarNavigationItem["action"],
+  overrides: Partial<SidebarNavigationItem> = {},
+): SidebarNavigationItem {
   return {
     id,
     label,
@@ -47,8 +44,8 @@ function panelItem(
   pluginId: string,
   panelId: string,
   label: string,
-  overrides: Partial<ExperimentalSidebarNavigationItem> = {},
-): ExperimentalSidebarNavigationItem {
+  overrides: Partial<SidebarNavigationItem> = {},
+): SidebarNavigationItem {
   return {
     id: `${pluginId}/${panelId}`,
     label,
@@ -93,7 +90,7 @@ function props(
 }
 
 function renderRail(
-  items: readonly ExperimentalSidebarNavigationItem[],
+  items: readonly SidebarNavigationItem[],
   activeItemId: string | null = null,
 ) {
   return renderSlot(rail!, props("rail"), {
@@ -106,7 +103,7 @@ function renderRail(
 }
 
 function renderTopList(
-  items: readonly ExperimentalSidebarNavigationItem[],
+  items: readonly SidebarNavigationItem[],
   activeItemId: string | null = null,
 ) {
   return renderSlot(topList!, props("list"), {
@@ -119,10 +116,10 @@ function badgeOf(element: HTMLElement): HTMLElement | null {
 }
 
 function withBadge(
-  item: ExperimentalSidebarNavigationItem,
-  badge: ExperimentalBadge,
-  overrides: Partial<ExperimentalSidebarNavigationItem> = {},
-): ExperimentalSidebarNavigationItem {
+  item: SidebarNavigationItem,
+  badge: Badge,
+  overrides: Partial<SidebarNavigationItem> = {},
+): SidebarNavigationItem {
   return { ...item, badge, ...overrides };
 }
 
@@ -203,7 +200,7 @@ describe("Rail", () => {
 
 describe("Rail header", () => {
   function renderHeader(
-    items: readonly ExperimentalSidebarNavigationItem[],
+    items: readonly SidebarNavigationItem[],
     isShortcutModifierHeld = false,
   ) {
     return renderSlot(
@@ -243,15 +240,33 @@ describe("Top list", () => {
     ).toBeNull();
   });
 
-  function renderTopListHeader(
-    items: readonly ExperimentalSidebarNavigationItem[],
-  ) {
+  function renderTopListHeader(items: readonly SidebarNavigationItem[]) {
     return renderSlot(
       { component: TopListHeader! },
       { width: 200, controlSize: 28, isCompactViewport: false },
       { sidebarNavigation: { items } },
     );
   }
+
+  it.each([
+    ["More", renderTopListHeader],
+    ["Docs panel options", renderTopList],
+  ] as const)(
+    "keeps the page interactive while %s is open",
+    async (name, renderList) => {
+      renderList([NEW_THREAD, SEARCH, DOCS]);
+
+      fireEvent.pointerDown(screen.getByRole("button", { name }), {
+        button: 0,
+      });
+      await screen.findByRole("menu");
+
+      expect
+        .soft(getComputedStyle(document.body).pointerEvents)
+        .not.toBe("none");
+      expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
+    },
+  );
 
   it("leaves More to the header, which shows it only when something is hidden", () => {
     renderTopList([NEW_THREAD, SEARCH, PLUGINS]);

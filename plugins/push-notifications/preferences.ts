@@ -1,4 +1,4 @@
-import type { Threads } from "@get-bb/plugin-sdk/next";
+import type { Client, Threads } from "@get-bb/plugin";
 import { z } from "zod";
 
 export const notificationLevelSchema = z.enum(["all", "input-only", "muted"]);
@@ -166,7 +166,7 @@ export interface NotificationPreferences {
 }
 
 export function createNotificationPreferences(args: {
-  threads: Threads;
+  threads: Client<typeof Threads>;
   getDefaults(): Promise<NotificationDefaults>;
   publish(threadIds: readonly string[]): void;
 }): NotificationPreferences {
@@ -235,9 +235,7 @@ export function createNotificationPreferences(args: {
   }
 
   async function publishSubtree(threadId: string): Promise<void> {
-    const { threads } = await service
-      .byId(threadId)
-      .relationships.descendants();
+    const { threads } = await service.relationships.descendants(threadId);
     publish([threadId, ...(threads[0]?.descendantIds ?? [])]);
   }
 
@@ -258,13 +256,12 @@ export function createNotificationPreferences(args: {
     },
     async set(threadId, level) {
       await requireInputs(threadId);
-      await service
-        .byId(threadId)
-        .metadata.update(
-          level === "inherit"
-            ? { remove: [NOTIFICATIONS_METADATA_KEY] }
-            : { set: { [NOTIFICATIONS_METADATA_KEY]: { own: level } } },
-        );
+      await service.metadata.update(
+        threadId,
+        level === "inherit"
+          ? { remove: [NOTIFICATIONS_METADATA_KEY] }
+          : { set: { [NOTIFICATIONS_METADATA_KEY]: { own: level } } },
+      );
       await publishSubtree(threadId);
       return (await requireInputs(threadId)).inputs;
     },

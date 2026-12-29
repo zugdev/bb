@@ -30,16 +30,27 @@ export function formatUsageReset(resetsAt: string | null): string | null {
   return `Resets ${formatted}`;
 }
 
+function dollarFormatter(minimumFractionDigits: number) {
+  return new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits,
+    maximumFractionDigits: 2,
+  });
+}
+
+let dollars: Intl.NumberFormat | undefined;
+let dollarsWithCents: Intl.NumberFormat | undefined;
+
 export function formatUsdCents(
   cents: number,
   alwaysShowCents: boolean,
 ): string {
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency: "USD",
-    minimumFractionDigits: alwaysShowCents || cents % 100 !== 0 ? 2 : 0,
-    maximumFractionDigits: 2,
-  }).format(cents / 100);
+  const formatter =
+    alwaysShowCents || cents % 100 !== 0
+      ? (dollarsWithCents ??= dollarFormatter(2))
+      : (dollars ??= dollarFormatter(0));
+  return formatter.format(cents / 100);
 }
 
 const HOUR_MS = 3_600_000;
@@ -65,5 +76,7 @@ export function projectedUsagePercent(
 }
 
 export function projectedToneClass(projectedPercent: number): string {
-  return projectedPercent >= 100 ? "text-destructive" : "text-subtle-foreground";
+  return projectedPercent >= 100
+    ? "text-destructive"
+    : "text-subtle-foreground";
 }
