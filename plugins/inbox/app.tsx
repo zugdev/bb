@@ -14,11 +14,11 @@ import {
   useInboxBadge,
 } from "./inbox";
 import {
-  OTHER_SERVER_PANEL_PATH,
   OtherServerHeader,
   OtherServerPanel,
   useOtherServerPageTitle,
 } from "./other-server-panel";
+import { OTHER_SERVER_PANEL_PATH } from "./other-server-route";
 import { InboxSidebarList } from "./sidebar";
 
 export default definePluginApp((app) => {

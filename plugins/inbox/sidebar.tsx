@@ -62,14 +62,15 @@ import {
 } from "./queue";
 import {
   otherServersContract,
-  type OtherServerThread,
+  type OtherServerThreads,
 } from "./other-servers-contract";
+import { useRefetchWhileVisible, useSetArchived } from "./other-server-panel";
 import {
+  NEW_THREAD_ID,
   OTHER_SERVER_PANEL_PATH,
   otherServerSubPath,
   parseOtherServerSubPath,
-  useRefetchWhileVisible,
-} from "./other-server-panel";
+} from "./other-server-route";
 import { ActivityMotion } from "@/components/ui/activity-motion";
 
 interface InboxSectionSpec {
@@ -535,6 +536,26 @@ function OtherServerSections({ onNavigate }: { onNavigate: () => void }) {
   ));
 }
 
+function useOtherServerThreads(
+  server: string,
+  archived: boolean,
+  enabled: boolean,
+) {
+  const { data, error, refetch } = experimental_useRpcQuery({
+    contract: otherServersContract,
+    method: "otherServerThreads",
+    input: { server, archived },
+    enabled,
+  });
+  useRefetchWhileVisible(
+    refetch,
+    OTHER_SERVER_REFRESH_MS,
+    enabled && !archived,
+  );
+  const failure = data?.error ?? (data === undefined ? error?.message : null);
+  return { data: failure ? undefined : data, failure: failure ?? null };
+}
+
 function OtherServerSection({
   name,
   onNavigate,
@@ -546,108 +567,150 @@ function OtherServerSection({
   const [open, setOpen] = useState(
     () => localStorage.getItem(storageKey) !== "true",
   );
-  const { data, error, refetch } = experimental_useRpcQuery({
-    contract: otherServersContract,
-    method: "otherServerThreads",
-    input: { server: name },
-    enabled: open,
-  });
-  useRefetchWhileVisible(refetch, OTHER_SERVER_REFRESH_MS, open);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const live = useOtherServerThreads(name, false, open);
+  const archived = useOtherServerThreads(name, true, open && archivedOpen);
+  const navigate = useBbNavigate();
+  const { setArchived } = useSetArchived();
   const toggle = () => {
     localStorage.setItem(storageKey, String(open));
     setOpen(!open);
   };
-  const failure = data?.error ?? (data === undefined ? error?.message : null);
+  const openThread = (threadId: string) => {
+    navigate.toPluginPanel(OTHER_SERVER_PANEL_PATH, {
+      subPath: otherServerSubPath({ server: name, threadId }),
+    });
+    onNavigate();
+  };
   return (
     <section aria-label={name}>
-      <button
-        type="button"
-        aria-expanded={open}
-        className={SECTION_BUTTON_CLASS}
-        onClick={toggle}
-      >
-        <span className="truncate">{name}</span>
-        {data?.error === null ? (
-          <span className="tabular-nums text-muted-foreground">
-            {data.threads.length}
-          </span>
-        ) : null}
-        <Icon
-          name={open ? "ChevronDown" : "ChevronRight"}
-          className="ml-auto size-3.5"
-        />
-      </button>
-      {!open ? null : failure ? (
-        <p className="px-2 py-1 text-sm text-muted-foreground">{failure}</p>
-      ) : data === undefined ? (
-        <p className="px-2 py-1 text-sm text-muted-foreground">Loading…</p>
-      ) : data.threads.length === 0 ? (
-        <p className="px-2 py-1 text-sm text-muted-foreground">
-          No open threads
-        </p>
-      ) : (
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          className={SECTION_BUTTON_CLASS}
+          onClick={toggle}
+        >
+          <span className="truncate">{name}</span>
+          {live.data === undefined ? null : (
+            <span className="tabular-nums text-muted-foreground">
+              {live.data.threads.length}
+            </span>
+          )}
+          <Icon
+            name={open ? "ChevronDown" : "ChevronRight"}
+            className="ml-auto size-3.5"
+          />
+        </button>
+        <button
+          type="button"
+          aria-label={`New thread on ${name}`}
+          title={`New thread on ${name}`}
+          className={ROW_ACTION_BUTTON_CLASS}
+          onClick={() => openThread(NEW_THREAD_ID)}
+        >
+          <Icon name="Plus" className="size-3.5" />
+        </button>
+      </div>
+      {open ? (
         <OtherServerThreadList
           server={name}
-          threads={data.threads}
-          now={data.readAt}
-          onNavigate={onNavigate}
+          {...live}
+          emptyLabel="No open threads"
+          archiveAction={{ label: "Archive", icon: "Archive" }}
+          onOpen={openThread}
+          onArchiveToggle={(threadId) =>
+            void setArchived({ server: name, threadId }, true)
+          }
         />
-      )}
+      ) : null}
+      {open && live.failure === null ? (
+        <button
+          type="button"
+          aria-expanded={archivedOpen}
+          className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 pl-7 text-left text-2xs text-muted-foreground hover:bg-state-hover"
+          onClick={() => setArchivedOpen(!archivedOpen)}
+        >
+          Archived
+          <Icon
+            name={archivedOpen ? "ChevronDown" : "ChevronRight"}
+            className="size-3"
+          />
+        </button>
+      ) : null}
+      {open && live.failure === null && archivedOpen ? (
+        <OtherServerThreadList
+          server={name}
+          {...archived}
+          emptyLabel="Nothing archived"
+          archiveAction={{ label: "Unarchive", icon: "ArchiveRestore" }}
+          onOpen={openThread}
+          onArchiveToggle={(threadId) =>
+            void setArchived({ server: name, threadId }, false)
+          }
+        />
+      ) : null}
     </section>
   );
 }
 
 function OtherServerThreadList({
   server,
-  threads,
-  now,
-  onNavigate,
+  data,
+  failure,
+  emptyLabel,
+  archiveAction,
+  onOpen,
+  onArchiveToggle,
 }: {
   server: string;
-  threads: readonly OtherServerThread[];
-  now: number;
-  onNavigate: () => void;
+  data: OtherServerThreads | undefined;
+  failure: string | null;
+  emptyLabel: string;
+  archiveAction: { label: string; icon: string };
+  onOpen: (threadId: string) => void;
+  onArchiveToggle: (threadId: string) => void;
 }) {
-  const navigate = useBbNavigate();
   const { experimental_pluginPanel: panel } = useBbContext();
   const shown =
     panel?.path === OTHER_SERVER_PANEL_PATH
       ? parseOtherServerSubPath(panel.subPath)
       : null;
   const [visibleCount, setVisibleCount] = useState(OTHER_SERVER_STEP);
+  if (data === undefined || data.threads.length === 0) {
+    return (
+      <p className="py-1 pr-2 pl-7 text-sm text-muted-foreground">
+        {failure ?? (data === undefined ? "Loading…" : emptyLabel)}
+      </p>
+    );
+  }
   return (
     <ul className="flex flex-col">
-      {threads.slice(0, visibleCount).map((thread) => {
-        const isCurrent =
-          shown?.server === server && shown.threadId === thread.id;
-        return (
-          <li key={thread.id}>
+      {data.threads.slice(0, visibleCount).map((thread) => (
+        <ThreadRow
+          key={thread.id}
+          isCurrent={shown?.server === server && shown.threadId === thread.id}
+          dot={thread.dot}
+          trailing={formatCompactRelativeTime({
+            timestamp: thread.timestamp,
+            now: data.readAt,
+          })}
+          actions={
             <button
               type="button"
-              aria-current={isCurrent ? "true" : undefined}
-              className={cn(ROW_BUTTON_CLASS, isCurrent && "bg-sidebar-accent")}
-              onClick={() => {
-                navigate.toPluginPanel(OTHER_SERVER_PANEL_PATH, {
-                  subPath: otherServerSubPath({ server, threadId: thread.id }),
-                });
-                onNavigate();
-              }}
+              aria-label={`${archiveAction.label} ${thread.title}`}
+              className={ROW_ACTION_BUTTON_CLASS}
+              onClick={() => onArchiveToggle(thread.id)}
             >
-              <span className="flex size-3 shrink-0 items-center justify-center">
-                <ThreadStatusDot dot={thread.dot} />
-              </span>
-              <span className="min-w-0 flex-1 truncate">{thread.title}</span>
-              <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
-                {formatCompactRelativeTime({
-                  timestamp: thread.arrivedAt,
-                  now,
-                })}
-              </span>
+              <Icon name={archiveAction.icon} className="size-3.5" />
             </button>
-          </li>
-        );
-      })}
-      {threads.length > visibleCount ? (
+          }
+          onOpen={() => onOpen(thread.id)}
+        >
+          <span className="truncate">{thread.title}</span>
+        </ThreadRow>
+      ))}
+      {data.threads.length > visibleCount ? (
         <li>
           <button
             type="button"
@@ -785,6 +848,47 @@ function ArchivedInboxSection(props: {
   );
 }
 
+function ThreadRow({
+  threadId,
+  isCurrent,
+  dot,
+  trailing,
+  actions,
+  onOpen,
+  children,
+}: {
+  threadId?: string;
+  isCurrent: boolean;
+  dot: ThreadDot | null;
+  trailing: string;
+  actions: ReactNode;
+  onOpen: (event: MouseEvent) => void;
+  children: ReactNode;
+}) {
+  return (
+    <li className="group relative pointer-coarse:flex pointer-coarse:items-center">
+      <button
+        type="button"
+        data-thread-id={threadId}
+        aria-current={isCurrent ? "true" : undefined}
+        className={cn(ROW_BUTTON_CLASS, isCurrent && "bg-sidebar-accent")}
+        onClick={onOpen}
+      >
+        <span className="flex size-3 shrink-0 items-center justify-center">
+          <ThreadStatusDot dot={dot} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">{children}</span>
+        <span className="shrink-0 text-2xs tabular-nums text-muted-foreground pointer-fine:group-hover:invisible pointer-fine:group-focus-within:invisible pointer-fine:group-has-data-[state=open]:invisible">
+          {trailing}
+        </span>
+      </button>
+      <div className="absolute inset-y-0 right-1 hidden items-center group-focus-within:flex group-hover:flex group-has-data-[state=open]:flex pointer-coarse:static pointer-coarse:flex">
+        {actions}
+      </div>
+    </li>
+  );
+}
+
 function InboxRow({
   thread,
   projects,
@@ -802,58 +906,50 @@ function InboxRow({
 }) {
   const target = useActionTarget(thread);
   return (
-    <li className="group relative pointer-coarse:flex pointer-coarse:items-center">
-      <button
-        type="button"
-        data-thread-id={thread.id}
-        aria-current={isCurrent ? "true" : undefined}
-        className={cn(ROW_BUTTON_CLASS, isCurrent && "bg-sidebar-accent")}
-        onClick={onOpen}
-      >
-        <span className="flex size-3 shrink-0 items-center justify-center">
-          <ThreadStatusDot dot={dot} />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          {projects === null ? null : (
-            <InboxProjectLabel
-              projectId={thread.projectId}
-              projects={projects}
-              className="text-2xs leading-4"
-            />
-          )}
-          <span className="flex min-w-0 items-center gap-1">
-            <span className="truncate">{thread.displayTitle}</span>
-            {thread.experimental_incognito ? (
-              <span
-                role="img"
-                aria-label="Incognito"
-                title="Incognito"
-                className="flex shrink-0 text-muted-foreground"
+    <ThreadRow
+      threadId={thread.id}
+      isCurrent={isCurrent}
+      dot={dot}
+      trailing={trailing}
+      onOpen={onOpen}
+      actions={
+        <>
+          {thread.archivedAt === null ? (
+            <SnoozeMenu thread={target}>
+              <button
+                type="button"
+                aria-label={`Snooze ${thread.displayTitle}`}
+                className={ROW_ACTION_BUTTON_CLASS}
               >
-                <Icon name="Incognito" className="size-3.5" />
-              </span>
-            ) : null}
+                <Icon name="AlarmClock" className="size-3.5" />
+              </button>
+            </SnoozeMenu>
+          ) : null}
+          <ArchiveToggleButton target={target} title={thread.displayTitle} />
+        </>
+      }
+    >
+      {projects === null ? null : (
+        <InboxProjectLabel
+          projectId={thread.projectId}
+          projects={projects}
+          className="text-2xs leading-4"
+        />
+      )}
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="truncate">{thread.displayTitle}</span>
+        {thread.experimental_incognito ? (
+          <span
+            role="img"
+            aria-label="Incognito"
+            title="Incognito"
+            className="flex shrink-0 text-muted-foreground"
+          >
+            <Icon name="Incognito" className="size-3.5" />
           </span>
-        </span>
-        <span className="shrink-0 text-2xs tabular-nums text-muted-foreground pointer-fine:group-hover:invisible pointer-fine:group-focus-within:invisible pointer-fine:group-has-data-[state=open]:invisible">
-          {trailing}
-        </span>
-      </button>
-      <div className="absolute inset-y-0 right-1 hidden items-center group-focus-within:flex group-hover:flex group-has-data-[state=open]:flex pointer-coarse:static pointer-coarse:flex">
-        {thread.archivedAt === null ? (
-          <SnoozeMenu thread={target}>
-            <button
-              type="button"
-              aria-label={`Snooze ${thread.displayTitle}`}
-              className={ROW_ACTION_BUTTON_CLASS}
-            >
-              <Icon name="AlarmClock" className="size-3.5" />
-            </button>
-          </SnoozeMenu>
         ) : null}
-        <ArchiveToggleButton target={target} title={thread.displayTitle} />
-      </div>
-    </li>
+      </span>
+    </ThreadRow>
   );
 }
 
