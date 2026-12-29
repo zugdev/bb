@@ -189,7 +189,7 @@ describe("other server threads", () => {
     [
       "a page that isn't bb",
       async () => new Response("<html>"),
-      "The answer isn't a bb thread list",
+      "This address didn't answer like a bb server",
     ],
     [
       "an unreachable server",

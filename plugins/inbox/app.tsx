@@ -13,6 +13,12 @@ import {
   stepInbox,
   useInboxBadge,
 } from "./inbox";
+import {
+  OTHER_SERVER_PANEL_PATH,
+  OtherServerHeader,
+  OtherServerPanel,
+  useOtherServerPageTitle,
+} from "./other-server-panel";
 import { InboxSidebarList } from "./sidebar";
 
 export default definePluginApp((app) => {
@@ -25,6 +31,17 @@ export default definePluginApp((app) => {
     experimental_ownTab: true,
     experimental_permanentTab: true,
     experimental_useBadge: useInboxBadge,
+  });
+  app.slots.navPanel({
+    id: "other-server",
+    title: "Other server",
+    icon: "Inbox",
+    path: OTHER_SERVER_PANEL_PATH,
+    component: OtherServerPanel,
+    headerContent: OtherServerHeader,
+    experimental_usePageTitle: useOtherServerPageTitle,
+    experimental_hideFromNavigation: true,
+    experimental_ownTab: true,
   });
   app.slots.experimental_threadList({
     id: "inbox",

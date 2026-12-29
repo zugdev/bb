@@ -6,7 +6,7 @@ import type {
 } from "./other-servers-contract";
 
 const PAGE_SIZE = 1_000;
-const READ_TIMEOUT_SECONDS = 30;
+const REQUEST_TIMEOUT_SECONDS = 30;
 const RUNNING_STATUSES = new Set([
   "active",
   "provisioning",
@@ -23,7 +23,7 @@ export type OtherServer =
   | { name: string; error: string }
   | { name: string; error: null; url: string; filter: FieldFilter | null };
 
-type ReachableServer = Extract<OtherServer, { error: null }>;
+export type ReachableServer = Extract<OtherServer, { error: null }>;
 
 const remoteThreadsSchema = z.array(
   z.looseObject({
@@ -42,6 +42,9 @@ const remoteThreadsSchema = z.array(
 type RemoteThread = z.infer<typeof remoteThreadsSchema>[number];
 
 class OtherServerError extends Error {}
+
+export const requestDeadline = () =>
+  AbortSignal.timeout(REQUEST_TIMEOUT_SECONDS * 1_000);
 
 function parseServerUrl(address: string): string | null {
   if (!URL.canParse(address)) return null;
@@ -95,17 +98,65 @@ function containsValue(node: unknown, value: string): boolean {
   return String(node) === value;
 }
 
+export function isRunning(thread: {
+  runtime: { displayStatus: string };
+}): boolean {
+  return RUNNING_STATUSES.has(thread.runtime.displayStatus);
+}
+
+export function isUnread(thread: {
+  lastReadAt: number | null;
+  latestAttentionAt: number;
+}): boolean {
+  return (thread.lastReadAt ?? 0) < thread.latestAttentionAt;
+}
+
 function remoteThreadDot(thread: RemoteThread): OtherServerThread["dot"] {
-  const isUnread = (thread.lastReadAt ?? 0) < thread.latestAttentionAt;
-  if (isUnread && thread.status === "error") return "failed";
+  const unread = isUnread(thread);
+  if (unread && thread.status === "error") return "failed";
   if (thread.hasPendingInteraction) return "waiting";
-  if (RUNNING_STATUSES.has(thread.runtime.displayStatus)) return "working";
-  if (isUnread && thread.status === "idle") return "done";
+  if (isRunning(thread)) return "working";
+  if (unread && thread.status === "idle") return "done";
   return null;
 }
 
+function answerMessage(body: string): string {
+  try {
+    const { message } = z
+      .object({ message: z.string() })
+      .parse(JSON.parse(body));
+    return `: ${message}`;
+  } catch {
+    return "";
+  }
+}
+
+export async function requestServer(
+  server: ReachableServer,
+  path: string,
+  signal: AbortSignal,
+  init: RequestInit = {},
+): Promise<Response> {
+  const response = await fetch(`${server.url}/api/v1/threads${path}`, {
+    ...init,
+    headers: { accept: "application/json", ...init.headers },
+    redirect: "manual",
+    signal,
+  });
+  const { status } = response;
+  if (status === 401 || status === 403 || (status >= 300 && status < 400)) {
+    throw new OtherServerError("This server asks for a sign-in");
+  }
+  if (!response.ok) {
+    throw new OtherServerError(
+      `This server answered ${status}${answerMessage(await response.text())}`,
+    );
+  }
+  return response;
+}
+
 async function readThreadPage(
-  serverUrl: string,
+  server: ReachableServer,
   offset: number,
   signal: AbortSignal,
 ): Promise<RemoteThread[]> {
@@ -115,42 +166,34 @@ async function readThreadPage(
     limit: String(PAGE_SIZE),
     offset: String(offset),
   });
-  const response = await fetch(`${serverUrl}/api/v1/threads?${query}`, {
-    headers: { accept: "application/json" },
-    redirect: "manual",
-    signal,
-  });
-  const { status } = response;
-  if (status === 401 || status === 403 || (status >= 300 && status < 400)) {
-    throw new OtherServerError("This server asks for a sign-in");
-  }
-  if (!response.ok)
-    throw new OtherServerError(`This server answered ${status}`);
+  const response = await requestServer(server, `?${query}`, signal);
   return remoteThreadsSchema.parse(await response.json());
 }
 
-async function readOpenThreads(serverUrl: string): Promise<RemoteThread[]> {
-  const signal = AbortSignal.timeout(READ_TIMEOUT_SECONDS * 1_000);
+async function readOpenThreads(
+  server: ReachableServer,
+): Promise<RemoteThread[]> {
+  const signal = requestDeadline();
   const threads = new Map<string, RemoteThread>();
   let page: RemoteThread[];
   let offset = 0;
   let knownCount: number;
   do {
     knownCount = threads.size;
-    page = await readThreadPage(serverUrl, offset, signal);
+    page = await readThreadPage(server, offset, signal);
     for (const thread of page) threads.set(thread.id, thread);
     offset += PAGE_SIZE;
   } while (page.length === PAGE_SIZE && threads.size > knownCount);
   return [...threads.values()];
 }
 
-function describeReadFailure(error: unknown): string {
+export function describeServerFailure(error: unknown): string {
   if (error instanceof OtherServerError) return error.message;
   if (error instanceof DOMException && error.name === "TimeoutError") {
-    return `No answer in ${READ_TIMEOUT_SECONDS} seconds`;
+    return `No answer in ${REQUEST_TIMEOUT_SECONDS} seconds`;
   }
   if (error instanceof SyntaxError || error instanceof z.ZodError) {
-    return "The answer isn't a bb thread list";
+    return "This address didn't answer like a bb server";
   }
   if (error instanceof TypeError && error.cause instanceof Error) {
     return `Couldn't connect: ${error.cause.message}`;
@@ -158,16 +201,23 @@ function describeReadFailure(error: unknown): string {
   throw error;
 }
 
+export function otherServerThreadUrl(
+  server: ReachableServer,
+  thread: { id: string; projectId: string },
+): string {
+  const projectId = encodeURIComponent(thread.projectId);
+  const threadId = encodeURIComponent(thread.id);
+  return `${server.url}/projects/${projectId}/threads/${threadId}`;
+}
+
 function toOtherServerThread(
   server: ReachableServer,
   thread: RemoteThread,
 ): OtherServerThread {
-  const projectId = encodeURIComponent(thread.projectId);
-  const threadId = encodeURIComponent(thread.id);
   return {
     id: thread.id,
     title: experimental_threadDisplayTitle(thread),
-    url: `${server.url}/projects/${projectId}/threads/${threadId}`,
+    url: otherServerThreadUrl(server, thread),
     arrivedAt: thread.latestAttentionAt,
     dot: remoteThreadDot(thread),
   };
@@ -180,9 +230,9 @@ export async function readOtherServerThreads(
   if (server.error !== null) {
     return { error: server.error, readAt, threads: [] };
   }
-  const { filter, url } = server;
+  const { filter } = server;
   try {
-    const threads = (await readOpenThreads(url))
+    const threads = (await readOpenThreads(server))
       .filter(
         (thread) =>
           filter === null || containsValue(thread[filter.field], filter.value),
@@ -191,6 +241,6 @@ export async function readOtherServerThreads(
       .sort((a, b) => b.arrivedAt - a.arrivedAt);
     return { error: null, readAt, threads };
   } catch (error) {
-    return { error: describeReadFailure(error), readAt, threads: [] };
+    return { error: describeServerFailure(error), readAt, threads: [] };
   }
 }
