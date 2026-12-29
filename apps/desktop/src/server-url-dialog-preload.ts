@@ -10,7 +10,12 @@ window.addEventListener("DOMContentLoaded", () => {
   const input = document.querySelector<HTMLInputElement>("input[name=url]");
   const nameInput =
     document.querySelector<HTMLInputElement>("input[name=name]");
+  const codeInput =
+    document.querySelector<HTMLInputElement>("input[name=code]");
   const error = document.querySelector<HTMLElement>("[data-error]");
+  const submit = document.querySelector<HTMLButtonElement>(
+    "button[type=submit]",
+  );
   const cancel = document.querySelector<HTMLButtonElement>(
     "button[data-cancel]",
   );
@@ -18,7 +23,9 @@ window.addEventListener("DOMContentLoaded", () => {
     form === null ||
     input === null ||
     nameInput === null ||
+    codeInput === null ||
     error === null ||
+    submit === null ||
     cancel === null
   ) {
     return;
@@ -30,16 +37,21 @@ window.addEventListener("DOMContentLoaded", () => {
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    error.textContent = "";
     void (async () => {
       const payload: unknown = await ipcRenderer.invoke(
         BB_DESKTOP_SERVER_URL_DIALOG_SUBMIT_CHANNEL,
-        { name: nameInput.value, url: input.value },
+        { code: codeInput.value, name: nameInput.value, url: input.value },
       );
       const parsed = serverUrlDialogSubmitResponseSchema.safeParse(payload);
       if (parsed.success && !parsed.data.ok) {
         error.textContent = parsed.data.message;
       }
-    })();
+    })().finally(() => {
+      submit.disabled = false;
+    });
   });
 
   cancel.addEventListener("click", () => {

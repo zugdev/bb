@@ -11,6 +11,7 @@ import {
   serverUrlDialogSubmitRequestSchema,
   type ServerUrlDialogSubmitResponse,
 } from "./server-url-dialog-ipc.js";
+import type { PairServerResult } from "./server-pairing.js";
 import {
   MAX_SERVER_NAME_LENGTH,
   normalizeCustomServerUrl,
@@ -20,7 +21,7 @@ import {
 type ServerUrlDialogResult =
   | { kind: "cancelled" }
   | { kind: "clear" }
-  | { kind: "set"; name: string | null; url: string };
+  | { kind: "set"; name: string | null; paired: boolean; url: string };
 
 type ServerUrlDialogMode = "add" | "edit" | "rename";
 
@@ -28,6 +29,7 @@ interface OpenServerUrlDialogArgs {
   initialName: string | null;
   initialUrl: string | null;
   mode: ServerUrlDialogMode;
+  pairServer(request: { code: string; url: string }): Promise<PairServerResult>;
   parentWindow: BrowserWindow | null;
   preloadPath: string;
 }
@@ -39,8 +41,8 @@ const SERVER_URL_DIALOG_TITLES: Record<ServerUrlDialogMode, string> = {
 };
 
 const SERVER_URL_DIALOG_DESCRIPTIONS: Record<ServerUrlDialogMode, string> = {
-  add: "Save another bb server to the Server menu.",
-  edit: "Edit this saved server. Leave the URL empty to remove it.",
+  add: "Save another bb server to the Server menu. To open someone else's getbb.app server, ask them for a code from Settings → Mobile → Add mobile device.",
+  edit: "Edit this saved server. Leave the URL empty to remove it, or enter a new pairing code to sign in again.",
   rename:
     "Name this bb Connect server. Its address comes from your bb account.",
 };
@@ -80,7 +82,7 @@ ${DESKTOP_DIALOG_BASE_CSS}
       font-size: 12px;
       line-height: 1.4;
       margin: 8px 0 0;
-      min-height: 16px;
+      min-height: 34px;
     }
 
     .actions {
@@ -103,7 +105,8 @@ ${DESKTOP_DIALOG_BASE_CSS}
   <form>
     <input name="url" type="text" placeholder="https://example.com:38886" value="${escapeHtmlText(initialUrl ?? "")}"${mode === "rename" ? " readonly" : ""} autocomplete="off" spellcheck="false">
     <input name="name" type="text" placeholder="Name (optional)" value="${escapeHtmlText(initialName ?? "")}" maxlength="${MAX_SERVER_NAME_LENGTH}" autocomplete="off" spellcheck="false">
-    <div data-error></div>
+    <input name="code" type="${mode === "rename" ? "hidden" : "text"}" placeholder="Pairing code (optional)" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <div data-error role="alert"></div>
     <div class="actions">
       <button type="button" data-cancel>Cancel</button>
       <button type="submit">Save</button>
@@ -161,7 +164,7 @@ export function openServerUrlDialog(
 
     ipcMain.handle(
       BB_DESKTOP_SERVER_URL_DIALOG_SUBMIT_CHANNEL,
-      (event, payload): ServerUrlDialogSubmitResponse => {
+      async (event, payload): Promise<ServerUrlDialogSubmitResponse> => {
         if (event.sender.id !== dialogWindow.webContents.id) {
           return { ok: false, message: "Unexpected sender." };
         }
@@ -173,6 +176,7 @@ export function openServerUrlDialog(
           finish({
             kind: "set",
             name: normalizeServerName(parsed.data.name),
+            paired: false,
             url: args.initialUrl,
           });
           return { ok: true };
@@ -185,9 +189,15 @@ export function openServerUrlDialog(
         if (normalized === null) {
           return { ok: false, message: "Enter a valid http(s) URL." };
         }
+        const code = parsed.data.code.trim();
+        if (code.length > 0) {
+          const paired = await args.pairServer({ code, url: normalized });
+          if (!paired.ok) return paired;
+        }
         finish({
           kind: "set",
           name: normalizeServerName(parsed.data.name),
+          paired: code.length > 0,
           url: normalized,
         });
         return { ok: true };

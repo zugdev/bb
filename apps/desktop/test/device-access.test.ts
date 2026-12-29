@@ -7,15 +7,15 @@ import {
   pairDevice,
   refreshDeviceSession,
   sendDpopRequest,
-  type DeviceCredentialFs,
   type DeviceFetch,
   type StoredDeviceCredential,
 } from "../src/device-access.js";
 import type { SessionCookieJar } from "../src/local-server-access.js";
+import type { OriginCredentialFs } from "../src/origin-credential-store.js";
 
 const ORIGIN = "https://box.tail1234.ts.net";
 
-function memoryFs(): DeviceCredentialFs & { files: Map<string, Buffer> } {
+function memoryFs(): OriginCredentialFs & { files: Map<string, Buffer> } {
   const files = new Map<string, Buffer>();
   return {
     files,

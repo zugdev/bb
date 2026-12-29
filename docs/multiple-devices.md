@@ -256,6 +256,15 @@ the getbb.app dashboard under Devices, named after the computer, where
 you can remove it. After a removal, the app drops the
 credential and asks the local server again.
 
+To open a bb connect server on someone else's account, ask its owner for a code
+from Settings → Mobile → **Add mobile device** (or `bb connect machine-code`).
+Choose **Add Server…** in the Server menu and enter the server's getbb.app URL
+and the code. The app keeps that credential for that server only, encrypted with
+the OS keychain, and stays signed in to your own account. The credential works
+for every bb on the owner's account, and the owner can remove it in the
+getbb.app dashboard under Devices. To sign in again after that, choose
+**Edit Server…** and enter a new code.
+
 To point the desktop app at a direct server (a custom URL such as a LAN or
 Tailscale address), enter a pairing code in its window the first time. The app
 keeps a device key for that server, encrypted with the OS keychain, and renews
