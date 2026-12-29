@@ -71,6 +71,24 @@ function openai(
   ]);
 }
 
+function gemini(
+  models: readonly string[],
+  input: number,
+  output: number,
+  cacheRead: number,
+): PriceTier[] {
+  return models.map((model) => ({
+    model,
+    minPrompt: 0,
+    maxPrompt: ANY_PROMPT,
+    input,
+    output,
+    cacheRead,
+    cacheWrite5m: input,
+    cacheWrite1h: input,
+  }));
+}
+
 export const PRICE_TIERS: readonly PriceTier[] = [
   ...claude(["claude-opus-5-5", "claude-opus-5-6"], 4, 20, 0.2),
   ...claude(
@@ -103,4 +121,7 @@ export const PRICE_TIERS: readonly PriceTier[] = [
   ...openai(["gpt-6.2-astra", "gpt-6.3-astra"], 8, 40, 0.4, 10),
   ...openai(["gpt-6-astra"], 10, 50, 1, 12.5),
   ...openai(["gpt-6-luna"], 0.1, 0.5, 0.01, 0.125),
+  ...gemini(["gemini-4-carbon"], 4, 20, 0.2),
+  ...gemini(["gemini-4-neon"], 3, 15, 0.15),
+  ...gemini(["gemini-helium", "gemini-4-hydrogen"], 1.5, 7.5, 0.075),
 ];

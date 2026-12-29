@@ -5,10 +5,10 @@ description: "Configure or troubleshoot ACP agent discovery, custom models, skil
 
 # ACP providers
 
-Grok Build (`acp-grok`, the `grok` CLI) is always listed. Other known agents
-are discovered automatically when their CLI is installed on the host: `opencode`,
-`omp`, `hermes`, `agy`, and `fx` appear as `acp-opencode`, `acp-omp`,
-`acp-hermes-agent`, `acp-antigravity`, and `acp-fx`. Inspect the target host's catalog with
+Grok Build (`acp-grok`, the `grok` CLI) and Antigravity (`acp-antigravity`, the
+`agy` CLI) are always listed. Other known agents are discovered automatically
+when their CLI is installed on the host: `opencode`, `omp`, `hermes`, and `fx`
+appear as `acp-opencode`, `acp-omp`, `acp-hermes-agent`, and `acp-fx`. Inspect the target host's catalog with
 `bb provider list` and `bb provider models <provider-id>` using its environment
 or machine selector.
 

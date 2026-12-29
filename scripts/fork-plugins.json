@@ -11,7 +11,7 @@
     "talk": true,
     "btw": false,
     "thread-finder": false,
-    "token-usage": false
+    "token-usage": true
   },
   "plugins": [
     "plugins/assistant",

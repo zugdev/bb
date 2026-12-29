@@ -41,7 +41,6 @@ const INSTALLED_ONLY_PROVIDER_IDS = [
   "acp-opencode",
   "acp-omp",
   "acp-hermes-agent",
-  "acp-antigravity",
   "acp-fx",
 ] as const;
 
@@ -343,7 +342,7 @@ describe("resolveSystemExecutionOptions", () => {
         responder.requests.filter(
           (request) => request.command.type === "provider.health",
         ),
-      ).toHaveLength(5);
+      ).toHaveLength(4);
       const modelRequest = responder.requests.find(
         (request) => request.command.type === "provider.list_models",
       );
@@ -416,6 +415,7 @@ describe("resolveSystemExecutionOptions", () => {
         "claude-code",
         "pi",
         "acp-grok",
+        "acp-antigravity",
       ]);
       expect(response.modelLoadError).toEqual({
         providerId: "codex",
@@ -556,7 +556,7 @@ describe("resolveSystemExecutionOptions", () => {
             responder.requests.filter(
               (request) => request.command.type === "provider.health",
             ),
-          ).toHaveLength(failStatusRequest ? 0 : 5);
+          ).toHaveLength(failStatusRequest ? 0 : 4);
           expect(
             responder.requests.filter(
               (request) => request.command.type === "provider.list_models",
@@ -1025,7 +1025,7 @@ describe("resolveSystemExecutionOptions", () => {
           responder.requests.filter(
             (request) => request.command.type === "provider.health",
           ),
-        ).toHaveLength(5);
+        ).toHaveLength(4);
         const modelRequest = responder.requests.find(
           (request) => request.command.type === "provider.list_models",
         );
@@ -1074,7 +1074,7 @@ describe("resolveSystemExecutionOptions", () => {
         registry.markRegistrationsSettled();
 
         expect((await providersPromise).map((provider) => provider.id)).toEqual(
-          ["codex", "claude-code", "pi", "acp-grok"],
+          ["codex", "claude-code", "pi", "acp-grok", "acp-antigravity"],
         );
       },
     );

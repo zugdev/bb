@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import {
   tokenUsageRpcContract,
   type Amounts,
+  type Period,
   type ProjectSpend,
   type ThreadSpend,
   type UsageReport,
@@ -21,7 +22,7 @@ import {
   TOKEN_TYPES,
 } from "./format.js";
 
-const PERIODS = [
+const PRESETS = [
   { days: 1, label: "Today" },
   { days: 7, label: "7 days" },
   { days: 30, label: "30 days" },
@@ -37,6 +38,10 @@ const SERIES_COLORS = [
   "bg-[#008a17] dark:bg-[#0aac23]",
   "bg-[#6a4ce2] dark:bg-[#9887ef]",
 ];
+const FILTER_BUTTON =
+  "rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-state-hover aria-pressed:bg-state-active aria-pressed:text-foreground";
+const DATE_INPUT =
+  "h-7 rounded-md border border-input bg-transparent px-2 text-sm text-foreground";
 const OTHER_COLOR = "bg-muted-foreground/50";
 const COLLAPSED_ROWS = 8;
 const COLLAPSED_THREADS = 20;
@@ -348,16 +353,16 @@ function modelRows(models: UsageReport["models"]): BreakdownRow[] {
 
 function ThreadBreakdown({
   thread,
-  days,
+  period,
 }: {
   thread: ThreadSpend;
-  days: number | null;
+  period: Period;
 }) {
   const navigate = useBbNavigate();
   const { data, error } = experimental_useRpcQuery({
     contract: tokenUsageRpcContract,
     method: "usage.thread",
-    input: { id: thread.id, days },
+    input: { id: thread.id, period },
   });
   const { threadId } = thread;
   return (
@@ -409,13 +414,7 @@ function ThreadBreakdown({
   );
 }
 
-function Threads({
-  report,
-  days,
-}: {
-  report: UsageReport;
-  days: number | null;
-}) {
+function Threads({ report, period }: { report: UsageReport; period: Period }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   if (report.threads.length === 0) return null;
@@ -467,7 +466,9 @@ function Threads({
                   {formatShare(thread.cost, report.total.cost)}
                 </span>
               </button>
-              {open ? <ThreadBreakdown thread={thread} days={days} /> : null}
+              {open ? (
+                <ThreadBreakdown thread={thread} period={period} />
+              ) : null}
             </li>
           );
         })}
@@ -481,18 +482,19 @@ function Threads({
   );
 }
 
-function previousPeriod(report: UsageReport, days: number | null): string {
-  if (days === null || report.previousCost === null) return "At API prices";
+function previousPeriod(report: UsageReport): string {
+  if (report.previousCost === null) return "At API prices";
+  const days = daysBetween(report.from, report.to).length;
   return `${formatCost(report.previousCost)} the ${days === 1 ? "day" : `${days} days`} before`;
 }
 
 function Report({
   report,
-  days,
+  period,
   onSelectProject,
 }: {
   report: UsageReport;
-  days: number | null;
+  period: Period;
   onSelectProject: (project: ProjectSpend) => void;
 }) {
   const { total } = report;
@@ -515,7 +517,7 @@ function Report({
         <Stat
           label="Cost"
           value={formatCost(total.cost)}
-          detail={previousPeriod(report, days)}
+          detail={previousPeriod(report)}
         />
         <Stat
           label="Tokens"
@@ -564,11 +566,13 @@ function Report({
           }))}
         />
       </div>
-      <Threads report={report} days={days} />
+      <Threads report={report} period={period} />
       <p className="text-xs text-muted-foreground">
         Costs are what these tokens would cost at API prices, so a subscription
-        doesn’t bill them. Numbers come from the Claude Code and Codex session
-        logs on every connected machine.
+        doesn’t bill them. Claude Code and Codex numbers come from the session
+        logs on every connected machine. Antigravity and other ACP agents report
+        theirs to bb once per turn, so each of their turns counts as one
+        response.
       </p>
     </>
   );
@@ -578,31 +582,123 @@ function Message({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>;
 }
 
-function TokenUsagePage() {
-  const [days, setDays] = useState<number | null>(30);
-  const [project, setProject] = useState<{ id: string; name: string } | null>(
-    null,
+interface Choice {
+  id: string;
+  name: string;
+}
+
+function DateRange({
+  from,
+  to,
+  onChange,
+}: {
+  from: string;
+  to: string;
+  onChange: (period: Period) => void;
+}) {
+  return (
+    <span className="flex items-center gap-1 text-sm text-muted-foreground">
+      <input
+        type="date"
+        aria-label="First day"
+        className={DATE_INPUT}
+        value={from}
+        max={to}
+        onChange={({ target }) =>
+          onChange({ from: target.value || null, to: to || null })
+        }
+      />
+      to
+      <input
+        type="date"
+        aria-label="Last day"
+        className={DATE_INPUT}
+        value={to}
+        min={from}
+        onChange={({ target }) =>
+          onChange({ from: from || null, to: target.value || null })
+        }
+      />
+    </span>
   );
+}
+
+function ProviderFilter({
+  providers,
+  selected,
+  onSelect,
+}: {
+  providers: readonly Choice[];
+  selected: Choice | null;
+  onSelect: (provider: Choice | null) => void;
+}) {
+  const choices =
+    selected === null || providers.some(({ id }) => id === selected.id)
+      ? providers
+      : [...providers, selected];
+  if (selected === null && choices.length < 2) return null;
+  return (
+    <div
+      role="group"
+      aria-label="Provider"
+      className="flex flex-wrap items-center gap-1"
+    >
+      <button
+        type="button"
+        aria-pressed={selected === null}
+        className={FILTER_BUTTON}
+        onClick={() => onSelect(null)}
+      >
+        All providers
+      </button>
+      {choices.map(({ id, name }) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={selected?.id === id}
+          className={FILTER_BUTTON}
+          onClick={() => onSelect({ id, name })}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function TokenUsagePage() {
+  const [period, setPeriod] = useState<Period>({ days: 30 });
+  const [provider, setProvider] = useState<Choice | null>(null);
+  const [project, setProject] = useState<Choice | null>(null);
   const { data, error } = experimental_useRpcQuery({
     contract: tokenUsageRpcContract,
     method: "usage.report",
-    input: { days, projectId: project?.id ?? null },
+    input: {
+      period,
+      projectId: project?.id ?? null,
+      provider: provider?.id ?? null,
+    },
   });
+  const range =
+    "days" in period
+      ? { from: data?.from ?? "", to: data?.to ?? "" }
+      : { from: period.from ?? "", to: period.to ?? "" };
   return (
     <div className="@container h-full overflow-y-auto">
       <div className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
         <div className="flex flex-wrap items-center gap-1">
-          {PERIODS.map((period) => (
+          {PRESETS.map(({ days, label }) => (
             <button
-              key={period.label}
+              key={label}
               type="button"
-              aria-pressed={days === period.days}
-              className="rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-state-hover aria-pressed:bg-state-active aria-pressed:text-foreground"
-              onClick={() => setDays(period.days)}
+              aria-pressed={"days" in period && period.days === days}
+              className={FILTER_BUTTON}
+              onClick={() => setPeriod({ days })}
             >
-              {period.label}
+              {label}
             </button>
           ))}
+          <DateRange {...range} onChange={setPeriod} />
           {project === null ? null : (
             <button
               type="button"
@@ -620,6 +716,11 @@ function TokenUsagePage() {
             </span>
           ) : null}
         </div>
+        <ProviderFilter
+          providers={data?.providers ?? []}
+          selected={provider}
+          onSelect={setProvider}
+        />
         {data === undefined ? (
           <Message>{error?.message ?? "Loading…"}</Message>
         ) : data.total.responses === 0 ? (
@@ -629,7 +730,7 @@ function TokenUsagePage() {
               : "No tokens used in this period."}
           </Message>
         ) : (
-          <Report report={data} days={days} onSelectProject={setProject} />
+          <Report report={data} period={period} onSelectProject={setProject} />
         )}
       </div>
     </div>

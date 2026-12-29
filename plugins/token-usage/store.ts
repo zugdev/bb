@@ -3,6 +3,8 @@ import type {
   Amounts,
   Cursor,
   LogChunk,
+  ModelResponse,
+  Period,
   ProjectSpend,
   ThreadDetail,
   Usage,
@@ -13,6 +15,7 @@ import { projectOfFolder, type KnownProject } from "./projects.js";
 
 type Database = ReturnType<BbPluginApi["storage"]["database"]>;
 
+const DAY_MS = 24 * 60 * 60_000;
 const COLOR_SLOTS = 7;
 const MAX_THREADS = 200;
 const MAX_THREAD_AGENTS = 50;
@@ -48,24 +51,81 @@ export const MIGRATIONS = [
      d.input + d.cache_read + d.cache_write_5m + d.cache_write_1h + d.output AS tokens,
      d.cost_input + d.cost_cache_read + d.cost_cache_write_5m + d.cost_cache_write_1h + d.cost_output AS cost
    FROM daily d JOIN sessions s ON s.id = d.session_id`,
+  `ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT 'codex'`,
+  `UPDATE sessions SET provider = 'claude-code' WHERE id IN (SELECT session_id FROM responses WHERE model LIKE 'claude%')`,
+  `DROP VIEW usage`,
+  `CREATE VIEW usage AS
+   SELECT d.*, COALESCE(s.thread_id, s.id) AS thread_key, s.project_id, s.provider,
+     d.input + d.cache_read + d.cache_write_5m + d.cache_write_1h + d.output AS tokens,
+     d.cost_input + d.cost_cache_read + d.cost_cache_write_5m + d.cost_cache_write_1h + d.cost_output AS cost
+   FROM daily d JOIN sessions s ON s.id = d.session_id`,
+  `CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL)`,
+  `CREATE TABLE running_totals (session_id TEXT PRIMARY KEY, seq INTEGER NOT NULL, input INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, output INTEGER NOT NULL)`,
+  `DELETE FROM threads WHERE id NOT IN (SELECT thread_id FROM sessions WHERE thread_id IS NOT NULL)`,
 ];
 
 const SPEND = `SUM(cost) AS cost, SUM(tokens) AS tokens, SUM(responses) AS responses`;
 const TOKEN_AMOUNTS = `TOTAL(input) AS input, TOTAL(cache_read) AS cacheRead, TOTAL(cache_write_5m) AS cacheWrite5m, TOTAL(cache_write_1h) AS cacheWrite1h, TOTAL(output) AS output`;
 const COST_AMOUNTS = `TOTAL(cost_input) AS input, TOTAL(cost_cache_read) AS cacheRead, TOTAL(cost_cache_write_5m) AS cacheWrite5m, TOTAL(cost_cache_write_1h) AS cacheWrite1h, TOTAL(cost_output) AS output`;
-const IN_SCOPE = `day >= @from AND (@projectId IS NULL OR project_id = @projectId)`;
-const IN_THREAD = `thread_key = @id AND day >= @from`;
+const IN_PERIOD = `day BETWEEN @from AND @to`;
+const OF_PROJECT = `(@projectId IS NULL OR project_id = @projectId)`;
+const OF_PROVIDER = `(@provider IS NULL OR provider = @provider)`;
+const IN_SCOPE = `${IN_PERIOD} AND ${OF_PROJECT} AND ${OF_PROVIDER}`;
+const IN_THREAD = `thread_key = @id AND ${IN_PERIOD}`;
 
 export interface ThreadSnapshot {
   id: string;
   title: string;
   projectId: string;
+  providerId: string;
   updatedAt: number;
 }
 
+export interface KnownProvider {
+  id: string;
+  name: string;
+}
+
+export interface TokenCounts {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+  output: number;
+}
+
+export interface RunningTotal {
+  sessionId: string;
+  provider: string;
+  seq: number;
+  ts: number;
+  model: string;
+  total: TokenCounts;
+  last: TokenCounts;
+}
+
 interface Scope {
-  days: number | null;
+  period: Period;
   projectId: string | null;
+  provider: string | null;
+}
+
+const COUNTS = ["input", "cacheRead", "cacheWrite", "output"] as const;
+
+function tokensSince(
+  previous: TokenCounts | undefined,
+  { total, last }: RunningTotal,
+): TokenCounts {
+  const restarted =
+    previous === undefined ||
+    COUNTS.every((key) => total[key] === last[key]) ||
+    COUNTS.some((key) => total[key] < previous[key]);
+  if (restarted) return total;
+  return {
+    input: total.input - previous.input,
+    cacheRead: total.cacheRead - previous.cacheRead,
+    cacheWrite: total.cacheWrite - previous.cacheWrite,
+    output: total.output - previous.output,
+  };
 }
 
 function localDay(ms: number): string {
@@ -76,6 +136,10 @@ function firstDayOfPeriod(lastDay: string, days: number): string {
   const day = new Date(`${lastDay}T00:00:00Z`);
   day.setUTCDate(day.getUTCDate() - days + 1);
   return day.toISOString().slice(0, 10);
+}
+
+function daysInRange(from: string, to: string): number {
+  return (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
 }
 
 function shortenHome(cwd: string): string {
@@ -98,7 +162,7 @@ export function createStore(db: Database) {
     `INSERT OR IGNORE INTO responses VALUES (@id, @sessionId, @agentId, @model, @ts, @input, @cacheRead, @cacheWrite5m, @cacheWrite1h, @output)`,
   );
   const insertSession = db.prepare(
-    `INSERT OR IGNORE INTO sessions (id, cwd) VALUES (@id, @cwd)`,
+    `INSERT OR IGNORE INTO sessions (id, cwd, provider) VALUES (@id, @cwd, @provider)`,
   );
   const insertAgent = db.prepare(
     `INSERT OR IGNORE INTO agents VALUES (@id, @type, @description)`,
@@ -121,6 +185,18 @@ export function createStore(db: Database) {
   );
   const upsertProject = db.prepare(
     `INSERT OR REPLACE INTO projects VALUES (?, ?, ?)`,
+  );
+  const upsertProvider = db.prepare(
+    `INSERT OR REPLACE INTO providers VALUES (?, ?)`,
+  );
+  const selectRunningTotal = db.prepare<
+    [string],
+    TokenCounts & { seq: number }
+  >(
+    `SELECT seq, input, cache_read AS cacheRead, cache_write AS cacheWrite, output FROM running_totals WHERE session_id = ?`,
+  );
+  const upsertRunningTotal = db.prepare(
+    `INSERT OR REPLACE INTO running_totals VALUES (@sessionId, @seq, @input, @cacheRead, @cacheWrite, @output)`,
   );
   const selectSessions = db.prepare<
     [],
@@ -165,7 +241,7 @@ export function createStore(db: Database) {
      FROM usage WHERE ${IN_SCOPE}`,
   );
   const selectPreviousCost = db.prepare<[object], { cost: number }>(
-    `SELECT TOTAL(cost) AS cost FROM usage WHERE day < @to AND ${IN_SCOPE}`,
+    `SELECT TOTAL(cost) AS cost FROM usage WHERE ${IN_SCOPE}`,
   );
   const selectFirstDay = db.prepare<[], { day: string | null }>(
     `SELECT MIN(day) AS day FROM daily`,
@@ -184,8 +260,15 @@ export function createStore(db: Database) {
     [object],
     Omit<ProjectSpend, "outside" | "colorSlot"> & { outside: number }
   >(
-    `SELECT u.*, p.name, p.outside FROM (SELECT project_id AS id, ${SPEND} FROM usage WHERE day >= @from GROUP BY project_id) u
+    `SELECT u.*, p.name, p.outside FROM (SELECT project_id AS id, ${SPEND} FROM usage WHERE ${IN_PERIOD} AND ${OF_PROVIDER} GROUP BY project_id) u
      JOIN projects p ON p.id = u.id ORDER BY cost DESC, tokens DESC`,
+  );
+  const selectProviders = db.prepare<
+    [object],
+    UsageReport["providers"][number]
+  >(
+    `SELECT u.*, COALESCE(p.name, u.id) AS name FROM (SELECT provider AS id, ${SPEND} FROM usage WHERE ${IN_PERIOD} AND ${OF_PROJECT} GROUP BY provider) u
+     LEFT JOIN providers p ON p.id = u.id ORDER BY cost DESC, tokens DESC`,
   );
   const selectProjectRanking = db.prepare<[number], { id: string }>(
     `SELECT project_id AS id FROM usage GROUP BY project_id ORDER BY SUM(cost) DESC LIMIT ?`,
@@ -230,10 +313,27 @@ export function createStore(db: Database) {
      GROUP BY u.agent_id ORDER BY cost DESC, tokens DESC LIMIT ${MAX_THREAD_AGENTS}`,
   );
 
-  const periodStart = (today: string, days: number | null) =>
-    days === null ? "" : firstDayOfPeriod(today, days);
+  const rangeOf = (period: Period, today: string) => {
+    if ("days" in period)
+      return {
+        from: period.days === null ? "" : firstDayOfPeriod(today, period.days),
+        to: today,
+      };
+    const historyStart = selectFirstDay.get()?.day ?? today;
+    const { from, to } = period;
+    return {
+      from: from === null || from < historyStart ? historyStart : from,
+      to: to === null || to > today ? today : to,
+    };
+  };
   const withPriced = <Row extends { priced: number }>(rows: Row[]) =>
     rows.map((row) => ({ ...row, priced: row.priced === 1 }));
+
+  const saveResponse = (response: ModelResponse): number => {
+    if (insertResponse.run(response).changes === 0) return 0;
+    changedSince = Math.min(changedSince ?? response.ts, response.ts);
+    return 1;
+  };
 
   return {
     cursors: (hostId: string) => selectCursors.all(hostId),
@@ -245,11 +345,7 @@ export function createStore(db: Database) {
           for (const session of sessions) insertSession.run(session);
           for (const agent of agents) insertAgent.run(agent);
           for (const title of titles) insertTitle.run(title);
-          for (const response of responses) {
-            if (insertResponse.run(response).changes === 0) continue;
-            added += 1;
-            changedSince = Math.min(changedSince ?? response.ts, response.ts);
-          }
+          for (const response of responses) added += saveResponse(response);
           upsertCursor.run({ hostId, ...cursor });
         }
         return added;
@@ -273,6 +369,37 @@ export function createStore(db: Database) {
       },
     ),
 
+    lastSeq: (sessionId: string): number =>
+      selectRunningTotal.get(sessionId)?.seq ?? 0,
+
+    saveRunningTotal: db.transaction((usage: RunningTotal): number => {
+      const { sessionId, provider, seq, ts, model, total } = usage;
+      const previous = selectRunningTotal.get(sessionId);
+      if (
+        previous !== undefined &&
+        (seq <= previous.seq ||
+          COUNTS.every((key) => total[key] === previous[key]))
+      )
+        return 0;
+      const { cacheWrite, ...tokens } = tokensSince(previous, usage);
+      insertSession.run({ id: sessionId, cwd: "", provider });
+      upsertRunningTotal.run({ sessionId, seq, ...total });
+      return saveResponse({
+        id: `${sessionId}:${seq}`,
+        sessionId,
+        agentId: null,
+        model,
+        ts,
+        ...tokens,
+        cacheWrite5m: cacheWrite,
+        cacheWrite1h: 0,
+      });
+    }),
+
+    saveProviders: db.transaction((providers: readonly KnownProvider[]) => {
+      for (const { id, name } of providers) upsertProvider.run(id, name);
+    }),
+
     refresh: db.transaction((projects: readonly KnownProject[]) => {
       if (changedSince !== null) summarizeFrom(changedSince);
       changedSince = null;
@@ -294,34 +421,37 @@ export function createStore(db: Database) {
       }
     }),
 
-    report({ days, projectId }: Scope, now: number): Usage {
+    report({ period, projectId, provider }: Scope, now: number): Usage {
       const today = localDay(now);
-      const from = periodStart(today, days);
-      const scope = { from, projectId };
+      const { from, to } = rangeOf(period, today);
+      const scope = { from, to, projectId, provider };
       const { subagentCost, firstDay, ...total } = selectTotal.get(scope)!;
       const historyStart = selectFirstDay.get()?.day ?? today;
       const previousFrom =
-        days === null ? null : firstDayOfPeriod(from, days + 1);
+        from === "" || from > to
+          ? null
+          : firstDayOfPeriod(from, daysInRange(from, to) + 1);
       const colorSlots = new Map(
         selectProjectRanking.all(COLOR_SLOTS).map(({ id }, slot) => [id, slot]),
       );
       return {
-        from: days === null ? (firstDay ?? today) : from,
-        to: today,
+        from: from === "" ? (firstDay ?? today) : from,
+        to,
         total,
         subagentCost,
         previousCost:
           previousFrom === null || previousFrom < historyStart
             ? null
             : selectPreviousCost.get({
+                ...scope,
                 from: previousFrom,
-                to: from,
-                projectId,
+                to: firstDayOfPeriod(from, 2),
               })!.cost,
         tokens: selectTokens.get(scope)!,
         costs: selectCosts.get(scope)!,
         days: selectDays.all(scope),
-        projects: selectProjects.all({ from }).map((row) => ({
+        providers: selectProviders.all(scope),
+        projects: selectProjects.all(scope).map((row) => ({
           ...row,
           outside: row.outside === 1,
           colorSlot: colorSlots.get(row.id) ?? null,
@@ -335,8 +465,8 @@ export function createStore(db: Database) {
       };
     },
 
-    thread(id: string, days: number | null, now: number): ThreadDetail {
-      const scope = { id, from: periodStart(localDay(now), days) };
+    thread(id: string, period: Period, now: number): ThreadDetail {
+      const scope = { id, ...rangeOf(period, localDay(now)) };
       return {
         costs: selectThreadCosts.get(scope)!,
         models: withPriced(selectThreadModels.all(scope)),

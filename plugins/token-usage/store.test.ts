@@ -69,8 +69,12 @@ it("prices usage and splits it by project, thread, model and subagent", () => {
   const added = store.ingest("host", [
     chunk("/a", [main, response("r2", { agentId: "a1", output: 1e6 })], {
       sessions: [
-        { id: "s1", cwd: "/Users/me/prog/app" },
-        { id: "s2", cwd: "/Users/me/prog/jet/tasks/1" },
+        { id: "s1", cwd: "/Users/me/prog/app", provider: "claude-code" },
+        {
+          id: "s2",
+          cwd: "/Users/me/prog/jet/tasks/1",
+          provider: "claude-code",
+        },
       ],
       agents: [{ id: "a1", type: "Explore", description: "Find the parser" }],
     }),
@@ -86,13 +90,17 @@ it("prices usage and splits it by project, thread, model and subagent", () => {
       id: "thr_1",
       title: "Fix the parser",
       projectId: "proj_app",
+      providerId: "claude-code",
       updatedAt: 5,
     },
     ["s1"],
   );
   store.refresh(PROJECTS);
 
-  const report = store.report({ days: 7, projectId: null }, NOW);
+  const report = store.report(
+    { period: { days: 7 }, projectId: null, provider: null },
+    NOW,
+  );
   expect(report).toMatchObject({
     from: "2026-12-20",
     to: "2026-12-26",
@@ -129,11 +137,16 @@ it("prices usage and splits it by project, thread, model and subagent", () => {
     { type: "Main agent", agents: 0 },
     { type: "Explore", agents: 1, cost: 20 },
   ]);
-  expect(store.report({ days: 5, projectId: "proj_app" }, NOW)).toMatchObject({
+  expect(
+    store.report(
+      { period: { days: 5 }, projectId: "proj_app", provider: null },
+      NOW,
+    ),
+  ).toMatchObject({
     previousCost: 0,
     total: { responses: 2 },
   });
-  expect(store.thread("thr_1", null, NOW).agents).toMatchObject([
+  expect(store.thread("thr_1", { days: null }, NOW).agents).toMatchObject([
     { id: "a1", description: "Find the parser", cost: 20 },
   ]);
 });
@@ -154,15 +167,19 @@ it("charges the long prompt price past a model's threshold", () => {
       ],
       {
         sessions: [
-          { id: "s1", cwd: "/a" },
-          { id: "s2", cwd: "/a" },
+          { id: "s1", cwd: "/a", provider: "claude-code" },
+          { id: "s2", cwd: "/a", provider: "claude-code" },
         ],
       },
     ),
   ]);
   store.refresh([]);
-  expect(store.thread("s1", null, NOW).costs.cacheRead).toBeCloseTo(0.001);
-  expect(store.thread("s2", null, NOW).costs.cacheRead).toBeCloseTo(0.005);
+  expect(store.thread("s1", { days: null }, NOW).costs.cacheRead).toBeCloseTo(
+    0.001,
+  );
+  expect(store.thread("s2", { days: null }, NOW).costs.cacheRead).toBeCloseTo(
+    0.005,
+  );
 });
 
 it("reads only threads that changed", () => {
@@ -171,6 +188,7 @@ it("reads only threads that changed", () => {
     id: "thr_1",
     title: "One",
     projectId: "proj_app",
+    providerId: "claude-code",
     updatedAt: 5,
   };
   store.saveThread(thread, []);
@@ -203,7 +221,9 @@ it("adds later responses to a day it already summarized and titles outside sessi
   const store = openStore();
   store.ingest("host", [
     chunk("/a", [response("r1", { output: 1e6 })], {
-      sessions: [{ id: "s1", cwd: "/Users/me/prog/jet" }],
+      sessions: [
+        { id: "s1", cwd: "/Users/me/prog/jet", provider: "claude-code" },
+      ],
     }),
   ]);
   store.refresh(PROJECTS);
@@ -213,8 +233,162 @@ it("adds later responses to a day it already summarized and titles outside sessi
     }),
   ]);
   store.refresh(PROJECTS);
-  expect(store.report({ days: 1, projectId: null }, NOW)).toMatchObject({
+  expect(
+    store.report({ period: { days: 1 }, projectId: null, provider: null }, NOW),
+  ).toMatchObject({
     total: { cost: 40, responses: 2 },
     threads: [{ title: "Hang punctuation", cost: 40, lastAt: NOW + 1 }],
   });
+});
+
+it("filters by provider and by a range of days", () => {
+  const store = openStore();
+  store.ingest("host", [
+    chunk(
+      "/a",
+      [
+        response("r1", { output: 1e6 }),
+        response("r2", { ts: NOW - 3 * DAY_MS, output: 2e6 }),
+        response("r3", { ts: NOW - 5 * DAY_MS, output: 3e6 }),
+        response("r4", {
+          sessionId: "s2",
+          model: "gpt-6-luna",
+          ts: NOW - 3 * DAY_MS,
+          output: 1e6,
+        }),
+      ],
+      {
+        sessions: [
+          { id: "s1", cwd: "/Users/me/prog/app", provider: "claude-code" },
+          { id: "s2", cwd: "/Users/me/prog/jet", provider: "codex" },
+        ],
+      },
+    ),
+  ]);
+  store.saveProviders([{ id: "codex", name: "Codex" }]);
+  store.refresh(PROJECTS);
+
+  const range = { from: "2026-12-22", to: "2026-12-23" };
+  const all = store.report(
+    { period: range, projectId: null, provider: null },
+    NOW,
+  );
+  expect(all).toMatchObject({
+    ...range,
+    total: { responses: 2 },
+    previousCost: null,
+  });
+  expect(all.providers).toMatchObject([
+    { id: "claude-code", name: "claude-code", cost: 40 },
+    { id: "codex", name: "Codex", cost: 0.5 },
+  ]);
+
+  const codex = store.report(
+    { period: range, projectId: null, provider: "codex" },
+    NOW,
+  );
+  expect(codex).toMatchObject({
+    total: { cost: 0.5, responses: 1 },
+    projects: [{ id: "folder:jet" }],
+    threads: [{ id: "s2" }],
+  });
+  expect(codex.providers).toHaveLength(2);
+
+  expect(
+    store.report(
+      {
+        period: { from: "2026-12-23", to: "2026-12-24" },
+        projectId: null,
+        provider: null,
+      },
+      NOW,
+    ).previousCost,
+  ).toBe(60);
+  expect(
+    store.report(
+      {
+        period: { from: "0002-01-01", to: "2027-05-01" },
+        projectId: null,
+        provider: null,
+      },
+      NOW,
+    ),
+  ).toMatchObject({ from: "2026-12-21", to: "2026-12-26" });
+  expect(
+    store.thread("s1", { from: null, to: "2026-12-22" }, NOW).costs.output,
+  ).toBe(60);
+});
+
+it("adds only what an agent used since its last reported total", () => {
+  const store = openStore();
+  const counts = (output: number) => ({
+    input: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    output,
+  });
+  const reported = (seq: number, total: number, last: number) =>
+    store.saveRunningTotal({
+      sessionId: "agy",
+      provider: "acp-antigravity",
+      seq,
+      ts: NOW + seq,
+      model: "gemini-4-neon",
+      total: counts(total),
+      last: counts(last),
+    });
+  const output = () => {
+    store.refresh(PROJECTS);
+    return store.report(
+      { period: { days: 1 }, projectId: null, provider: "acp-antigravity" },
+      NOW,
+    ).tokens.output;
+  };
+
+  expect(reported(10, 100, 100)).toBe(1);
+  expect(reported(10, 100, 100)).toBe(0);
+  expect(output()).toBe(100);
+  reported(20, 250, 50);
+  expect(output()).toBe(250);
+  reported(30, 300, 300);
+  expect(output()).toBe(550);
+  reported(40, 90, 40);
+  expect(output()).toBe(640);
+  expect(store.lastSeq("agy")).toBe(40);
+});
+
+it("labels sessions stored before providers were recorded", () => {
+  const db = new Database(":memory:");
+  const upgrade = MIGRATIONS.findIndex((statement) =>
+    statement.includes("ADD COLUMN provider"),
+  );
+  for (const statement of MIGRATIONS.slice(0, upgrade)) db.exec(statement);
+  db.exec(`
+    INSERT INTO sessions (id, cwd, thread_id) VALUES ('s1', '/a', 'thr_1'), ('s2', '/a', NULL);
+    INSERT INTO threads VALUES ('thr_1', 'One', 'proj_app', 5), ('thr_2', 'Two', 'proj_app', 5);
+    INSERT INTO responses VALUES ('r1', 's1', NULL, 'claude-opus-5-6', ${NOW}, 0, 0, 0, 0, 1), ('r2', 's2', NULL, 'gpt-6-luna', ${NOW}, 0, 0, 0, 0, 1);
+  `);
+  for (const statement of MIGRATIONS.slice(upgrade)) db.exec(statement);
+  const store = createStore(db);
+  store.refresh(PROJECTS);
+  expect(
+    store
+      .report({ period: { days: 1 }, projectId: null, provider: null }, NOW)
+      .providers.map(({ id }) => id)
+      .sort(),
+  ).toEqual(["claude-code", "codex"]);
+  const thread = {
+    title: "",
+    projectId: "proj_app",
+    providerId: "acp-antigravity",
+    updatedAt: 5,
+  };
+  expect(
+    store
+      .changedThreads([
+        { ...thread, id: "thr_1" },
+        { ...thread, id: "thr_2" },
+      ])
+      .map(({ id }) => id),
+  ).toEqual(["thr_2"]);
 });

@@ -122,7 +122,7 @@ export function parseClaudeLog(text: string): ParsedLog {
       continue;
     const { message, sessionId, cwd, agentId } = parsed.data;
     if (!sessions.has(sessionId))
-      sessions.set(sessionId, { id: sessionId, cwd });
+      sessions.set(sessionId, { id: sessionId, cwd, provider: "claude-code" });
     if (responses.has(message.id)) continue;
     const cacheWrite1h =
       message.usage.cache_creation?.ephemeral_1h_input_tokens ?? 0;
@@ -169,7 +169,7 @@ export function parseCodexLog(
       result.model = entry.payload.model;
     } else if (entry.type === "session_meta") {
       const { id, session_id: rootId = id, cwd, source } = entry.payload;
-      result.sessions.push({ id: rootId, cwd });
+      result.sessions.push({ id: rootId, cwd, provider: "codex" });
       const subagent = codexSubagentSource.safeParse(source);
       if (subagent.success)
         result.agents.push({ id, ...subagent.data.subagent });
