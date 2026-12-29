@@ -1,5 +1,3 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import {
   createDpopProof,
   createNodeDpopSigner,
@@ -9,6 +7,12 @@ import {
 } from "@bb/sdk/node";
 import { z } from "zod";
 import type { SessionCookieJar } from "./local-server-access.js";
+import {
+  createOriginCredentialStore,
+  type CredentialEncryption,
+  type OriginCredentialFs,
+  type OriginCredentialStore,
+} from "./origin-credential-store.js";
 
 const DEVICE_CREDENTIALS_FILE_NAME = "device-credentials.bin";
 export const ACCESS_TOKEN_RENEW_MARGIN_MS = 60_000;
@@ -28,107 +32,19 @@ export type StoredDeviceCredential = z.infer<
   typeof storedDeviceCredentialSchema
 >;
 
-const deviceCredentialsFileSchema = z
-  .object({ origins: z.record(z.string(), storedDeviceCredentialSchema) })
-  .strict();
-type DeviceCredentialsFile = z.infer<typeof deviceCredentialsFileSchema>;
-
-export interface DeviceCredentialEncryption {
-  decryptString(encrypted: Buffer): string;
-  encryptString(plainText: string): Buffer;
-  isEncryptionAvailable(): boolean;
-}
-
-export interface DeviceCredentialFs {
-  readFile(path: string): Promise<Buffer>;
-  rm(path: string, options: { force: true }): Promise<void>;
-  writeFile(path: string, data: Buffer): Promise<void>;
-}
-
-export interface DeviceCredentialStore {
-  canPersist(): boolean;
-  read(origin: string): Promise<StoredDeviceCredential | null>;
-  write(origin: string, credential: StoredDeviceCredential): Promise<void>;
-  remove(origin: string): Promise<void>;
-}
-
-const defaultFs: DeviceCredentialFs = {
-  readFile,
-  rm,
-  writeFile: (path, data) => writeFile(path, data, { mode: 0o600 }),
-};
+export type DeviceCredentialStore =
+  OriginCredentialStore<StoredDeviceCredential>;
 
 export function createDeviceCredentialStore(args: {
-  encryption: DeviceCredentialEncryption;
-  fs?: DeviceCredentialFs;
+  encryption: CredentialEncryption;
+  fs?: OriginCredentialFs;
   userDataPath: string;
 }): DeviceCredentialStore {
-  const fsImpl = args.fs ?? defaultFs;
-  const filePath = join(args.userDataPath, DEVICE_CREDENTIALS_FILE_NAME);
-  let pending: Promise<unknown> = Promise.resolve();
-
-  const readAll = async (): Promise<DeviceCredentialsFile> => {
-    if (!args.encryption.isEncryptionAvailable()) return { origins: {} };
-    let encrypted: Buffer;
-    try {
-      encrypted = await fsImpl.readFile(filePath);
-    } catch {
-      return { origins: {} };
-    }
-    try {
-      const parsed = deviceCredentialsFileSchema.safeParse(
-        JSON.parse(args.encryption.decryptString(encrypted)),
-      );
-      return parsed.success ? parsed.data : { origins: {} };
-    } catch {
-      return { origins: {} };
-    }
-  };
-
-  const writeAll = async (file: DeviceCredentialsFile): Promise<void> => {
-    if (Object.keys(file.origins).length === 0) {
-      await fsImpl.rm(filePath, { force: true });
-      return;
-    }
-    await fsImpl.writeFile(
-      filePath,
-      args.encryption.encryptString(JSON.stringify(file)),
-    );
-  };
-
-  const serialized = <T>(task: () => Promise<T>): Promise<T> => {
-    const next = pending.then(task, task);
-    pending = next.catch(() => undefined);
-    return next;
-  };
-
-  return {
-    canPersist() {
-      return args.encryption.isEncryptionAvailable();
-    },
-    read(origin) {
-      return serialized(
-        async () => (await readAll()).origins[new URL(origin).origin] ?? null,
-      );
-    },
-    write(origin, credential) {
-      return serialized(async () => {
-        if (!args.encryption.isEncryptionAvailable()) return;
-        const file = await readAll();
-        await writeAll({
-          origins: { ...file.origins, [new URL(origin).origin]: credential },
-        });
-      });
-    },
-    remove(origin) {
-      return serialized(async () => {
-        const file = await readAll();
-        const origins = { ...file.origins };
-        delete origins[new URL(origin).origin];
-        await writeAll({ origins });
-      });
-    },
-  };
+  return createOriginCredentialStore({
+    ...args,
+    credentialSchema: storedDeviceCredentialSchema,
+    fileName: DEVICE_CREDENTIALS_FILE_NAME,
+  });
 }
 
 export type DeviceFetch = (

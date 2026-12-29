@@ -187,6 +187,12 @@ import {
 } from "./connect-credential-cache.js";
 import { enrollDesktopMachine } from "./connect-machine-enrollment.js";
 import {
+  createPairedConnectCredentialStore,
+  pairServer,
+  type PairedConnectCredentialStore,
+  type PairServerResult,
+} from "./server-pairing.js";
+import {
   createConnectSessionRenewal,
   type ConnectSessionRenewal,
 } from "./connect-session-renewal.js";
@@ -489,6 +495,7 @@ let desktopUserDataPath: string | null = null;
 let builtinDataDir: string | null = null;
 let deviceCredentialStore: DeviceCredentialStore | null = null;
 let deviceSessionKeeper: DeviceSessionKeeper | null = null;
+let pairedConnectCredentialStore: PairedConnectCredentialStore | null = null;
 let serverMoveNoticeStore: ServerMoveNoticeStore | null = null;
 let machineServiceNoticeStore: ServerMoveNoticeStore | null = null;
 let movedMachineConnection: Promise<void> | null = null;
@@ -1269,15 +1276,34 @@ async function ensureBuiltinRuntimeAttached(): Promise<boolean> {
   return runtime !== null;
 }
 
+function connectSessionCookieStores() {
+  return [
+    session.defaultSession.cookies,
+    session.fromPartition(BB_BROWSER_PARTITION).cookies,
+  ] as const;
+}
+
+async function authenticatePairedConnectServer(
+  serverUrl: string,
+): Promise<ConnectDesktopSessionResult | null> {
+  const credential =
+    (await pairedConnectCredentialStore?.read(serverUrl)) ?? null;
+  if (credential === null) {
+    return null;
+  }
+  return installConnectDesktopSession({
+    cookieStores: connectSessionCookieStores(),
+    mintCookie: createCredentialCookieSource({ credential }),
+    remoteServerUrl: serverUrl,
+  });
+}
+
 async function authenticateConnectTarget(
   remoteServerUrl: string,
   targetHandle: string,
   isCurrent: () => boolean,
 ): Promise<ConnectDesktopSessionResult> {
-  const cookieStores = [
-    session.defaultSession.cookies,
-    session.fromPartition(BB_BROWSER_PARTITION).cookies,
-  ] as const;
+  const cookieStores = connectSessionCookieStores();
   let cachedFailure: ConnectDesktopSessionResult | null = null;
   if (cachedConnectCredential !== null) {
     const cachedResult = await installConnectDesktopSession({
@@ -2032,13 +2058,42 @@ async function applyServerTarget(): Promise<void> {
     }
   } else {
     stopServerMovedWatcher();
+    const pairedSession = await authenticatePairedConnectServer(target.url);
+    if (!isCurrent()) {
+      return;
+    }
+    if (pairedSession !== null && !pairedSession.ok) {
+      desktopLogger.warn(
+        `[desktop] paired Connect server authentication failed (${pairedSession.code}): ${pairedSession.detail}`,
+      );
+      await loadStartupError({
+        actions: [
+          { id: "retry", label: "Try again" },
+          { id: "choose-server", label: "Choose server…" },
+        ],
+        details:
+          pairedSession.code === "unauthorized"
+            ? `${new URL(target.url).host} no longer accepts this app. Choose Edit Server and enter a new pairing code.`
+            : `The desktop app could not establish a session for ${new URL(target.url).host}. (${pairedSession.code}: ${pairedSession.detail})`,
+        logs: "",
+        title: "Could not authenticate with bb Connect",
+      });
+      refreshApplicationMenu();
+      return;
+    }
     await startDeviceSessionKeeper(target.url);
     if (!isCurrent()) {
       return;
     }
-    await loadRemoteServerTarget(target.url, isCurrent);
+    const loaded = await loadRemoteServerTarget(target.url, isCurrent);
     if (!isCurrent()) {
       return;
+    }
+    if (loaded && pairedSession !== null) {
+      connectSessionRenewal?.start({
+        expiresAt: pairedSession.expiresAt,
+        remoteServerUrl: target.url,
+      });
     }
   }
   refreshApplicationMenu();
@@ -2169,6 +2224,24 @@ async function setActiveServerTarget(serverId: string): Promise<void> {
   if (serverId === "builtin") await selectBuiltinServer();
 }
 
+async function pairDialogServer(request: {
+  code: string;
+  url: string;
+}): Promise<PairServerResult> {
+  if (deviceCredentialStore === null || pairedConnectCredentialStore === null) {
+    return { ok: false, message: "bb is still starting. Try again." };
+  }
+  return pairServer({
+    code: request.code,
+    connectBaseUrl: resolveConnectAccountUrl(),
+    connectStore: pairedConnectCredentialStore,
+    deviceStore: deviceCredentialStore,
+    fetchImpl: (input, init) => net.fetch(input, init),
+    label: desktopClientLabel(),
+    serverUrl: request.url,
+  });
+}
+
 async function openSetServerUrlDialog(add = false): Promise<void> {
   if (serverTargetStore === null || serverUrlDialogPreloadPath === null) {
     return;
@@ -2179,6 +2252,7 @@ async function openSetServerUrlDialog(add = false): Promise<void> {
       initialName: serverTargetStore.getConnectServerName(target.server.handle),
       initialUrl: target.server.url,
       mode: "rename",
+      pairServer: pairDialogServer,
       parentWindow: getFocusedApplicationWindow(),
       preloadPath: serverUrlDialogPreloadPath,
     });
@@ -2203,6 +2277,7 @@ async function openSetServerUrlDialog(add = false): Promise<void> {
         .find((server) => server.url === previousUrl)?.name ?? null,
     initialUrl: previousUrl,
     mode: add ? "add" : "edit",
+    pairServer: pairDialogServer,
     parentWindow: getFocusedApplicationWindow(),
     preloadPath: serverUrlDialogPreloadPath,
   });
@@ -2217,8 +2292,19 @@ async function openSetServerUrlDialog(add = false): Promise<void> {
   }
   if (result.kind === "set" && result.url === previousUrl) {
     await serverTargetStore.setCustomServerName(previousUrl, result.name);
-    refreshApplicationMenu();
+    if (result.paired) {
+      await applyServerTarget();
+    } else {
+      refreshApplicationMenu();
+    }
     return;
+  }
+  if (
+    previousUrl !== null &&
+    (result.kind === "clear" ||
+      new URL(result.url).origin !== new URL(previousUrl).origin)
+  ) {
+    await pairedConnectCredentialStore?.remove(previousUrl);
   }
   await serverTargetStore.setCustomServerUrl(
     result.kind === "set" ? result.url : null,
@@ -3447,18 +3533,27 @@ async function runDesktopApp(): Promise<void> {
     encryption: safeStorage,
     userDataPath,
   });
+  pairedConnectCredentialStore = createPairedConnectCredentialStore({
+    encryption: safeStorage,
+    userDataPath,
+  });
   cachedConnectCredential = await connectCredentialCache.read();
   connectSessionRenewal = createConnectSessionRenewal({
     async authenticate(remoteServerUrl, isCurrent) {
       const target = serverTargetStore?.getTarget();
-      if (target?.kind !== "connect" || target.server.url !== remoteServerUrl) {
+      const result =
+        target?.kind === "connect" && target.server.url === remoteServerUrl
+          ? await authenticateConnectTarget(
+              remoteServerUrl,
+              target.server.handle,
+              isCurrent,
+            )
+          : target?.kind === "custom" && target.url === remoteServerUrl
+            ? await authenticatePairedConnectServer(remoteServerUrl)
+            : null;
+      if (result === null) {
         return { detail: "the app no longer targets this server", ok: false };
       }
-      const result = await authenticateConnectTarget(
-        remoteServerUrl,
-        target.server.handle,
-        isCurrent,
-      );
       return result.ok
         ? result
         : { detail: `${result.code}: ${result.detail}`, ok: false };
