@@ -32,7 +32,9 @@ it("counts a Claude response once however many content blocks it was logged as",
   const { responses, sessions } = parseClaudeLog(
     `${lines(claudeEntry("msg-1"), claudeEntry("msg-1"), claudeEntry("msg-2", { agentId: "abc" }))}\n{"type":"assistant","usage" broken`,
   );
-  expect(sessions).toEqual([{ id: "session-1", cwd: "/Users/me/prog/app" }]);
+  expect(sessions).toEqual([
+    { id: "session-1", cwd: "/Users/me/prog/app", provider: "claude-code" },
+  ]);
   expect(responses).toEqual([
     {
       id: "msg-1",
@@ -86,7 +88,7 @@ it("takes cached tokens out of Codex input and keeps the model across reads", ()
   );
   expect(first).toMatchObject({
     model: "gpt-6.1-sol",
-    sessions: [{ id: "root", cwd: "/Users/me/prog/app" }],
+    sessions: [{ id: "root", cwd: "/Users/me/prog/app", provider: "codex" }],
     agents: [{ id: "child", type: "guardian", description: null }],
     responses: [
       {

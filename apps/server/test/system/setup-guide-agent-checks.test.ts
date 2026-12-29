@@ -17,7 +17,6 @@ const INSTALLED_ONLY_PROVIDER_IDS = new Set([
   "acp-opencode",
   "acp-omp",
   "acp-hermes-agent",
-  "acp-antigravity",
   "acp-fx",
 ]);
 
@@ -98,6 +97,7 @@ describe("setup guide agent checks", () => {
         "pi",
         "acp-grok",
         "acp-hermes-agent",
+        "acp-antigravity",
       ]);
       expect(
         Object.values(countById(checkedProviderIds())).every(

@@ -30,7 +30,9 @@ const responseSchema = z
   .strict();
 export type ModelResponse = z.infer<typeof responseSchema>;
 
-const sessionSchema = z.object({ id: z.string(), cwd: z.string() }).strict();
+const sessionSchema = z
+  .object({ id: z.string(), cwd: z.string(), provider: z.string() })
+  .strict();
 export type Session = z.infer<typeof sessionSchema>;
 
 const agentSchema = z
@@ -90,6 +92,11 @@ const projectSpendSchema = spendSchema.extend({
 });
 export type ProjectSpend = z.infer<typeof projectSpendSchema>;
 
+const providerSpendSchema = spendSchema.extend({
+  id: z.string(),
+  name: z.string(),
+});
+
 const threadSpendSchema = spendSchema.extend({
   id: z.string(),
   title: z.string(),
@@ -123,6 +130,7 @@ const reportSchema = z.object({
   days: z.array(
     z.object({ day: z.string(), projectId: z.string(), cost: z.number() }),
   ),
+  providers: z.array(providerSpendSchema),
   projects: z.array(projectSpendSchema),
   threads: z.array(threadSpendSchema),
   models: z.array(modelSpendSchema),
@@ -144,19 +152,28 @@ const threadDetailSchema = z.object({
 });
 export type ThreadDetail = z.infer<typeof threadDetailSchema>;
 
-const periodFields = { days: z.number().int().positive().nullable() };
+const daySchema = z.iso.date();
+export const periodSchema = z.union([
+  z.object({ days: z.number().int().positive().nullable() }).strict(),
+  z.object({ from: daySchema.nullable(), to: daySchema.nullable() }).strict(),
+]);
+export type Period = z.infer<typeof periodSchema>;
 
 export const tokenUsageRpcContract = defineRpcContract({
   "usage.report": {
     tags: () => [USAGE_TAG],
     input: z
-      .object({ ...periodFields, projectId: z.string().nullable() })
+      .object({
+        period: periodSchema,
+        projectId: z.string().nullable(),
+        provider: z.string().nullable(),
+      })
       .strict(),
     output: reportSchema,
   },
   "usage.thread": {
     tags: () => [USAGE_TAG],
-    input: z.object({ ...periodFields, id: z.string() }).strict(),
+    input: z.object({ period: periodSchema, id: z.string() }).strict(),
     output: threadDetailSchema,
   },
 });

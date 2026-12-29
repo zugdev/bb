@@ -107,7 +107,7 @@ const FIRST_PARTY_PROVIDER_DECLARATIONS = [
     fork: "tip",
     supportsManualCompaction: true,
     supportsUsage: true,
-    visibility: "installed",
+    visibility: "always",
     hasLogo: true,
   },
   {

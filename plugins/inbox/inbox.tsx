@@ -85,9 +85,9 @@ function inboxSwitch(storageKey: string, defaultOn: boolean): InboxSwitch {
   };
 }
 
-export const blitzSwitch = inboxSwitch("bb.inbox.blitz", true);
-export const newestFirstSwitch = inboxSwitch("bb.inbox.newestFirst", false);
-export const mergedSwitch = inboxSwitch("bb.inbox.merged", false);
+export const blitzSwitch = inboxSwitch("bb.inbox.blitz", false);
+export const newestFirstSwitch = inboxSwitch("bb.inbox.newestFirst", true);
+export const mergedSwitch = inboxSwitch("bb.inbox.merged", true);
 
 function leftByReply(thread: PluginSidebarThread | undefined): boolean {
   return (

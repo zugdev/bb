@@ -6,7 +6,7 @@ Este guia monta um bb só seu num PC Windows 11, com os plugins deste fork já i
 
 1. Instale o [Git for Windows](https://git-scm.com/download/win), que o bb usa para tudo que envolve Git.
 2. Abra [bb for Windows](https://github.com/zugdev/bb/releases/tag/desktop-latest), baixe o `.exe` e rode. O instalador não é assinado, então o Windows mostra um aviso azul: clique em **Mais informações** e depois em **Executar assim mesmo**.
-3. Instale a [CLI do Antigravity](https://antigravity.google/docs/cli) para usar o Gemini, rode `agy acp --login` no PowerShell e entre com a sua conta Google. O Antigravity aparece no seletor de modelos do bb depois disso.
+3. Instale a [CLI do Antigravity](https://antigravity.google/docs/cli) para usar o Gemini, rode `agy acp --login` no PowerShell e entre com a sua conta Google. O Antigravity já aparece na lista de provedores do bb e funciona depois disso.
 4. Para ver no rodapé da barra lateral quanto do limite semanal do Gemini você já usou, ligue **Show 7 day usage in the sidebar footer** nas configurações do plugin Provider usage.
 
 ## No Android
@@ -33,8 +33,8 @@ Para pedir uma mudança, fale com o gus. Para fazer você mesmo pelo bb:
 
 A lista fica em `bundled` no arquivo `scripts/fork-plugins.json`. `true` já vem ligado e `false` vem instalado e desligado:
 
-1. Ligados: Assistant, Home, Inbox, Orchestrator, Parent link, Performance, Keep Awake toggle e Talk.
-2. Desligados: btw e Thread finder, que precisam da CLI do Claude, e Token usage, que só lê os logs do Claude Code e do Codex. Ligue em **Settings → Installed plugins** se usar algum deles.
+1. Ligados: Assistant, Home, Inbox, Orchestrator, Parent link, Performance, Keep Awake toggle, Talk e Token usage, que mostra os gastos por provedor e por data.
+2. Desligados: btw e Thread finder, que precisam da CLI do Claude. Ligue em **Settings → Installed plugins** se usar.
 3. As finanças do Assistant vêm desligadas. Para ligar, rode `bb plugin config assistant set finances true` e reabra o bb.
 
 Os outros plugins do repositório ficam de fora do instalador. Para incluir um, adicione o nome da pasta em `bundled`, coloque no `package.json` dele o script `prepare:bundled` igual ao dos outros e faça o merge.

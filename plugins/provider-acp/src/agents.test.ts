@@ -249,9 +249,10 @@ describe("custom agents that report usage", () => {
     const known = KNOWN_ACP_AGENTS.find(
       (agent) => agent.id === "acp-antigravity",
     )!;
-    expect(acpProviderDeclaration(known)).toMatchObject({
+    const declaration = acpProviderDeclaration(known);
+    expect(declaration.experimental_visibility ?? "always").toBe("always");
+    expect(declaration).toMatchObject({
       maintenance: { usage: true, installation: false },
-      experimental_visibility: "installed",
       experimental_bridgeOptions: {
         acpDialect: "antigravity",
         acpLaunchSpec: { command: "agy", args: ["acp"] },

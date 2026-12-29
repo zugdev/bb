@@ -33,7 +33,6 @@ const INSTALLED_ONLY_PROVIDER_IDS = new Set([
   "acp-opencode",
   "acp-omp",
   "acp-hermes-agent",
-  "acp-antigravity",
   "acp-fx",
 ]);
 
@@ -68,6 +67,7 @@ describe("getProviderStates", () => {
         "claude-code",
         "pi",
         "acp-grok",
+        "acp-antigravity",
       ]);
       expect(result.providers).toEqual(
         expect.arrayContaining([
@@ -304,6 +304,7 @@ describe("getProviderStates", () => {
         "pi",
         "acp-opencode",
         "acp-grok",
+        "acp-antigravity",
       ]);
     });
   });

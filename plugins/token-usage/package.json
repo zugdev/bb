@@ -3,14 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shows where your Claude Code and Codex tokens went: by day, project, thread, model, subagent and token type, with the cost at API prices.",
+  "description": "Shows where your Claude Code, Codex, Antigravity and other agents’ tokens went: by day, provider, project, thread, model, subagent and token type, with the cost at API prices.",
   "engines": {
     "bb": ">=0.0",
     "bbPluginSdk": ">=0.6.115"
   },
   "bb": {
     "name": "Token usage",
-    "description": "Shows where your Claude Code and Codex tokens went: by day, project, thread, model, subagent and token type, with the cost at API prices.",
+    "description": "Shows where your Claude Code, Codex, Antigravity and other agents’ tokens went: by day, provider, project, thread, model, subagent and token type, with the cost at API prices.",
     "branding": {
       "icon": "ChartColumn"
     },

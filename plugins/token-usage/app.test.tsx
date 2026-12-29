@@ -30,6 +30,22 @@ const report: UsageReport = {
     { day: "2026-12-24", projectId: "proj_app", cost: 4 },
     { day: "2026-12-26", projectId: "folder:jet", cost: 8 },
   ],
+  providers: [
+    {
+      id: "claude-code",
+      name: "Claude Code",
+      cost: 10,
+      tokens: 4000,
+      responses: 3,
+    },
+    {
+      id: "acp-antigravity",
+      name: "Antigravity",
+      cost: 2,
+      tokens: 1000,
+      responses: 1,
+    },
+  ],
   projects: [
     {
       id: "folder:jet",
@@ -86,7 +102,7 @@ const detail: ThreadDetail = {
   ],
 };
 
-it("filters by project, expands a thread and shows quiet days", async () => {
+it("filters by project, provider and date, expands a thread and shows quiet days", async () => {
   const loadReport = vi.fn(() => report);
   const slot = renderSlot(
     app.navPanels[0]!,
@@ -94,7 +110,7 @@ it("filters by project, expands a thread and shows quiet days", async () => {
     { rpc: { "usage.report": loadReport, "usage.thread": () => detail } },
   );
 
-  await slot.findByText("$8.00 the 30 days before");
+  await slot.findByText("$8.00 the 3 days before");
   slot.getByRole("button", { name: "Dec 25: $0.00" });
   slot.getByText("no known price");
 
@@ -105,9 +121,30 @@ it("filters by project, expands a thread and shows quiet days", async () => {
   fireEvent.click(slot.getByTitle("Show only app"));
   await waitFor(() =>
     expect(loadReport).toHaveBeenCalledWith({
-      days: 30,
+      period: { days: 30 },
       projectId: "proj_app",
+      provider: null,
     }),
   );
   await slot.findByRole("button", { name: "Stop showing only app" });
+
+  fireEvent.click(await slot.findByRole("button", { name: "Antigravity" }));
+  await waitFor(() =>
+    expect(loadReport).toHaveBeenCalledWith({
+      period: { days: 30 },
+      projectId: "proj_app",
+      provider: "acp-antigravity",
+    }),
+  );
+  await slot.findByText("$12.00");
+  fireEvent.change(slot.getByLabelText("First day"), {
+    target: { value: "2026-12-25" },
+  });
+  await waitFor(() =>
+    expect(loadReport).toHaveBeenCalledWith({
+      period: { from: "2026-12-25", to: "2026-12-26" },
+      projectId: "proj_app",
+      provider: "acp-antigravity",
+    }),
+  );
 });

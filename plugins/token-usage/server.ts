@@ -7,7 +7,9 @@ import {
 import {
   tokenUsageHostContract,
   tokenUsageRpcContract,
+  periodSchema,
   USAGE_TAG,
+  type Period,
   type Usage,
 } from "./contract.js";
 import {
@@ -17,7 +19,12 @@ import {
   TOKEN_TYPES,
 } from "./format.js";
 import type { KnownProject } from "./projects.js";
-import { createStore, MIGRATIONS, type ThreadSnapshot } from "./store.js";
+import {
+  createStore,
+  MIGRATIONS,
+  type ThreadSnapshot,
+  type TokenCounts,
+} from "./store.js";
 
 const DAY_MS = 24 * 60 * 60_000;
 const STALE_AFTER_MS = 60_000;
@@ -25,11 +32,24 @@ const READ_TIMEOUT_MS = 2 * 60_000;
 const THREAD_PAGE_SIZE = 500;
 const IDENTITY_BATCH = 10;
 
-const DAYS_OPTION = {
-  type: "integer",
-  min: 1,
-  max: 3650,
-  description: "Days to cover, today included (default: everything collected)",
+const ACP_PROVIDER_PREFIX = "acp-";
+
+const PERIOD_OPTIONS = {
+  days: {
+    type: "integer",
+    min: 1,
+    max: 3650,
+    description:
+      "Days to cover, today included (default: everything collected)",
+  },
+  from: {
+    type: "string",
+    description: "First day to cover, as YYYY-MM-DD",
+  },
+  to: {
+    type: "string",
+    description: "Last day to cover, as YYYY-MM-DD",
+  },
 } as const;
 const JSON_OPTION = {
   type: "boolean",
@@ -37,6 +57,7 @@ const JSON_OPTION = {
 } as const;
 
 const BREAKDOWNS = [
+  "provider",
   "project",
   "thread",
   "model",
@@ -46,6 +67,43 @@ const BREAKDOWNS = [
 ] as const;
 type BreakdownName = (typeof BREAKDOWNS)[number];
 
+function periodFromOptions({
+  days,
+  from,
+  to,
+}: {
+  days?: number;
+  from?: string;
+  to?: string;
+}): Period {
+  if (from === undefined && to === undefined) return { days: days ?? null };
+  if (days !== undefined)
+    throw new PluginCliError("Pass --days or a date range", {
+      code: "period_conflict",
+      hint: "Drop --days, or drop --from and --to.",
+    });
+  const period = periodSchema.safeParse({ from: from ?? null, to: to ?? null });
+  if (!period.success)
+    throw new PluginCliError("--from and --to take a date", {
+      code: "invalid_date",
+      hint: "Write it as YYYY-MM-DD, such as 2026-12-01.",
+    });
+  if (from !== undefined && to !== undefined && from > to)
+    throw new PluginCliError("--from is after --to", {
+      code: "invalid_range",
+      hint: "Swap the two dates.",
+    });
+  return period.data;
+}
+
+interface ReportedUsage {
+  inputTokens: number;
+  cachedInputTokens: number;
+  cacheReadInputTokens?: number;
+  cacheWriteInputTokens?: number;
+  outputTokens: number;
+}
+
 interface Row {
   label: string;
   cost: number;
@@ -53,6 +111,11 @@ interface Row {
 }
 
 function breakdownRows(report: Usage, by: BreakdownName): Row[] {
+  if (by === "provider")
+    return report.providers.map((row) => ({
+      ...row,
+      label: `${row.name}  ${row.id}`,
+    }));
   if (by === "project")
     return report.projects.map((row) => ({
       ...row,
@@ -98,6 +161,15 @@ function renderRows(rows: readonly Row[], total: number): string {
     .join("\n");
 }
 
+function tokenCounts(usage: ReportedUsage): TokenCounts {
+  return {
+    input: usage.inputTokens,
+    cacheRead: usage.cacheReadInputTokens ?? usage.cachedInputTokens,
+    cacheWrite: usage.cacheWriteInputTokens ?? 0,
+    output: usage.outputTokens,
+  };
+}
+
 export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
   const db = bb.storage.database();
   bb.storage.migrate(db, MIGRATIONS);
@@ -128,12 +200,15 @@ export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
         offset,
       });
       threads.push(
-        ...page.map(({ id, title, titleFallback, projectId, updatedAt }) => ({
-          id,
-          title: title ?? titleFallback ?? "Untitled thread",
-          projectId,
-          updatedAt,
-        })),
+        ...page.map(
+          ({ id, title, titleFallback, projectId, providerId, updatedAt }) => ({
+            id,
+            title: title ?? titleFallback ?? "Untitled thread",
+            projectId,
+            providerId,
+            updatedAt,
+          }),
+        ),
       );
       if (page.length < THREAD_PAGE_SIZE) return threads;
     }
@@ -149,17 +224,65 @@ export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
     );
   }
 
-  async function syncThreads(): Promise<void> {
-    const changed = store.changedThreads(await allThreads());
-    for (let start = 0; start < changed.length; start += IDENTITY_BATCH) {
-      await Promise.all(
-        changed
-          .slice(start, start + IDENTITY_BATCH)
-          .map(async (thread) =>
-            store.saveThread(thread, await providerSessionIds(thread.id)),
-          ),
-      );
+  async function modelBefore(threadId: string, seq: number): Promise<string> {
+    const [turn] = await bb.sdk.threads.events.list({
+      threadId,
+      types: ["client/turn/requested"],
+      beforeSeq: seq,
+      order: "desc",
+      limit: 1,
+    });
+    return turn?.type === "client/turn/requested"
+      ? turn.data.execution.model
+      : "unknown";
+  }
+
+  async function saveReportedUsage(
+    { id: threadId, providerId }: ThreadSnapshot,
+    sessionIds: readonly string[],
+  ): Promise<number> {
+    const events = await bb.sdk.threads.events.list({
+      threadId,
+      types: ["thread/tokenUsage/updated"],
+      afterSeq: Math.max(0, ...sessionIds.map(store.lastSeq)),
+      order: "asc",
+    });
+    let added = 0;
+    for (const event of events) {
+      if (event.type !== "thread/tokenUsage/updated") continue;
+      const { providerThreadId, tokenUsage } = event.data;
+      added += store.saveRunningTotal({
+        sessionId: providerThreadId,
+        provider: providerId,
+        seq: event.seq,
+        ts: event.createdAt,
+        model: await modelBefore(threadId, event.seq),
+        total: tokenCounts(tokenUsage.total),
+        last: tokenCounts(tokenUsage.last),
+      });
     }
+    return added;
+  }
+
+  async function syncThread(thread: ThreadSnapshot): Promise<number> {
+    const sessionIds = await providerSessionIds(thread.id);
+    const added = thread.providerId.startsWith(ACP_PROVIDER_PREFIX)
+      ? await saveReportedUsage(thread, sessionIds)
+      : 0;
+    store.saveThread(thread, sessionIds);
+    return added;
+  }
+
+  async function syncThreads(): Promise<number> {
+    const changed = store.changedThreads(await allThreads());
+    let added = 0;
+    for (let start = 0; start < changed.length; start += IDENTITY_BATCH) {
+      const counts = await Promise.all(
+        changed.slice(start, start + IDENTITY_BATCH).map(syncThread),
+      );
+      for (const count of counts) added += count;
+    }
+    return added;
   }
 
   async function knownProjects(): Promise<KnownProject[]> {
@@ -173,15 +296,20 @@ export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
   }
 
   async function collectOnce(): Promise<number> {
-    await syncThreads();
+    let added = await syncThreads();
     const hosts = (await bb.sdk.hosts.list()).filter(
       ({ status }) => status === "connected",
     );
     const results = await Promise.allSettled(
       hosts.map(({ id }) => readHost(id)),
     );
+    store.saveProviders(
+      (await bb.sdk.providers.list()).map(({ id, displayName }) => ({
+        id,
+        name: displayName,
+      })),
+    );
     store.refresh(await knownProjects());
-    let added = 0;
     results.forEach((result, index) => {
       if (result.status === "fulfilled") added += result.value;
       else
@@ -215,27 +343,27 @@ export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
   });
 
   bb.rpc.register(tokenUsageRpcContract, {
-    "usage.report"({ days, projectId }) {
+    "usage.report"(scope) {
       collectIfStale();
       return {
-        ...store.report({ days, projectId }, Date.now()),
+        ...store.report(scope, Date.now()),
         collecting: collecting !== null,
       };
     },
-    "usage.thread": ({ id, days }) => store.thread(id, days, Date.now()),
+    "usage.thread": ({ id, period }) => store.thread(id, period, Date.now()),
   });
 
   bb.cli.register(
     defineCli({
       name: "token-usage",
       summary:
-        "See where Claude Code and Codex tokens went, with the cost at API prices",
+        "See where Claude Code, Codex, Antigravity and other agents' tokens went, with the cost at API prices",
       commands: {
         report: cliCommand({
           summary:
-            "Cost and tokens by project, thread, model, agent, token type or day",
+            "Cost and tokens by provider, project, thread, model, agent, token type or day",
           options: {
-            days: DAYS_OPTION,
+            ...PERIOD_OPTIONS,
             by: {
               type: "enum",
               values: BREAKDOWNS,
@@ -245,6 +373,10 @@ export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
             project: {
               type: "string",
               description: "Only this project id, from --by project",
+            },
+            provider: {
+              type: "string",
+              description: "Only this provider id, from --by provider",
             },
             limit: {
               type: "integer",
@@ -259,11 +391,13 @@ export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
             },
           },
           async run({ options }) {
+            const period = periodFromOptions(options);
             await collect();
             const report = store.report(
               {
-                days: options.days ?? null,
+                period,
                 projectId: options.project ?? null,
+                provider: options.provider ?? null,
               },
               Date.now(),
             );
@@ -291,7 +425,7 @@ export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
                 "Thread id, or session id for a session outside bb (default: the current thread)",
             },
           ],
-          options: { days: DAYS_OPTION, json: JSON_OPTION },
+          options: { ...PERIOD_OPTIONS, json: JSON_OPTION },
           async run({ positionals, options }, context) {
             const id = positionals.id ?? context.threadId;
             if (id === undefined)
@@ -299,8 +433,9 @@ export default async function tokenUsagePlugin(bb: BbPluginApi): Promise<void> {
                 code: "thread_required",
                 hint: "Pass a thread id.",
               });
+            const period = periodFromOptions(options);
             await collect();
-            const detail = store.thread(id, options.days ?? null, Date.now());
+            const detail = store.thread(id, period, Date.now());
             if (options.json)
               return { exitCode: 0, stdout: JSON.stringify(detail) };
             if (detail.models.length === 0)
