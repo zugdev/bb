@@ -18,6 +18,7 @@ export {
 export { fetchDesktopSession, type DesktopSession } from "./desktop-session.js";
 export {
   ConnectMachineRedeemError,
+  describeMachineRedeemError,
   redeemMachineCredential,
 } from "./redeem-machine.js";
 export {

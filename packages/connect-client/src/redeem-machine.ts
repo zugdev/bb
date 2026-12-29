@@ -27,6 +27,23 @@ export class ConnectMachineRedeemError extends Error {
   }
 }
 
+const REDEEM_ERROR_MESSAGES: Record<ConnectMachineRedeemErrorCode, string> = {
+  already_used: "That code was already used. Each code works once.",
+  expired: "That code expired. Codes last ten minutes.",
+  invalid_code:
+    "bb Connect doesn't recognize that code. Get it from Settings → Mobile → Add mobile device on that server.",
+  invalid_response: "bb Connect sent an answer this app doesn't understand.",
+  machine_limit:
+    "That account has no room for another device. Its owner can remove an unused one in the getbb.app dashboard.",
+  network: "Could not reach bb Connect. Check your connection and try again.",
+};
+
+export function describeMachineRedeemError(
+  error: ConnectMachineRedeemError,
+): string {
+  return REDEEM_ERROR_MESSAGES[error.code];
+}
+
 function codeForStatus(
   status: number,
   wireError: string,

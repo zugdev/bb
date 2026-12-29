@@ -9,6 +9,7 @@ import {
   readOtherServerExecution,
   readOtherServerProjects,
 } from "./other-server-execution";
+import { pairOtherServer, withSavedCredentials } from "./other-server-pairing";
 import {
   markOtherServerThreadRead,
   readOtherServerTimeline,
@@ -103,13 +104,16 @@ export default function inbox(bb: BbPluginApi) {
       type: "string",
       label: "Other bb servers",
       description:
-        "Show the threads of other bb servers in the Inbox sidebar. Write one server per line as Name | https://address. Add | field=value to show only the threads whose field contains that value, such as | projectId=proj_abc.",
+        "Show the threads of other bb servers in the Inbox sidebar. Write one server per line as Name | https://address. Add | field=value to show only the threads whose field contains that value, such as | projectId=proj_abc. A getbb.app server asks for a pairing code in the sidebar.",
       experimental_multiline: true,
       default: "",
     },
   });
   const otherServers = async () =>
-    parseOtherServers((await settings.get()).otherServers);
+    withSavedCredentials(
+      bb.storage.kv,
+      parseOtherServers((await settings.get()).otherServers),
+    );
   const findServer = async (name: string) =>
     (await otherServers()).find((server) => server.name === name) ?? {
       name,
@@ -118,6 +122,16 @@ export default function inbox(bb: BbPluginApi) {
   const refreshThreadLists = () =>
     bb.rpc.experimental_invalidate([OTHER_SERVER_THREADS_TAG]);
 
+  const pairServer = async (name: string, code: string) => {
+    const result = await pairOtherServer(
+      bb.storage.kv,
+      await findServer(name),
+      code,
+    );
+    if (result.error === null) bb.rpc.experimental_invalidateAll();
+    return result;
+  };
+
   settings.onChange(() => bb.rpc.experimental_invalidateAll());
 
   bb.rpc.register(otherServersContract, {
@@ -125,6 +139,7 @@ export default function inbox(bb: BbPluginApi) {
       (await otherServers()).map((server) => server.name),
     otherServerThreads: async ({ server, archived }) =>
       readOtherServerThreads(await findServer(server), archived),
+    pairOtherServer: ({ server, code }) => pairServer(server, code),
     otherServerProjects: async ({ server }) =>
       readOtherServerProjects(await findServer(server)),
     otherServerExecution: async ({ server, target }) =>
@@ -210,6 +225,23 @@ export default function inbox(bb: BbPluginApi) {
                 .map(({ server, error }) => `${server}: ${error}`)
                 .join("\n"),
             };
+          },
+        }),
+        "other-server-pair": cliCommand({
+          summary: "Sign in to another getbb.app server",
+          description:
+            "Takes a pairing code from Settings → Mobile → Add mobile device on that server, or from bb connect machine-code there. A code works once and lasts ten minutes.",
+          positionals: [
+            SERVER_POSITIONAL,
+            { name: "code", description: "The pairing code", required: true },
+          ],
+          async run({ positionals }) {
+            const { error } = await pairServer(
+              positionals.server,
+              positionals.code,
+            );
+            if (error !== null) return failedCommand(error);
+            return { exitCode: 0, stdout: "Paired" };
           },
         }),
         "other-server-thread": cliCommand({

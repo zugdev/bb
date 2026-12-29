@@ -1,3 +1,7 @@
+import {
+  DEFAULT_CONNECT_BASE_URL,
+  deriveConnectBaseUrl,
+} from "@bb/connect-client";
 import { experimental_threadDisplayTitle } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type {
@@ -21,7 +25,13 @@ interface FieldFilter {
 
 export type OtherServer =
   | { name: string; error: string }
-  | { name: string; error: null; url: string; filter: FieldFilter | null };
+  | {
+      name: string;
+      error: null;
+      url: string;
+      filter: FieldFilter | null;
+      machineCredential?: string;
+    };
 
 export type ReachableServer = Extract<OtherServer, { error: null }>;
 
@@ -43,6 +53,7 @@ const remoteThreadsSchema = z.array(
 type RemoteThread = z.infer<typeof remoteThreadsSchema>[number];
 
 class OtherServerError extends Error {}
+class SignInRequiredError extends OtherServerError {}
 
 export const requestDeadline = () =>
   AbortSignal.timeout(REQUEST_TIMEOUT_SECONDS * 1_000);
@@ -132,6 +143,9 @@ function answerMessage(body: string): string {
   }
 }
 
+export const acceptsPairingCode = (server: ReachableServer): boolean =>
+  deriveConnectBaseUrl(server.url) === DEFAULT_CONNECT_BASE_URL;
+
 export async function requestServer(
   server: ReachableServer,
   path: string,
@@ -140,13 +154,19 @@ export async function requestServer(
 ): Promise<Response> {
   const response = await fetch(`${server.url}/api/v1${path}`, {
     ...init,
-    headers: { accept: "application/json", ...init.headers },
+    headers: {
+      accept: "application/json",
+      ...init.headers,
+      ...(server.machineCredential === undefined
+        ? {}
+        : { "x-bb-connect-machine": server.machineCredential }),
+    },
     redirect: "manual",
     signal,
   });
   const { status } = response;
   if (status === 401 || status === 403 || (status >= 300 && status < 400)) {
-    throw new OtherServerError("This server asks for a sign-in");
+    throw new SignInRequiredError("This server asks for a sign-in");
   }
   if (!response.ok) {
     throw new OtherServerError(
@@ -247,7 +267,12 @@ export async function readOtherServerThreads(
 ): Promise<OtherServerThreads> {
   const readAt = Date.now();
   if (server.error !== null) {
-    return { error: server.error, readAt, threads: [] };
+    return {
+      error: server.error,
+      needsPairingCode: false,
+      readAt,
+      threads: [],
+    };
   }
   const { filter } = server;
   try {
@@ -258,8 +283,14 @@ export async function readOtherServerThreads(
       )
       .map((thread) => toOtherServerThread(server, thread))
       .sort((a, b) => b.timestamp - a.timestamp);
-    return { error: null, readAt, threads };
+    return { error: null, needsPairingCode: false, readAt, threads };
   } catch (error) {
-    return { error: describeServerFailure(error), readAt, threads: [] };
+    return {
+      error: describeServerFailure(error),
+      needsPairingCode:
+        error instanceof SignInRequiredError && acceptsPairingCode(server),
+      readAt,
+      threads: [],
+    };
   }
 }

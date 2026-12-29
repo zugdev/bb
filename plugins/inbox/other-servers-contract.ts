@@ -11,6 +11,7 @@ const otherServerThreadSchema = z.object({
 
 const otherServerThreadsSchema = z.object({
   error: z.string().nullable(),
+  needsPairingCode: z.boolean(),
   readAt: z.number(),
   threads: z.array(otherServerThreadSchema),
 });
@@ -148,6 +149,12 @@ export const otherServersContract = defineRpcContract({
     input: z.object({ server: z.string(), archived: z.boolean() }).strict(),
     output: otherServerThreadsSchema,
     tags: ({ archived }) => (archived ? [] : [OTHER_SERVER_THREADS_TAG]),
+  },
+  pairOtherServer: {
+    input: z
+      .object({ server: z.string(), code: z.string().trim().min(1) })
+      .strict(),
+    output: failureSchema,
   },
   otherServerProjects: {
     input: z.object({ server: z.string() }).strict(),

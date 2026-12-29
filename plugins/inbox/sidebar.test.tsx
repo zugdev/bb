@@ -41,12 +41,14 @@ function renderSidebar(
           };
           return {
             error: null,
+            needsPairingCode: false,
             readAt: 1_000,
             threads: archivedThreads,
             ...(archived ? {} : threadsByServer[server]),
           };
         },
         setOtherServerThreadArchived: () => ({ error: null }),
+        pairOtherServer: () => ({ error: null }),
       },
     },
   );
@@ -105,6 +107,23 @@ describe("other server sections", () => {
     });
     await screen.findByText("Title a");
     await screen.findByText("This server asks for a sign-in");
+  });
+
+  it("sends the pairing code a signed out server asks for", async () => {
+    const { view } = renderSidebar({
+      Friend: {
+        error: "This server asks for a sign-in",
+        needsPairingCode: true,
+      },
+    });
+    const input = await screen.findByLabelText("Pairing code for Friend");
+    fireEvent.change(input, { target: { value: "ABCD-2345" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() =>
+      expect(
+        view.rpcCalls.find(({ method }) => method === "pairOtherServer")?.input,
+      ).toEqual({ server: "Friend", code: "ABCD-2345" }),
+    );
   });
 
   it("stays closed after a reload and stops reading that server", async () => {
