@@ -1,4 +1,10 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import {
   closestCenter,
@@ -18,6 +24,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   experimental_Icon as Icon,
   experimental_useOwnTab,
+  experimental_useRpcQuery,
   experimental_useSidebarNavigation,
   experimental_useSidebarThreads,
   experimental_useThreadActions,
@@ -58,6 +65,10 @@ import {
   type ThreadDescendants,
   type ThreadDot,
 } from "./queue";
+import {
+  otherServersContract,
+  type OtherServerThread,
+} from "./other-servers-contract";
 import { ActivityMotion } from "@/components/ui/activity-motion";
 
 interface InboxSectionSpec {
@@ -90,6 +101,12 @@ const SECTION_BUTTON_CLASS = cn(
   CHROME_SECTION_LABEL_CLASS,
   "flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left hover:bg-state-hover",
 );
+
+const ROW_BUTTON_CLASS =
+  "flex w-full min-w-0 items-center gap-2 min-h-8 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const SHOW_MORE_BUTTON_CLASS =
+  "w-full rounded-md px-2 py-1 text-left text-sm text-muted-foreground hover:bg-state-hover";
 
 const STATUS_DOTS: Record<ThreadDot, { className: string; label: string }> = {
   working: { className: "bg-muted-foreground", label: "Working" },
@@ -268,6 +285,7 @@ export function InboxSidebarList({
           </section>
         );
       })}
+      <OtherServerSections onNavigate={onNavigate} />
       <ArchivedInboxSection
         activeThreadId={activeThreadId}
         projects={projects}
@@ -501,6 +519,136 @@ function ToolSwitch({
   );
 }
 
+const OTHER_SERVER_STEP = 10;
+const OTHER_SERVER_REFRESH_MS = 60_000;
+const OTHER_SERVER_CLOSED_STORAGE_PREFIX = "bb.inbox.otherServerClosed.";
+
+function OtherServerSections({ onNavigate }: { onNavigate: () => void }) {
+  const { data: names } = experimental_useRpcQuery({
+    contract: otherServersContract,
+    method: "otherServerNames",
+    input: null,
+  });
+  return names?.map((name) => (
+    <OtherServerSection key={name} name={name} onNavigate={onNavigate} />
+  ));
+}
+
+function OtherServerSection({
+  name,
+  onNavigate,
+}: {
+  name: string;
+  onNavigate: () => void;
+}) {
+  const storageKey = OTHER_SERVER_CLOSED_STORAGE_PREFIX + name;
+  const [open, setOpen] = useState(
+    () => localStorage.getItem(storageKey) !== "true",
+  );
+  const { data, error, refetch } = experimental_useRpcQuery({
+    contract: otherServersContract,
+    method: "otherServerThreads",
+    input: { server: name },
+    enabled: open,
+  });
+  useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refetch();
+    }, OTHER_SERVER_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [open, refetch]);
+  const toggle = () => {
+    localStorage.setItem(storageKey, String(open));
+    setOpen(!open);
+  };
+  const failure = data?.error ?? (data === undefined ? error?.message : null);
+  return (
+    <section aria-label={name}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className={SECTION_BUTTON_CLASS}
+        onClick={toggle}
+      >
+        <span className="truncate">{name}</span>
+        {data?.error === null ? (
+          <span className="tabular-nums text-muted-foreground">
+            {data.threads.length}
+          </span>
+        ) : null}
+        <Icon
+          name={open ? "ChevronDown" : "ChevronRight"}
+          className="ml-auto size-3.5"
+        />
+      </button>
+      {!open ? null : failure ? (
+        <p className="px-2 py-1 text-sm text-muted-foreground">{failure}</p>
+      ) : data === undefined ? (
+        <p className="px-2 py-1 text-sm text-muted-foreground">Loading…</p>
+      ) : data.threads.length === 0 ? (
+        <p className="px-2 py-1 text-sm text-muted-foreground">
+          No open threads
+        </p>
+      ) : (
+        <OtherServerThreadList
+          threads={data.threads}
+          now={data.readAt}
+          onNavigate={onNavigate}
+        />
+      )}
+    </section>
+  );
+}
+
+function OtherServerThreadList({
+  threads,
+  now,
+  onNavigate,
+}: {
+  threads: readonly OtherServerThread[];
+  now: number;
+  onNavigate: () => void;
+}) {
+  const navigate = useBbNavigate();
+  const [visibleCount, setVisibleCount] = useState(OTHER_SERVER_STEP);
+  return (
+    <ul className="flex flex-col">
+      {threads.slice(0, visibleCount).map((thread) => (
+        <li key={thread.id}>
+          <button
+            type="button"
+            className={ROW_BUTTON_CLASS}
+            onClick={() => {
+              navigate.openUrl(thread.url);
+              onNavigate();
+            }}
+          >
+            <span className="flex size-3 shrink-0 items-center justify-center">
+              <ThreadStatusDot dot={thread.dot} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+            <span className="shrink-0 text-2xs tabular-nums text-muted-foreground">
+              {formatCompactRelativeTime({ timestamp: thread.arrivedAt, now })}
+            </span>
+          </button>
+        </li>
+      ))}
+      {threads.length > visibleCount ? (
+        <li>
+          <button
+            type="button"
+            className={SHOW_MORE_BUTTON_CLASS}
+            onClick={() => setVisibleCount(visibleCount + OTHER_SERVER_STEP)}
+          >
+            Show more
+          </button>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
 const ARCHIVED_INBOX_STEP = 10;
 
 function ArchivedThreads({
@@ -570,7 +718,7 @@ function ArchivedThreads({
           <button
             type="button"
             disabled={archived?.isFetchingNextPage === true}
-            className="w-full rounded-md px-2 py-1 text-left text-sm text-muted-foreground hover:bg-state-hover"
+            className={SHOW_MORE_BUTTON_CLASS}
             onClick={showMore}
           >
             {archived?.isFetchingNextPage ? "Loading…" : "Show more"}
@@ -646,10 +794,7 @@ function InboxRow({
         type="button"
         data-thread-id={thread.id}
         aria-current={isCurrent ? "true" : undefined}
-        className={cn(
-          "flex w-full min-w-0 items-center gap-2 min-h-8 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          isCurrent && "bg-sidebar-accent",
-        )}
+        className={cn(ROW_BUTTON_CLASS, isCurrent && "bg-sidebar-accent")}
         onClick={onOpen}
       >
         <span className="flex size-3 shrink-0 items-center justify-center">
