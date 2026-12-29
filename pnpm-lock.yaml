@@ -6037,6 +6037,9 @@ importers:
 
   plugins/inbox:
     dependencies:
+      '@bb/connect-client':
+        specifier: workspace:*
+        version: link:../../packages/connect-client
       '@bb/shared-ui':
         specifier: workspace:*
         version: link:../../packages/shared-ui

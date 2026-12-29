@@ -2,6 +2,7 @@ import {
   ConnectMachineRedeemError,
   connectCredentialSchema,
   deriveConnectBaseUrl,
+  describeMachineRedeemError,
   redeemMachineCredential,
   type ConnectCredential,
 } from "@bb/connect-client";
@@ -18,18 +19,6 @@ import {
 } from "./origin-credential-store.js";
 
 const PAIRED_CONNECT_CREDENTIALS_FILE_NAME = "paired-connect-credentials.bin";
-
-const REDEEM_ERROR_MESSAGES: Record<ConnectMachineRedeemError["code"], string> =
-  {
-    already_used: "That code was already used. Each code works once.",
-    expired: "That code expired. Codes last ten minutes.",
-    invalid_code:
-      "bb Connect doesn't recognize that code. Get it from Settings → Mobile → Add mobile device on that server.",
-    invalid_response: "bb Connect sent an answer this app doesn't understand.",
-    machine_limit:
-      "That account has no room for another device. Its owner can remove an unused one in the getbb.app dashboard.",
-    network: "Could not reach bb Connect. Check your connection and try again.",
-  };
 
 export type PairedConnectCredentialStore =
   OriginCredentialStore<ConnectCredential>;
@@ -91,7 +80,7 @@ export async function pairServer(args: {
     );
   } catch (error) {
     if (error instanceof ConnectMachineRedeemError) {
-      return { ok: false, message: REDEEM_ERROR_MESSAGES[error.code] };
+      return { ok: false, message: describeMachineRedeemError(error) };
     }
     throw error;
   }

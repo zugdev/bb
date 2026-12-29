@@ -1,4 +1,10 @@
-import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useMemo,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import {
   closestCenter,
@@ -18,6 +24,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   experimental_Icon as Icon,
   experimental_useOwnTab,
+  experimental_useRpcMutation,
   experimental_useRpcQuery,
   experimental_useSidebarNavigation,
   experimental_useSidebarThreads,
@@ -72,6 +79,8 @@ import {
   parseOtherServerSubPath,
 } from "./other-server-route";
 import { ActivityMotion } from "@/components/ui/activity-motion";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 interface InboxSectionSpec {
   key: keyof InboxSections | "active";
@@ -553,7 +562,54 @@ function useOtherServerThreads(
     enabled && !archived,
   );
   const failure = data?.error ?? (data === undefined ? error?.message : null);
-  return { data: failure ? undefined : data, failure: failure ?? null };
+  return {
+    data: failure ? undefined : data,
+    failure: failure ?? null,
+    needsPairingCode: data?.needsPairingCode ?? false,
+  };
+}
+
+function OtherServerPairingForm({ server }: { server: string }) {
+  const [code, setCode] = useState("");
+  const { mutate, isPending } = experimental_useRpcMutation({
+    contract: otherServersContract,
+    method: "pairOtherServer",
+  });
+  const pair = async (event: FormEvent) => {
+    event.preventDefault();
+    try {
+      const { error } = await mutate({ server, code });
+      if (error !== null) throw new Error(error);
+    } catch (error) {
+      toast.error(`Couldn't sign in to ${server}`, {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+  return (
+    <form className="flex flex-col gap-1.5 py-1 pr-2 pl-7" onSubmit={pair}>
+      <p className="text-sm text-muted-foreground">
+        Enter a code from Settings → Mobile → Add mobile device on that server.
+      </p>
+      <div className="flex gap-1.5">
+        <Input
+          aria-label={`Pairing code for ${server}`}
+          placeholder="XXXX-XXXX"
+          className="h-7 min-w-0 text-sm"
+          value={code}
+          onChange={(event) => setCode(event.target.value)}
+        />
+        <Button
+          type="submit"
+          size="sm"
+          className="h-7"
+          disabled={isPending || code.trim() === ""}
+        >
+          Sign in
+        </Button>
+      </div>
+    </form>
+  );
 }
 
 function OtherServerSection({
@@ -568,8 +624,13 @@ function OtherServerSection({
     () => localStorage.getItem(storageKey) !== "true",
   );
   const [archivedOpen, setArchivedOpen] = useState(false);
-  const live = useOtherServerThreads(name, false, open);
-  const archived = useOtherServerThreads(name, true, open && archivedOpen);
+  const { needsPairingCode, ...live } = useOtherServerThreads(
+    name,
+    false,
+    open,
+  );
+  const { data: archivedData, failure: archivedFailure } =
+    useOtherServerThreads(name, true, open && archivedOpen);
   const navigate = useBbNavigate();
   const { setArchived } = useSetArchived();
   const toggle = () => {
@@ -612,7 +673,10 @@ function OtherServerSection({
           <Icon name="Plus" className="size-3.5" />
         </button>
       </div>
-      {open ? (
+      {open && needsPairingCode ? (
+        <OtherServerPairingForm server={name} />
+      ) : null}
+      {open && !needsPairingCode ? (
         <OtherServerThreadList
           server={name}
           {...live}
@@ -641,7 +705,8 @@ function OtherServerSection({
       {open && live.failure === null && archivedOpen ? (
         <OtherServerThreadList
           server={name}
-          {...archived}
+          data={archivedData}
+          failure={archivedFailure}
           emptyLabel="Nothing archived"
           archiveAction={{ label: "Unarchive", icon: "ArchiveRestore" }}
           onOpen={openThread}
