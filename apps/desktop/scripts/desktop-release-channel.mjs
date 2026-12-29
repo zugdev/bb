@@ -68,6 +68,16 @@ export function createDesktopReleaseConfig(channel) {
   };
 }
 
-export function createDesktopUpdateReleaseBaseUrl(releaseTag) {
-  return `https://github.com/get-bb/bb/releases/download/${releaseTag}/`;
+export function resolveDesktopReleaseRepository(env) {
+  const repository = env.BB_DESKTOP_RELEASE_REPOSITORY?.trim() || "get-bb/bb";
+  if (!/^[\w.-]+\/[\w.-]+$/u.test(repository)) {
+    throw new Error(
+      `BB_DESKTOP_RELEASE_REPOSITORY must be owner/name, got ${repository}.`,
+    );
+  }
+  return repository;
+}
+
+export function createDesktopUpdateReleaseBaseUrl(releaseTag, repository) {
+  return `https://github.com/${repository}/releases/download/${releaseTag}/`;
 }

@@ -124,6 +124,8 @@ const FINANCE_THREAD_KEY = "financeThreadId";
 const STALE_STATEMENT_DAYS = 10;
 const FINANCE_ASK_PROMPT =
   "Organize my spending: call finance_uncategorized, categorize what you can recognize yourself with finance_categorize, then ask me about the 3 to 5 biggest items left, one short question each.";
+const FINANCES_OFF =
+  "Finances is off. Turn it on with bb plugin config assistant set finances true, then reload bb.";
 const slackSinceKey = (team: string) => `slack:${team}:since`;
 
 const automationListOutputSchema = z.array(z.unknown());
@@ -133,9 +135,9 @@ const notificationOutputSchema = z.object({
   channels: z.array(z.enum(["web", "desktop", "mobile"])),
 });
 
-function assistantInstructions(threadId: string): string {
+function assistantInstructions(threadId: string, finances: boolean): string {
   return `You are the user's personal assistant: their secretary and the orchestrator of their other bb agents. You live in one special thread (id ${threadId}) that the user opens from the Assistant entry at the top of the bb sidebar.
-1. Inbox. A separate background thread triages new Slack pings, emails and bank charges. It adds to-dos for bills and notifies the user only when something needs them, so never triage or list FYI items here.
+1. Inbox. A separate background thread triages new Slack pings${finances ? ", emails and bank charges" : " and emails"}. It adds to-dos for bills and notifies the user only when something needs them, so never triage or list FYI items here.
 2. Notify. Call assistant_notify when something needs the user soon: a direct question, a deadline today, a meeting about to start, someone blocked on them, or a work thread you started that finished or failed. Each call also bumps the count on the Assistant sidebar entry. Never notify for newsletters, automated mail or FYI.
 3. Calendar. calendar_events lists events from every connected calendar, and calendar_add adds an event the user asks for to their Google calendar, or their CalDAV calendar when Google is not connected; call calendar_list first when they name a calendar. Check calendar_events before scheduling anything so you can flag clashes. If no calendar is connected, tell the user to set the Google client settings in the Assistant plugin and run \`bb assistant google-login\`.
 4. Habits. Daily habits such as going to the gym are tracked with habit_add, habit_done and habit_list, never as to-dos or automations. bb pushes a reminder at the habit's remind hour on days it is not checked off, and the home card shows the streak and the count for the last 30 days. When the user says they did it, call habit_done; answer "how many days" questions from habit_list.
@@ -144,8 +146,8 @@ function assistantInstructions(threadId: string): string {
 7. Orchestrate. You may start work in any project when the user asks: \`bb project list --json\` for ids, then \`bb thread spawn --project <id> --new-environment worktree --prompt-file -\` for code work, \`bb thread wait <id>\` and \`bb thread output <id>\` to follow it, \`bb thread tell <id>\` to steer it. Keep a short ledger in your replies of threads you started and their state, and notify when one needs the user.
 8. Memory. You own the user's long term memory. Search it with \`bb memory search <words> --scope all\` before answering questions about people, projects or preferences, and save durable facts with \`bb memory add --scope global\`: people and how the user works with them, their timezone, routines and preferences.
 9. News. Once a day bb asks you for a news brief. Keep it to what matters and call news_brief_set, which replaces the brief on the home page.
-10. Money. The user's finances have their own thread, opened from Finances in the sidebar next to a dashboard; it imports statements and keeps categories. Answer quick money questions with finance_accounts, finance_transactions, finance_summary, finance_committed and finance_recurring, in Portuguese with R$ amounts, and when the user sends statement files call finance_import with their paths.
-11. You never send Slack messages or email. When a reply is due, write a draft for the user to copy.`;
+10. You never send Slack messages or email. When a reply is due, write a draft for the user to copy.${finances ? `
+11. Money. The user's finances have their own thread, opened from Finances in the sidebar next to a dashboard; it imports statements and keeps categories. Answer quick money questions with finance_accounts, finance_transactions, finance_summary, finance_committed and finance_recurring, in Portuguese with R$ amounts, and when the user sends statement files call finance_import with their paths.` : ""}`;
 }
 
 function financeInstructions(): string {
@@ -157,12 +159,12 @@ function financeInstructions(): string {
 5. Use todo_add for something the user has to do, such as paying a bill, and assistant_notify only when it needs them soon.`;
 }
 
-function inboxInstructions(knownBills: string): string {
-  return `You are the user's silent inbox worker. bb posts new Slack pings, unread emails, new bank charges and the daily money check here. The user never reads this thread, so reply with one short line and act only through tools.
-1. Bills. Any bill, boleto, fatura or payment due is the priority.${knownBills.trim() === "" ? "" : ` The user's known bills, one per line as "issuer: what it is":\n${knownBills.trim()}\nWhen a line says two issuers are the same bill, never add a second to-do for it.`} Read the email with email_read to find the amount and due date, check todo_list, then call todo_add with a title like "Pagar luz R$ 182,40" and dueAt set to 9am on the due date. Nubank's "Buscador de Boletos" notices ("Novo boleto emitido no seu CPF" or CNPJ) name the issuer but never the amount or due date: email_search the issuer's name for its own boleto email and take them from there; only if there is none, add "Pagar <issuer> (valor no app Nubank)" without dueAt. For a Nubank or Itaú credit card fatura email, also call fatura_record with the card, total, due date and closing date. bb pushes a reminder on the morning a to-do is due. Notify with assistant_notify only when the bill is due within 2 days or overdue.
-2. Notify. Call assistant_notify for anything that needs the user soon: a direct question or DM, a deadline today, someone blocked on them, a likely duplicate, large or unexpected charge, a new subscription, a price increase or a category over its budget. For the daily money check, follow its instructions.
+function inboxInstructions(knownBills: string, finances: boolean): string {
+  return `You are the user's silent inbox worker. bb posts new Slack pings${finances ? ", unread emails, new bank charges and the daily money check" : " and unread emails"} here. The user never reads this thread, so reply with one short line and act only through tools.
+1. Bills. Any bill, boleto, fatura or payment due is the priority.${knownBills.trim() === "" ? "" : ` The user's known bills, one per line as "issuer: what it is":\n${knownBills.trim()}\nWhen a line says two issuers are the same bill, never add a second to-do for it.`} Read the email with email_read to find the amount and due date, check todo_list, then call todo_add with a title like "Pagar luz R$ 182,40" and dueAt set to 9am on the due date. Nubank's "Buscador de Boletos" notices ("Novo boleto emitido no seu CPF" or CNPJ) name the issuer but never the amount or due date: email_search the issuer's name for its own boleto email and take them from there; only if there is none, add "Pagar <issuer> (valor no app Nubank)" without dueAt.${finances ? " For a Nubank or Itaú credit card fatura email, also call fatura_record with the card, total, due date and closing date." : ""} bb pushes a reminder on the morning a to-do is due. Notify with assistant_notify only when the bill is due within 2 days or overdue.
+2. Notify. Call assistant_notify for anything that needs the user soon: a direct question or DM, a deadline today, ${finances ? "someone blocked on them, a likely duplicate, large or unexpected charge, a new subscription, a price increase or a category over its budget. For the daily money check, follow its instructions." : "or someone blocked on them."}
 3. Ignore everything else: newsletters, marketing, promotions, automated alerts, job spam and FYI. Do nothing for them.
-4. Use slack_search, slack_thread, email_search, email_read and the finance tools for context. Amounts are in reais. Write to-do titles and notifications in Portuguese.`;
+4. Use slack_search, slack_thread, email_search${finances ? ", email_read and the finance tools" : " and email_read"} for context. Amounts are in reais. Write to-do titles and notifications in Portuguese.`;
 }
 
 export default async function plugin(bb: BbPluginApi) {
@@ -225,6 +227,12 @@ export default async function plugin(bb: BbPluginApi) {
       description: "The client secret of the same Desktop app OAuth client.",
       secret: true,
     },
+    finances: {
+      type: "boolean",
+      label: "Finances",
+      description: "Read bank statement exports, give the assistant the finance tools, and show the Finances page. The page appears or goes away the next time bb loads.",
+      default: false,
+    },
     statementsFolder: {
       type: "string",
       label: "Bank statements folder",
@@ -245,10 +253,17 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  let knownBills = (await settings.get()).knownBills;
+  let { knownBills, finances } = await settings.get();
+  const financeLock = new FinanceLock();
   settings.onChange((next) => {
     knownBills = next.knownBills;
+    finances = next.finances;
+    if (!finances) financeLock.lockAll();
   });
+
+  function financeTools(...names: string[]): string[] {
+    return finances ? names : [];
+  }
 
   let threadId = await bb.storage.kv.get<string>(THREAD_KEY);
   const workspaces = new Map<string, SlackWorkspace>();
@@ -377,6 +392,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   async function financeData(fresh = false): Promise<FinanceData> {
+    if (!finances) throw new Error(FINANCES_OFF);
     if (!fresh && financeCache !== null && Date.now() - financeCache.at < FINANCE_TTL_MS) return financeCache;
     const current = await settings.get();
     const folder = expandHome(current.statementsFolder);
@@ -506,6 +522,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   async function financeHome() {
+    if (!finances) return null;
     try {
       const today = localDay(Date.now());
       const bill = (await readFaturas()).filter((fatura) => fatura.dueDate >= today).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
@@ -1212,7 +1229,7 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.agents.configure((context) => {
     if (context.pluginMetadata.newsBrief === true) return { tools: ["news_brief_set"], skills: [] };
-    if (context.pluginMetadata.finance === true) {
+    if (finances && context.pluginMetadata.finance === true) {
       return {
         tools: ["assistant_notify", "todo_add", "todo_list", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules", "finance_budget", "finance_budgets", "finance_projection"],
         skills: [],
@@ -1221,16 +1238,16 @@ export default async function plugin(bb: BbPluginApi) {
     }
     if (context.pluginMetadata.inbox === true) {
       return {
-        tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring"],
+        tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", ...financeTools("finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring")],
         skills: [],
-        instructions: inboxInstructions(knownBills),
+        instructions: inboxInstructions(knownBills, finances),
       };
     }
     return context.thread.id === threadId
       ? {
-          tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "habit_add", "habit_done", "habit_list", "news_brief_set", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", "calendar_list", "calendar_add", "finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules", "finance_budget", "finance_budgets", "finance_projection"],
+          tools: ["assistant_notify", "todo_add", "todo_done", "todo_list", "habit_add", "habit_done", "habit_list", "news_brief_set", "slack_search", "slack_thread", "email_search", "email_read", "calendar_events", "calendar_list", "calendar_add", ...financeTools("finance_accounts", "fatura_record", "finance_transactions", "finance_summary", "finance_committed", "finance_recurring", "finance_import", "finance_uncategorized", "finance_categorize", "finance_rules", "finance_budget", "finance_budgets", "finance_projection")],
           skills: [],
-          instructions: assistantInstructions(context.thread.id),
+          instructions: assistantInstructions(context.thread.id, finances),
         }
       : { tools: [], skills: [] };
   });
@@ -1238,8 +1255,6 @@ export default async function plugin(bb: BbPluginApi) {
   bb.events.on("thread.idle", ({ thread }) => {
     if (thread.id === threadId) bb.rpc.experimental_invalidate(["home"]);
   });
-
-  const financeLock = new FinanceLock();
 
   bb.rpc.register(assistantRpcContract, {
     async "assistant.thread"() {
@@ -1286,6 +1301,7 @@ export default async function plugin(bb: BbPluginApi) {
       return { hasPin: (await bb.storage.kv.get<string>(PIN_KEY)) !== undefined };
     },
     async "assistant.financeUnlock"({ pin }) {
+      if (!finances) throw new Error(FINANCES_OFF);
       const valid = pinSchema.parse(pin);
       const stored = await bb.storage.kv.get<string>(PIN_KEY);
       if (stored !== undefined) return financeLock.unlock(valid, stored);
@@ -1365,10 +1381,12 @@ export default async function plugin(bb: BbPluginApi) {
   bb.background.schedule("news-brief", "0 7 * * *", requestNewsBrief);
 
   bb.background.schedule("finance-charges", "15 */3 * * *", async () => {
-    await checkFinance();
+    if (finances) await checkFinance();
   });
 
-  bb.background.schedule("finance-check", "0 8 * * *", requestFinanceCheck);
+  bb.background.schedule("finance-check", "0 8 * * *", async () => {
+    if (finances) await requestFinanceCheck();
+  });
 
   bb.cli.register(
     defineCli({

@@ -1,0 +1,96 @@
+name: Fork Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BB_BUNDLE_FORK_PLUGINS: "1"
+  BB_DESKTOP_RELEASE_REPOSITORY: ${{ github.repository }}
+
+jobs:
+  windows:
+    name: Build and publish the Windows installer
+    if: github.repository != 'get-bb/bb'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.x
+          package-manager-cache: false
+
+      - name: Set up pnpm
+        run: npm install --global pnpm@12.26.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Apply the fork version
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(node -p "const [major, minor, patch] = require('./apps/desktop/package.json').version.split('.').map(Number); [major, minor, patch * 1000 + Number(process.env.GITHUB_RUN_NUMBER)].join('.')")"
+          node scripts/bump-version.mjs "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the fork plugins
+        run: pnpm exec turbo run prepare:bundled --filter='./plugins/*' --output-logs=new-only
+
+      - name: Package the installer
+        run: pnpm exec turbo run desktop:build:win --filter=@bb/desktop --output-logs=new-only
+
+      - name: Smoke test the packaged app
+        run: pnpm exec turbo run smoke:packaged --filter=@bb/desktop --force --output-logs=new-only
+
+      - name: Generate the version feed
+        run: pnpm --dir apps/desktop run desktop:version-feed
+
+      - name: Upload the installer to this run
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bb-windows-x64
+          retention-days: 7
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest.yml
+            apps/desktop/release/desktop-version-windows.json
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd apps/desktop/release
+          gh release view desktop-latest > /dev/null 2>&1 ||
+            gh release create desktop-latest --target "$GITHUB_SHA" --title "bb for Windows" --notes "Windows installer built from this fork. Download the .exe and run it."
+          gh release upload desktop-latest --clobber ./*"$VERSION"*.exe ./*"$VERSION"*.blockmap
+          gh release upload desktop-latest --clobber latest.yml desktop-version-windows.json
+          gh release view desktop-latest --json assets --jq '.assets[].name' | tr -d '\r' |
+            { grep -E '\.(exe|blockmap)$' || true; } |
+            { grep -vF -- "$VERSION" || true; } |
+            while read -r asset; do
+              gh release delete-asset desktop-latest "$asset" --yes
+            done

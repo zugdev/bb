@@ -1,6 +1,10 @@
-import { cp, mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { BUNDLED_PLUGINS } from "../../apps/server/src/services/plugins/builtin-registry.js";
+import { selectForkPlugins } from "../../apps/server/scripts/select-fork-plugins.js";
+import {
+  BUNDLED_PLUGINS,
+  FORK_PLUGINS_FILENAME,
+} from "../../apps/server/src/services/plugins/builtin-registry.js";
 import {
   BUNDLED_MARKETPLACE_FILENAME,
   BUNDLED_MARKETPLACE_GENERATED_DIRECTORY,
@@ -19,7 +23,18 @@ await cp(
   ),
   resolve(output, BUNDLED_MARKETPLACE_FILENAME),
 );
-for (const { name } of BUNDLED_PLUGINS) {
+
+const forkPlugins =
+  process.env.BB_BUNDLE_FORK_PLUGINS === "1"
+    ? await selectForkPlugins(root)
+    : [];
+if (forkPlugins.length > 0) {
+  await writeFile(
+    resolve(output, FORK_PLUGINS_FILENAME),
+    `${JSON.stringify(forkPlugins, null, 2)}\n`,
+  );
+}
+for (const { name } of [...BUNDLED_PLUGINS, ...forkPlugins]) {
   await cp(
     resolve(root, "plugins", name, ".bundled-runtime"),
     resolve(output, name),

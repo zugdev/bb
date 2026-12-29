@@ -6,7 +6,7 @@ import type { UsageMachine, UsageProvider } from "./usage-schema.js";
 const READOUT_WINDOW_LABELS: Readonly<Record<string, string>> = {
   "claude-code": "Weekly limit",
   codex: "Weekly limit",
-  "acp-antigravity": "Gemini Models: Weekly Limit",
+  "acp-antigravity": "Weekly · Gemini",
 };
 
 export const READOUT_PROVIDER_IDS = Object.keys(READOUT_WINDOW_LABELS);

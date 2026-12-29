@@ -1,5 +1,18 @@
 {
-  "$comment": "Plugins that live only in the zugdev/bb fork: not bundled with bb, installed from the fork checkout by path. The fork-updater installs any entry missing from the running bb after an update. Add a plugin here when you move a feature out of core into plugins/<name>.",
+  "$comment": "Plugins that live only in the zugdev/bb fork: not bundled with bb, installed from the fork checkout by path. The fork-updater installs any entry missing from the running bb after an update. Add a plugin here when you move a feature out of core into plugins/<name>. bundled lists the plugins that go inside the Windows installer each fork builds, by directory name; true turns the plugin on from the start and false ships it turned off.",
+  "bundled": {
+    "assistant": true,
+    "home": true,
+    "inbox": true,
+    "orchestrator": true,
+    "parent-link": true,
+    "perf": true,
+    "keep-awake-toggle": true,
+    "talk": true,
+    "btw": false,
+    "thread-finder": false,
+    "token-usage": false
+  },
   "plugins": [
     "plugins/assistant",
     "plugins/fork-updater",

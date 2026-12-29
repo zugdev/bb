@@ -2,7 +2,10 @@ import { execFileSync } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
-import { resolveDesktopReleaseChannel } from "./desktop-release-channel.mjs";
+import {
+  resolveDesktopReleaseChannel,
+  resolveDesktopReleaseRepository,
+} from "./desktop-release-channel.mjs";
 
 const packageRoot = process.cwd();
 const distDir = resolve(packageRoot, "dist");
@@ -83,6 +86,9 @@ const commonOptions = {
       JSON.stringify(pluginSdkVersion),
     "process.env.BB_DESKTOP_RELEASE_CHANNEL": JSON.stringify(
       desktopReleaseChannel,
+    ),
+    "process.env.BB_DESKTOP_RELEASE_REPOSITORY": JSON.stringify(
+      resolveDesktopReleaseRepository(process.env),
     ),
     "process.env.BB_DESKTOP_VERSION": JSON.stringify(desktopVersion),
   },
