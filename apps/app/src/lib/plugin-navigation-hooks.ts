@@ -30,10 +30,7 @@ import { openThread, type OpenThreadArgs } from "@/lib/split-layout/openThread";
 import { openNewThread } from "@/lib/split-layout/openNewThread";
 import { findPaneByThread } from "@/lib/split-layout";
 import { splitLayoutAtom } from "@/lib/split-layout/atoms";
-import {
-  activeTabAcceptsContent,
-  openThreadInTab,
-} from "@/lib/split-layout/tabs";
+import { openThreadInTab } from "@/lib/split-layout/tabs";
 import { useOptionalPaneContext } from "@/views/thread-detail/PaneContext";
 import { openComposeTab } from "@/views/thread-detail/splitThreadNavigation";
 import {
@@ -114,16 +111,9 @@ export function openThreadForPlugin({
   split: boolean;
 }): void {
   store.set(getThreadConversationCollapsedAtom(args.threadId), false);
-  const acceptsThread = activeTabAcceptsContent(store, {
-    kind: "thread",
-    projectId: args.projectId,
-    threadId: args.threadId,
-  });
   openThread({
     ...args,
-    ...(split && acceptsThread
-      ? { split: { zone: "right", store, isCompact } }
-      : {}),
+    ...(split ? { split: { zone: "right", store, isCompact } } : {}),
   });
 }
 

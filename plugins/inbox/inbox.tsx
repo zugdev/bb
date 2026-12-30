@@ -52,6 +52,7 @@ export const ARCHIVE_ACTION_KEYS = [`${CORE_ACTION_OWNER}/archive`];
 const SNOOZE_ACTION_KEYS = [`${CORE_ACTION_OWNER}/snooze`];
 
 let composeRequested = false;
+let startsOnCompose = true;
 
 export interface InboxSwitch {
   set: (on: boolean) => void;
@@ -198,6 +199,14 @@ function showThread(ownTab: ExperimentalOwnTab, thread: PluginSidebarThread) {
     projectId: thread.projectId,
     threadId: thread.id,
   });
+}
+
+export function openInboxThread(
+  ownTab: ExperimentalOwnTab,
+  thread: PluginSidebarThread,
+): void {
+  startsOnCompose = false;
+  showThread(ownTab, thread);
 }
 
 export function InboxProjectLabel({
@@ -710,7 +719,7 @@ export function openInboxAtTop(): void {
     commandTarget.navigate.toPluginPanel(INBOX_PANEL_PATH);
     return;
   }
-  showThread(commandTarget.ownTab, top);
+  openInboxThread(commandTarget.ownTab, top);
 }
 
 function holdsTypedText(element: Element | null): boolean {
@@ -787,13 +796,14 @@ export function stepInbox(step: -1 | 1): void {
 const RESUME_ON_COMPOSE_AFTER_MS = 10 * 60 * 1000;
 
 function useStartOnCompose(ownTab: ExperimentalOwnTab, isLoaded: boolean) {
-  const composePending = useRef(true);
   const [resumedAt, setResumedAt] = useState(0);
   const { isActive, focused } = ownTab;
   useEffect(() => {
-    if (!composePending.current || !isLoaded || !isActive || focused === null)
-      return;
-    composePending.current = false;
+    startsOnCompose = true;
+  }, []);
+  useEffect(() => {
+    if (!startsOnCompose || !isLoaded || !isActive || focused === null) return;
+    startsOnCompose = false;
     composeRequested = true;
     ownTab.show({ kind: "compose" });
   }, [focused, isActive, isLoaded, ownTab, resumedAt]);
@@ -808,7 +818,7 @@ function useStartOnCompose(ownTab: ExperimentalOwnTab, isLoaded: boolean) {
         hiddenAt !== null &&
         Date.now() - hiddenAt >= RESUME_ON_COMPOSE_AFTER_MS
       ) {
-        composePending.current = true;
+        startsOnCompose = true;
         setResumedAt(Date.now());
       }
       hiddenAt = null;

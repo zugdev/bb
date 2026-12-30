@@ -863,6 +863,30 @@ describe("Rail", () => {
     ).toBeNull();
   });
 
+  it.each([true, false])(
+    "lists a permanent tab's panel only where tabs are hidden (compact: %s)",
+    (isCompactViewport) => {
+      setPluginSlotRegistrations(
+        "garden",
+        registrationSet({
+          navPanels: [
+            {
+              id: "docs",
+              title: "Docs",
+              icon: "BookOpen",
+              path: "docs",
+              component: () => null,
+              experimental_ownTab: true,
+              experimental_permanentTab: true,
+            },
+          ],
+        }),
+      );
+      renderRail(THREAD_PATH, { isCompactViewport });
+      expect(railLabels().includes("Docs")).toBe(isCompactViewport);
+    },
+  );
+
   it("keeps hidden destinations reachable from More", async () => {
     renderRail(THREAD_PATH);
 

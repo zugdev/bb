@@ -1,10 +1,20 @@
 import type { useStore } from "jotai";
 import { getRootComposeRoutePath } from "@/lib/route-paths";
-import { selectRootComposeProject } from "@/lib/root-compose-selection";
+import {
+  rootComposeProjectIdAtom,
+  selectRootComposeProject,
+} from "@/lib/root-compose-selection";
 import type { InitialPromptSeed } from "@/components/promptbox/mentions/initial-prompt-draft";
 import type { ThreadCreationPlacement } from "@/lib/thread-creation-placement";
 import { splitLayoutAtom } from "./atoms";
+import { findPaneByContent } from "./ops";
 import { placePaneContentInSplit } from "./openPaneContentInSplit";
+import {
+  isOwnedTab,
+  openOutsideOwnedTabAtom,
+  openSplitTabAtom,
+  splitTabsAtom,
+} from "./tabs";
 
 export interface NewThreadOptions {
   projectId?: string;
@@ -51,6 +61,19 @@ function newThreadRouteState(
   };
 }
 
+function showsNewThreadOutsideOwnedTab(
+  store: OpenNewThreadArgs["store"],
+): boolean {
+  const { tabs, activeTabId } = store.get(splitTabsAtom);
+  const active = tabs.find((tab) => tab.id === activeTabId);
+  const layout = store.get(splitLayoutAtom);
+  return (
+    (active === undefined || !isOwnedTab(active)) &&
+    (layout === null ||
+      findPaneByContent(layout.root, NEW_THREAD_CONTENT) !== null)
+  );
+}
+
 export function openNewThread({
   navigate,
   store,
@@ -59,6 +82,15 @@ export function openNewThread({
 }: OpenNewThreadArgs): void {
   if (options.projectId !== undefined) {
     selectRootComposeProject(store, options.projectId);
+  }
+  if (isCompact) {
+    store.set(openOutsideOwnedTabAtom, NEW_THREAD_CONTENT);
+  } else if (
+    options.split !== true &&
+    options.replace !== true &&
+    !showsNewThreadOutsideOwnedTab(store)
+  ) {
+    store.set(openSplitTabAtom, store.get(rootComposeProjectIdAtom));
   }
   let alreadyOpen = false;
   const layout =

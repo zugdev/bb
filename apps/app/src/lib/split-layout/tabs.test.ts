@@ -5,11 +5,9 @@ import { splitLayoutAtom } from "./atoms";
 import { findPane, listPanes, splitPane } from "./ops";
 import { rootComposeProjectIdAtom } from "@/lib/root-compose-selection";
 import {
-  activeTabAcceptsContent,
   bindActiveTabProjectAtom,
   closeSplitTabAtom,
   closeThreadsInAllTabsAtom,
-  focusThreadInOtherTabAtom,
   movePaneAcrossTabsAtom,
   movePaneToTabAtom,
   moveSplitTabAtom,
@@ -268,7 +266,7 @@ describe("split tabs", () => {
     expect(store.set(reopenClosedSplitItemAtom)).toBeNull();
   });
 
-  it("opens threads picked outside Inbox in their own tab and leaves the Inbox tab alone", () => {
+  it("shows threads picked outside Inbox in the regular tab and leaves the Inbox tab alone", () => {
     const store = createStore();
     const other = { kind: "thread", projectId: "p1", threadId: "b" } as const;
     expect(store.set(openOutsideOwnedTabAtom, other)).toBe(false);
@@ -287,6 +285,7 @@ describe("split tabs", () => {
 
     expect(store.set(openOutsideOwnedTabAtom, other)).toBe(true);
     const { tabs, activeTabId } = store.get(splitTabsAtom);
+    expect(tabs).toHaveLength(2);
     expect(activeTabId).not.toBe(focusTabId);
     expect(listPanes(store.get(splitLayoutAtom)!.root)[0]?.content).toEqual(
       other,
@@ -294,6 +293,53 @@ describe("split tabs", () => {
     expect(tabs.find((tab) => tab.id === focusTabId)?.layout).toEqual(
       threadLayout("a"),
     );
+  });
+
+  it("returns to the regular tab used last and keeps the other panes of its split", () => {
+    const store = createStore();
+    store.set(splitLayoutAtom, threadLayout("a"));
+    store.set(openSplitTabAtom);
+    const lastUsed = store.get(splitTabsAtom).activeTabId;
+    store.set(
+      splitLayoutAtom,
+      splitPane(threadLayout("b"), "pane-1", "right", {
+        kind: "thread",
+        projectId: "p1",
+        threadId: "c",
+      }),
+    );
+    store.set(openOwnedTabAtom, INBOX);
+
+    store.set(openOutsideOwnedTabAtom, {
+      kind: "thread",
+      projectId: "p2",
+      threadId: "d",
+    });
+    const { tabs, activeTabId } = store.get(splitTabsAtom);
+    expect(tabs).toHaveLength(3);
+    expect(activeTabId).toBe(lastUsed);
+    expect(tabs.find((tab) => tab.id === lastUsed)?.projectId).toBe("p2");
+    expect(
+      listPanes(store.get(splitLayoutAtom)!.root).map((pane) => pane.content),
+    ).toEqual([
+      { kind: "thread", projectId: "p1", threadId: "b" },
+      { kind: "thread", projectId: "p2", threadId: "d" },
+    ]);
+  });
+
+  it("opens a new tab for an outside thread when every tab is owned", () => {
+    const store = createStore();
+    store.set(openOwnedTabAtom, INBOX);
+    store.set(splitLayoutAtom, threadLayout("a"));
+    expect(
+      store.set(openOutsideOwnedTabAtom, {
+        kind: "thread",
+        projectId: "p1",
+        threadId: "b",
+      }),
+    ).toBe(true);
+    expect(store.get(splitTabsAtom).tabs).toHaveLength(2);
+    expect(store.get(splitLayoutAtom)).toEqual(threadLayout("b"));
   });
 
   it("opens a thread in its own tab once and preselects a tab's project", () => {
@@ -379,25 +425,6 @@ describe("split tabs", () => {
     expect(tabs.find((tab) => tab.id === empty)?.layout).toMatchObject({
       root: { content: { kind: "new-thread" } },
     });
-  });
-
-  it("switches to the tab that already shows a routed thread", () => {
-    const store = createStore();
-    store.set(splitLayoutAtom, threadLayout("a"));
-    const first = store.get(splitTabsAtom).activeTabId;
-    store.set(openThreadInTabAtom, { projectId: "p1", threadId: "b" });
-
-    expect(
-      store.set(focusThreadInOtherTabAtom, { projectId: "p1", threadId: "b" }),
-    ).toBe(false);
-    expect(
-      store.set(focusThreadInOtherTabAtom, { projectId: "p1", threadId: "c" }),
-    ).toBe(false);
-    expect(
-      store.set(focusThreadInOtherTabAtom, { projectId: "p1", threadId: "a" }),
-    ).toBe(true);
-    expect(store.get(splitTabsAtom).activeTabId).toBe(first);
-    expect(store.get(splitLayoutAtom)).toEqual(threadLayout("a"));
   });
 
   it("moves a pane into another tab and closes a tab left empty", () => {
@@ -589,9 +616,7 @@ describe("split tabs", () => {
 });
 
 describe("project bound tabs", () => {
-  const p2Thread = { kind: "thread", projectId: "p2", threadId: "x" } as const;
-
-  it("binds a tab to the project of its first thread and keeps it after the thread closes", () => {
+  it("follows the project of the thread the tab shows and keeps it after the thread closes", () => {
     const store = createStore();
     store.set(splitLayoutAtom, threadLayout("a"));
     store.set(openSplitTabAtom);
@@ -599,36 +624,9 @@ describe("project bound tabs", () => {
     expect(tabProjectId(first!)).toBe("p1");
 
     store.set(bindActiveTabProjectAtom, "p2");
-    store.set(bindActiveTabProjectAtom, "p1");
     expect(store.get(splitTabsAtom).tabs[1]?.projectId).toBe("p2");
-  });
-
-  it("refuses panes from another project in moves between tabs", () => {
-    const store = createStore();
-    store.set(
-      splitLayoutAtom,
-      splitPane(threadLayout("a"), "pane-1", "right", p2Thread),
-    );
-    const source = store.get(splitTabsAtom).activeTabId;
-    store.set(openThreadInTabAtom, { projectId: "p1", threadId: "c" });
-    const target = store.get(splitTabsAtom).activeTabId;
-
-    expect(
-      store.set(movePaneAcrossTabsAtom, {
-        sourceTabId: source,
-        paneId: "pane-2",
-        targetPaneId: "pane-1",
-        zone: "left",
-      }),
-    ).toBeNull();
-    store.set(selectSplitTabAtom, source);
-    expect(
-      store.set(movePaneToTabAtom, { paneId: "pane-2", tabId: target }),
-    ).toBeNull();
-    expect(activeTabAcceptsContent(store, p2Thread)).toBe(false);
-    expect(
-      activeTabAcceptsContent(store, { ...p2Thread, projectId: "p1" }),
-    ).toBe(true);
+    store.set(bindActiveTabProjectAtom, "p1");
+    expect(store.get(splitTabsAtom).tabs[1]?.projectId).toBe("p1");
   });
 });
 

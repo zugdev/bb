@@ -27,8 +27,8 @@ import {
 } from "react";
 import { useSystemProviderInfo } from "@/hooks/queries/system-provider-info-query";
 import { useImmediateRouteNavigate } from "@/components/ui/app-route-anchor";
-import { useAtom, useAtomValue, useStore } from "jotai";
-import { openOutsideOwnedTabAtom } from "@/lib/split-layout/tabs";
+import { useAtom, useAtomValue } from "jotai";
+import { useOpenNewThread } from "@/hooks/useOpenNewThread";
 import { threadPanelTabPanesAtom } from "@/lib/split-layout/atoms";
 import { usePaneContentSplitActions } from "@/components/sidebar/usePaneContentSplitDrag";
 import { PaneMaximizeButton } from "./PaneMaximizeButton";
@@ -98,12 +98,10 @@ import {
 import { useSystemEnvironmentProviders } from "@/hooks/queries/environment-provider-queries";
 import { useSystemMachineProviders } from "@/hooks/queries/machine-provider-queries";
 import { useProjectIdByName } from "@/hooks/queries/sidebar-navigation-query";
-import { useSetRootComposeProjectId } from "@/lib/root-compose-selection";
 import { resolveAbsoluteFilePath } from "@bb/shared-ui/lib/absolute-file-path";
 import { getThreadDisplayTitle } from "@/lib/thread-title";
 import {
   getProjectComposeRoutePath,
-  getRootComposeRoutePath,
   type ThreadRoutePathArgs,
 } from "@/lib/route-paths";
 import { THREAD_INFO_FIXED_TAB_REFERENCE } from "@/components/secondary-panel/thread-info-fixed-tab-navigation";
@@ -305,7 +303,6 @@ function ThreadDetailViewInternal(
     isBoundedPane,
   } = usePaneContext();
   const navigate = useImmediateRouteNavigate();
-  const store = useStore();
   useFixedPanelTabsStorageMaintenance();
   const isCompactViewport = useIsCompactViewport();
   const isPointerCoarse = usePointerCoarse();
@@ -704,7 +701,7 @@ function ThreadDetailViewInternal(
     pinned: thread?.pinnedAt != null,
   });
   const forkProjectId = useProjectIdByName("bb");
-  const setRootComposeProjectId = useSetRootComposeProjectId();
+  const openNewThread = useOpenNewThread();
   const { providers: registeredEnvironmentProviders } =
     useSystemEnvironmentProviders();
   const { providers: registeredMachineProviders } = useSystemMachineProviders();
@@ -1418,14 +1415,11 @@ function ThreadDetailViewInternal(
   const onCreateNewThreadInEnvironment =
     reusesEnvironment && projectId ? createThreadInEnvironment : null;
   const onMentionInNewThread = () => {
-    if (forkProjectId) setRootComposeProjectId(forkProjectId);
-    store.set(openOutsideOwnedTabAtom, { kind: "new-thread" });
-    navigate(getRootComposeRoutePath(), {
-      state: {
-        focusPrompt: true,
-        initialPrompt: `@thread:${thread.id} `,
-        replaceInitialPrompt: true,
-      },
+    openNewThread({
+      ...(forkProjectId ? { projectId: forkProjectId } : {}),
+      focusPrompt: true,
+      initialPrompt: `@thread:${thread.id} `,
+      replaceInitialPrompt: true,
     });
   };
   const threadTitle = getThreadDisplayTitle(thread);

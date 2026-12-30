@@ -13,6 +13,7 @@ import type {
   OtherServerThread,
   OtherServerThreads,
 } from "./other-servers-contract";
+import { makeThread } from "./fixtures";
 
 const app = await loadPluginApp(() => import("./app"));
 
@@ -62,7 +63,101 @@ const otherThread = (id: string): OtherServerThread => ({
 });
 
 beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("opening an inbox thread", () => {
+  const thread = makeThread({ id: "thr_a", title: "Fix login" });
+
+  function clickThread(options: { isActive: boolean; isCompact: boolean }) {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: options.isCompact,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const show = vi.fn();
+    const view = renderSlot(
+      app.threadLists[0]!,
+      {
+        activeThreadId: null,
+        activeProjectId: null,
+        isCompactViewport: options.isCompact,
+        onNavigate: vi.fn(),
+        experimental_scrollElement: document.createElement("div"),
+      },
+      {
+        pluginId: "inbox",
+        rpc: { otherServerNames: () => [] },
+        sidebarThreads: { threads: [thread] },
+        ownTab: () => ({ isActive: options.isActive, focused: null, show }),
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Fix login/ }));
+    return { show, view };
+  }
+
+  it("shows the thread in the current tab outside the Inbox tab", () => {
+    const { show, view } = clickThread({ isActive: false, isCompact: false });
+    expect(view.navigateCalls).toMatchObject([
+      { method: "toThread", threadId: "thr_a" },
+    ]);
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { isActive: true, isCompact: false },
+    { isActive: false, isCompact: true },
+  ])("keeps the Inbox controls (%o)", (options) => {
+    const { show, view } = clickThread(options);
+    expect(show).toHaveBeenCalledWith({
+      kind: "thread",
+      projectId: "proj_web",
+      threadId: "thr_a",
+    });
+    expect(view.navigateCalls).toEqual([]);
+  });
+
+  function mountController() {
+    const InboxController = app.appOverlays[0]!.component;
+    const show = vi.fn();
+    let isActive = false;
+    const focused = {
+      kind: "thread",
+      paneId: "pane-1",
+      projectId: "proj_web",
+      threadId: "thr_a",
+    } as const;
+    const view = renderSlot(
+      app.appOverlays[0]!,
+      {},
+      {
+        pluginId: "inbox",
+        sidebarThreads: { threads: [thread] },
+        ownTab: () => ({ isActive, focused: isActive ? focused : null, show }),
+      },
+    );
+    const activateInbox = () => {
+      isActive = true;
+      view.lifecycle.rerender(<InboxController />);
+    };
+    return { show, activateInbox };
+  }
+
+  it("starts the Inbox tab on the composer", () => {
+    const { show, activateInbox } = mountController();
+    activateInbox();
+    expect(show).toHaveBeenCalledWith({ kind: "compose" });
+  });
+
+  it("keeps a picked thread when it activates the Inbox tab", () => {
+    const { show, activateInbox } = mountController();
+    clickThread({ isActive: false, isCompact: true });
+    activateInbox();
+    expect(show).not.toHaveBeenCalled();
+  });
+});
 
 describe("other server sections", () => {
   it("opens a thread inside bb", async () => {

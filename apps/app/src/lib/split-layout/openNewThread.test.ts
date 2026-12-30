@@ -8,6 +8,7 @@ import {
 import { readThreadCreationPlacement } from "@/lib/thread-creation-placement";
 import { splitLayoutAtom } from "./atoms";
 import { openNewThread } from "./openNewThread";
+import { isOwnedTab, openOwnedTabAtom, splitTabsAtom } from "./tabs";
 import {
   countPanes,
   findPaneByContent,
@@ -47,7 +48,11 @@ function open(
   store.set(splitLayoutAtom, layout);
   const navigate = vi.fn();
   openNewThread({ navigate, store, isCompact: false, split: true, ...options });
-  return { navigate, layout: store.get(splitLayoutAtom) };
+  return {
+    navigate,
+    layout: store.get(splitLayoutAtom),
+    tabs: store.get(splitTabsAtom).tabs,
+  };
 }
 
 describe("openNewThread", () => {
@@ -76,12 +81,60 @@ describe("openNewThread", () => {
     ).toBe("pane-1");
   });
 
-  it("navigates without touching the panes on a compact viewport or without split", () => {
+  it("reuses the current view on a compact viewport", () => {
     const start = rowOf([threadPane(1), threadPane(2)]);
-    for (const options of [{ isCompact: true }, { split: false }]) {
-      const { navigate, layout } = open(start, options);
-      expect(layout).toBe(start);
-      expect(navigate).toHaveBeenCalledWith("/", {});
+    const { navigate, layout, tabs } = open(start, {
+      isCompact: true,
+      split: false,
+    });
+    expect(layout).toBe(start);
+    expect(tabs).toHaveLength(1);
+    expect(navigate).toHaveBeenCalledWith("/", {});
+  });
+
+  it("opens a tab in the chosen project and keeps the threads shown in the old one", () => {
+    const start = rowOf([threadPane(1), threadPane(2)]);
+    const { navigate, layout, tabs } = open(start, {
+      split: false,
+      projectId: "project-2",
+    });
+    expect(tabs.map((tab) => tab.layout)).toEqual([start, layout]);
+    expect(tabs[1]?.projectId).toBe("project-2");
+    expect(layout?.root).toMatchObject({ content: { kind: "new-thread" } });
+    expect(navigate).toHaveBeenCalledWith("/", {});
+  });
+
+  it("stays in a tab that already shows a New thread pane", () => {
+    const start = rowOf([
+      threadPane(1),
+      { type: "pane", paneId: "pane-2", content: { kind: "new-thread" } },
+    ]);
+    for (const layout of [null, start]) {
+      expect(open(layout, { split: false }).tabs).toHaveLength(1);
+    }
+  });
+
+  it("leaves a plugin's own tab for a regular one", () => {
+    for (const isCompact of [true, false]) {
+      const store = createStore();
+      store.set(splitLayoutAtom, rowOf([threadPane(1), threadPane(2)]));
+      store.set(openOwnedTabAtom, {
+        owner: {
+          kind: "panel",
+          panel: { pluginId: "inbox", panelPath: "inbox" },
+        },
+        content: threadPane(3).content,
+      });
+      openNewThread({ navigate: vi.fn(), store, isCompact });
+      const { tabs, activeTabId } = store.get(splitTabsAtom);
+      const active = tabs.find((tab) => tab.id === activeTabId);
+      expect(tabs).toHaveLength(isCompact ? 2 : 3);
+      expect(active !== undefined && isOwnedTab(active)).toBe(false);
+      expect(
+        findPaneByContent(store.get(splitLayoutAtom)!.root, {
+          kind: "new-thread",
+        }),
+      ).not.toBeNull();
     }
   });
 

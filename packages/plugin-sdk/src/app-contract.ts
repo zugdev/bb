@@ -1312,7 +1312,8 @@ export interface PluginNavPanelRegistration {
    * With `experimental_ownTab`, keep the panel's tab open as the first pane
    * tab after the pinned tab. bb creates it when it is missing, draws it
    * without a close action, keeps it first when other tabs move, and leaves
-   * the panel out of sidebar navigation. When several panels set it, the
+   * the panel out of sidebar navigation unless the viewport is too narrow for
+   * tabs. When several panels set it, the
    * first registered wins and the others behave as plain own tab panels.
    * Experimental: see docs/api_to_audit.md.
    */

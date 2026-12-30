@@ -42,6 +42,7 @@ import {
   blitzSwitch,
   mergedSwitch,
   newestFirstSwitch,
+  openInboxThread,
   SnoozeMenu,
   useInbox,
   type InboxSwitch,
@@ -72,6 +73,7 @@ import {
   parseOtherServerSubPath,
 } from "./other-server-route";
 import { ActivityMotion } from "@/components/ui/activity-motion";
+import { useIsCompactViewport } from "@/components/ui/hooks/use-compact-viewport";
 
 interface InboxSectionSpec {
   key: keyof InboxSections | "active";
@@ -144,6 +146,7 @@ export function InboxSidebarList({
   const { sections, queue, now, threads, projects } = useInbox();
   const ownTab = experimental_useOwnTab(INBOX_PANEL_PATH);
   const navigate = useBbNavigate();
+  const hidesTabs = useIsCompactViewport();
   const descendants = useMemo(() => liveThreadDescendants(threads), [threads]);
   const merged = mergedSwitch.use();
   const newestFirst = newestFirstSwitch.use();
@@ -172,12 +175,10 @@ export function InboxSidebarList({
   const open = (thread: PluginSidebarThread, event: MouseEvent) => {
     if (event.metaKey || event.ctrlKey) {
       navigate.toThread(thread.id, { experimental_tab: true });
+    } else if (!ownTab.isActive && !hidesTabs) {
+      navigate.toThread(thread.id);
     } else {
-      ownTab.show({
-        kind: "thread",
-        projectId: thread.projectId,
-        threadId: thread.id,
-      });
+      openInboxThread(ownTab, thread);
     }
     onNavigate();
   };
