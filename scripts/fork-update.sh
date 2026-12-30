@@ -110,7 +110,7 @@ eval "security list-keychains -d user -s $user_keychains"
 test -x "$staged/Contents/MacOS/bb"
 
 app_running() {
-  pgrep -xf "$app_binary" >/dev/null
+  pgrep -a -xf "$app_binary" >/dev/null
 }
 
 server_answers() {
@@ -127,7 +127,7 @@ stop_background_runtime() {
 
 quit_bb() {
   echo "quitting bb"
-  osascript -e 'quit app "bb"' 2>/dev/null || true
+  pkill -a -xf "$app_binary" || true
   waited=0
   runtime_stopped=false
   while app_running || server_answers; do
@@ -135,12 +135,8 @@ quit_bb() {
       stop_background_runtime
       runtime_stopped=true
     fi
-    if [ "$waited" -eq 60 ]; then
-      echo "bb still running after 60s, sending SIGTERM"
-      pkill -xf "$app_binary" || true
-    fi
     if [ "$waited" -ge 90 ]; then
-      pgrep -fl "^$app_binary" || true
+      pgrep -a -fl "^$app_binary" || true
       fail "bb did not quit within 90s, nothing was installed"
     fi
     sleep 1
