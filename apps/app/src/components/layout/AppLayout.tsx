@@ -138,7 +138,6 @@ import { useMobileVisualViewportHeight } from "./useMobileVisualViewportHeight";
 import { isIOSWebKit } from "@/lib/ios-webkit";
 import { wsManager } from "@/lib/ws";
 import { openThread } from "@/lib/split-layout/openThread";
-import { activeTabAcceptsContent } from "@/lib/split-layout/tabs";
 import { paneContentForPathname } from "@/views/thread-detail/splitThreadNavigation";
 import { useAppSettingsRouteMemory } from "@/hooks/useAppSettingsRouteMemory";
 import { useOpenNewThread } from "@/hooks/useOpenNewThread";
@@ -540,15 +539,11 @@ function AppLayoutContent({ children }: AppLayoutProps) {
         openThread({
           navigate: navigateRoute,
           ...thread,
-          ...(activeTabAcceptsContent(store, { kind: "thread", ...thread })
-            ? {
-                split: {
-                  zone: signal.split,
-                  store,
-                  isCompact: isCompactViewport,
-                },
-              }
-            : {}),
+          split: {
+            zone: signal.split,
+            store,
+            isCompact: isCompactViewport,
+          },
         });
       }),
     [isCompactViewport, navigateRoute, store],

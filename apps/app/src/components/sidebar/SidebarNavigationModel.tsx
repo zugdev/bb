@@ -61,6 +61,7 @@ import {
   type SidebarNavigationRow,
 } from "./sidebarNavigationItems";
 import { usePaneContentSplitActions } from "./usePaneContentSplitDrag";
+import { useUsesSwipeChrome } from "@/components/layout/useUsesSwipeChrome";
 import { useActiveTabOwner } from "@/lib/split-layout/useActiveTabOwner";
 import {
   useSidebarNavigationArrangement,
@@ -196,17 +197,19 @@ export function SidebarNavigationModelProvider({
   const commands = usePluginSlotKind("commandPaletteActions");
   const pinnedTab = usePinnedTabPanel();
   const permanentTab = usePermanentTabPanel();
+  const hidesTabs = useUsesSwipeChrome();
   const rows = useMemo(
     () =>
       createSidebarNavigationRows(
         panelEntries.filter(
           (entry) =>
+            hidesTabs ||
             entry.panel === null ||
             (entry.panel !== pinnedTab && entry.panel !== permanentTab),
         ),
         commands.filter((command) => command.target === "app"),
       ),
-    [commands, panelEntries, pinnedTab, permanentTab],
+    [commands, hidesTabs, panelEntries, pinnedTab, permanentTab],
   );
   const arrangement = useSidebarNavigationArrangement(
     rows,

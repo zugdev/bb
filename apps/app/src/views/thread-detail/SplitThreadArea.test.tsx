@@ -2109,7 +2109,7 @@ describe("SplitThreadArea", () => {
     ).toBe("");
   });
 
-  it("opens an external navigation in its own tab and keeps the split layout in its tab", async () => {
+  it("shows an external navigation in the focused pane without opening a tab", async () => {
     const store = renderSplitArea({
       path: threadPath("thr-b"),
       layout: twoPaneLayout("pane-2"),
@@ -2120,12 +2120,10 @@ describe("SplitThreadArea", () => {
     fireEvent.click(screen.getByTestId("external-nav"));
 
     expect(await screen.findByTestId("pane-thr-c")).toBeTruthy();
-    expect(screen.getByTestId("pane-thr-a").closest("[inert]")).not.toBeNull();
-    expect(screen.getByTestId("pane-thr-b").closest("[inert]")).not.toBeNull();
-    const tabs = store.get(splitTabsAtom).tabs;
-    expect(tabs).toHaveLength(2);
-    expect(tabs[0]?.layout).toEqual(twoPaneLayout("pane-2"));
-    expect(store.get(splitTabsAtom).activeTabId).toBe(tabs[1]?.id);
+    expect(screen.getByTestId("pane-thr-a").closest("[inert]")).toBeNull();
+    expect(screen.queryByTestId("pane-thr-b")).toBeNull();
+    expect(store.get(splitLayoutAtom)?.focusedPaneId).toBe("pane-2");
+    expect(store.get(splitTabsAtom).tabs).toHaveLength(1);
   });
 
   it("shows the destination thread in the commit that changes the route", async () => {

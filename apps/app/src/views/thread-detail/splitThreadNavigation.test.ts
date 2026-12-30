@@ -20,8 +20,6 @@ import {
   applyThreadPaneActionToLayout,
   createSinglePaneLayout,
   focusedPaneRoute,
-  placeThreadBesideSplit,
-  placeThreadInProjectTab,
   paneContentForPathname,
   paneContentRoute,
   reconcileLayoutForContent,
@@ -275,92 +273,6 @@ describe("applyThreadPaneActionToLayout", () => {
   });
 });
 
-describe("placeThreadBesideSplit", () => {
-  const picked = { projectId: "p1", threadId: "thread-9" };
-
-  function tabsWith(...layouts: (SplitLayout | null)[]): SplitTabsState {
-    return {
-      tabs: layouts.map((layout, index) => ({
-        id: `tab-${index + 1}`,
-        layout,
-        projectId: null,
-        name: null,
-      })),
-      activeTabId: "tab-1",
-    };
-  }
-
-  it("leaves a single pane tab to the usual replace", () => {
-    const single = createSinglePaneLayout({
-      projectId: "p1",
-      threadId: "thread-1",
-    });
-
-    expect(placeThreadBesideSplit(tabsWith(single), single, picked)).toBeNull();
-    expect(
-      reconcileLayoutForContent(single, { kind: "thread", ...picked }),
-    ).toEqual(createSinglePaneLayout(picked));
-  });
-
-  it("leaves a thread already open in the split to focus its pane", () => {
-    const split = twoPaneLayout();
-    const thread = { projectId: "p1", threadId: "thread-1" };
-
-    expect(placeThreadBesideSplit(tabsWith(split), split, thread)).toBeNull();
-    expect(
-      reconcileLayoutForContent(split, { kind: "thread", ...thread }),
-    ).toEqual({ ...split, focusedPaneId: "pane-1" });
-  });
-
-  it("lets a focused New Thread pane in the split take the thread", () => {
-    const split = splitPane(twoPaneLayout(), "pane-2", "bottom", {
-      kind: "new-thread",
-    });
-
-    expect(placeThreadBesideSplit(tabsWith(split), split, picked)).toBeNull();
-  });
-
-  it("opens a new tab after the split and keeps the split intact", () => {
-    const split = twoPaneLayout();
-    const other = twoPaneLayout();
-
-    const result = placeThreadBesideSplit(tabsWith(null, other), split, picked);
-
-    expect(result?.layout).toEqual(createSinglePaneLayout(picked));
-    expect(result?.state.tabs).toHaveLength(3);
-    expect(result?.state.tabs[0]?.layout).toBe(split);
-    expect(result?.state.tabs[2]?.layout).toBe(other);
-    expect(result?.state.tabs[1]).toMatchObject({
-      id: result?.state.activeTabId,
-      layout: createSinglePaneLayout(picked),
-      projectId: "p1",
-    });
-  });
-
-  it("reuses the first single pane tab of the same project instead of adding another", () => {
-    const split = twoPaneLayout();
-    const browse = createSinglePaneLayout({
-      projectId: "p2",
-      threadId: "thread-5",
-    });
-
-    const result = placeThreadBesideSplit(
-      tabsWith(null, twoPaneLayout(), browse, null),
-      split,
-      picked,
-    );
-
-    expect(result?.state.tabs).toHaveLength(4);
-    expect(result?.state.activeTabId).toBe("tab-4");
-    expect(result?.state.tabs[0]?.layout).toBe(split);
-    expect(result?.state.tabs[2]?.layout).toBe(browse);
-    expect(result?.state.tabs[3]).toMatchObject({
-      layout: createSinglePaneLayout(picked),
-      projectId: "p1",
-    });
-  });
-});
-
 describe("thread panel tab panes", () => {
   const diffPane = {
     kind: "thread-panel-tab",
@@ -450,63 +362,6 @@ describe("replaceInactiveTabPaneContent", () => {
         { kind: "thread", projectId: "p1", threadId: "created" },
       ),
     ).toBeNull();
-  });
-});
-
-describe("placeThreadInProjectTab", () => {
-  const p1Layout = createSinglePaneLayout({ projectId: "p1", threadId: "a" });
-  const p2Layout = createSinglePaneLayout({ projectId: "p2", threadId: "b" });
-  const picked = { projectId: "p2", threadId: "c" };
-
-  function tabs(...layouts: SplitLayout[]): SplitTabsState {
-    return {
-      tabs: layouts.map((layout, index) => ({
-        id: `tab-${index + 1}`,
-        layout,
-        projectId: null,
-        name: null,
-      })),
-      activeTabId: "tab-1",
-    };
-  }
-
-  it("leaves a thread from the active tab's project to the usual placement", () => {
-    expect(
-      placeThreadInProjectTab(tabs(p2Layout), p2Layout, picked),
-    ).toBeNull();
-  });
-
-  it("switches to the tab of the thread's project and replaces its focused pane", () => {
-    const placed = placeThreadInProjectTab(
-      tabs(p1Layout, p2Layout),
-      p1Layout,
-      picked,
-    );
-    expect(placed?.state.activeTabId).toBe("tab-2");
-    expect(placed?.layout).toEqual(createSinglePaneLayout(picked));
-    expect(placed?.state.tabs.map((tab) => tab.projectId)).toEqual([
-      "p1",
-      "p2",
-    ]);
-  });
-
-  it("opens a new tab bound to the project when no tab of it has room", () => {
-    const p2Split = splitPane(p2Layout, "pane-1", "right", {
-      kind: "thread",
-      projectId: "p2",
-      threadId: "d",
-    });
-    const placed = placeThreadInProjectTab(
-      tabs(p1Layout, p2Split),
-      p1Layout,
-      picked,
-    );
-    expect(placed?.state.tabs).toHaveLength(3);
-    const active = placed?.state.tabs.find(
-      (tab) => tab.id === placed.state.activeTabId,
-    );
-    expect(active?.projectId).toBe("p2");
-    expect(placed?.layout).toEqual(createSinglePaneLayout(picked));
   });
 });
 

@@ -34,6 +34,7 @@ import {
   threadTimelineQueryKey,
 } from "@/hooks/queries/query-keys";
 import { splitLayoutAtom } from "@/lib/split-layout/atoms";
+import { splitTabsAtom } from "@/lib/split-layout/tabs";
 import type { SplitLayout } from "@/lib/split-layout";
 import { useRootComposeProjectId } from "@/lib/root-compose-selection";
 import { TimelineViewportProvider } from "@/lib/timeline-viewport";
@@ -481,7 +482,7 @@ describe("useBbNavigate New thread screen", () => {
     expect(locations.at(-1)?.state ?? null).toBeNull();
   });
 
-  it("leaves the panes alone without split", () => {
+  it("opens a tab without split and keeps the panes of the old one", () => {
     const layout: SplitLayout = {
       root: PLUGIN_PANEL_PANE,
       focusedPaneId: "pane-1",
@@ -490,7 +491,13 @@ describe("useBbNavigate New thread screen", () => {
     act(() => {
       navigate().toCompose({ focusPrompt: true });
     });
-    expect(store.get(splitLayoutAtom)).toBe(layout);
+    expect(store.get(splitTabsAtom).tabs.map((tab) => tab.layout)).toEqual([
+      layout,
+      store.get(splitLayoutAtom),
+    ]);
+    expect(store.get(splitLayoutAtom)?.root).toMatchObject({
+      content: { kind: "new-thread" },
+    });
     expect(locations.at(-1)?.pathname).toBe("/");
   });
 });

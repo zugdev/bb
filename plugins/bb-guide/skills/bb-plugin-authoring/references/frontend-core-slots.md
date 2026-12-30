@@ -145,8 +145,8 @@ Slot props contracts (versioned, additive-only):
   `experimental_permanentTab: true`, with `experimental_ownTab`, keeps that
   tab open as the first pane tab after the pinned tab: bb creates it when it
   is missing, draws it without a close action, keeps it first when tabs move,
-  and leaves the panel out of sidebar navigation. The first permanent
-  registration wins.
+  and leaves the panel out of sidebar navigation unless the viewport is too
+  narrow for tabs. The first permanent registration wins.
   `experimental_pinnedTab: true` makes the panel the first pane tab at `/home`:
   bb draws the tab with its icon and title before every other tab, binds the
   first tab shortcut to it, renders it under the tab bar outside every split

@@ -7,10 +7,14 @@ import {
   useThreadDescendants,
   useThreadEntriesById,
 } from "@/components/thread/ThreadStatusDot";
+import { useUsesSwipeChrome } from "@/components/layout/useUsesSwipeChrome";
 import { listPanes } from "@/lib/split-layout";
 import { splitLayoutAtom } from "@/lib/split-layout/atoms";
 import { isOwnedTab, splitTabsAtom } from "@/lib/split-layout/tabs";
-import { getThreadLocationPath, PINNED_TAB_ROUTE_PATH } from "@/lib/route-paths";
+import {
+  getThreadLocationPath,
+  PINNED_TAB_ROUTE_PATH,
+} from "@/lib/route-paths";
 import { getThreadDisplayTitle } from "@/lib/thread-title";
 import { useDefaultRequestRename } from "@/lib/thread-actions/thread-action-registry";
 import { threadDot } from "@/components/thread/thread-dot";
@@ -27,8 +31,10 @@ export function ActiveTabThreadsSection({
   const navigate = useNavigate();
   const requestRename = useDefaultRequestRename();
   const isPinnedTab = useLocation().pathname === PINNED_TAB_ROUTE_PATH;
+  const hidesTabs = useUsesSwipeChrome();
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   if (
+    hidesTabs ||
     isPinnedTab ||
     layout === null ||
     (activeTab !== undefined && isOwnedTab(activeTab))

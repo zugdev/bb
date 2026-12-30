@@ -39,12 +39,10 @@ import {
   splitLayoutAtom,
 } from "@/lib/split-layout/atoms";
 import {
-  activateSplitTabsAtom,
   bindActiveTabProjectAtom,
   canMovePaneAcrossTabs,
   closeSplitTabAtom,
   closeThreadsInAllTabsAtom,
-  focusThreadInOtherTabAtom,
   landOwnedPanelRedirectAtom,
   openOutsideOwnedTabAtom,
   openOwnedTabAtom,
@@ -133,8 +131,6 @@ import {
   applyThreadPaneActionToLayout,
   focusedPaneRoute,
   paneContentRoute,
-  placeThreadBesideSplit,
-  placeThreadInProjectTab,
   reconcileLayoutForContent,
   replaceInactiveTabPaneContent,
   replaceOriginPaneContent,
@@ -465,43 +461,13 @@ function SplitThreadAreaContent({ routeContent }: SplitThreadAreaProps) {
         );
         return;
       }
-      if (store.set(focusThreadInOtherTabAtom, currentContent)) return;
       if (store.set(openOutsideOwnedTabAtom, currentContent)) return;
-      const projectTab = splitWorkspaceActive
-        ? placeThreadInProjectTab(
-            store.get(splitTabsAtom),
-            store.get(splitLayoutAtom),
-            currentContent,
-          )
-        : null;
-      if (projectTab !== null) {
-        store.set(activateSplitTabsAtom, projectTab);
-        return;
-      }
-      const beside = splitWorkspaceActive
-        ? placeThreadBesideSplit(
-            store.get(splitTabsAtom),
-            store.get(splitLayoutAtom),
-            currentContent,
-          )
-        : null;
-      if (beside !== null) {
-        store.set(activateSplitTabsAtom, beside);
-        return;
-      }
       store.set(bindActiveTabProjectAtom, currentContent.projectId);
     }
     setLayout((previous) =>
       reconcileLayoutForContent(previous, reconciliation.content),
     );
-  }, [
-    navPanels,
-    navigate,
-    reconciliation,
-    setLayout,
-    splitWorkspaceActive,
-    store,
-  ]);
+  }, [navPanels, navigate, reconciliation, setLayout, store]);
   const panes = layout === null ? [] : listPanes(layout.root);
   const keptTabs = splitTabs.tabs.flatMap((tab) => {
     const isActive = tab.id === splitTabs.activeTabId;

@@ -256,28 +256,6 @@ export function tabProjectId(
   return tab.projectId ?? firstThreadProjectId(layout);
 }
 
-export function tabAcceptsContent(
-  tab: SplitTab,
-  layout: SplitLayout | null,
-  content: PaneContent,
-): boolean {
-  const incoming = contentProjectId(content);
-  const bound = tabProjectId(tab, layout);
-  return incoming === null || bound === null || bound === incoming;
-}
-
-export function activeTabAcceptsContent(
-  store: Pick<ReturnType<typeof useStore>, "get">,
-  content: PaneContent,
-): boolean {
-  const state = store.get(splitTabsAtom);
-  const active = state.tabs.find((tab) => tab.id === state.activeTabId);
-  return (
-    active === undefined ||
-    tabAcceptsContent(active, store.get(splitLayoutAtom), content)
-  );
-}
-
 function snapshotActiveTab(
   state: SplitTabsState,
   activeLayout: SplitLayout | null,
@@ -299,7 +277,7 @@ export const bindActiveTabProjectAtom = atom(
     const state = get(splitTabsAtom);
     const active = state.tabs.find((tab) => tab.id === state.activeTabId);
     if (active === undefined || isOwnedTab(active)) return;
-    if (active.projectId !== null) return;
+    if (active.projectId === projectId) return;
     set(splitTabsAtom, {
       ...state,
       tabs: state.tabs.map((tab) =>
@@ -376,11 +354,22 @@ function pushClosed(
   return [...items, item].slice(-MAX_CLOSED_SPLIT_ITEMS);
 }
 
+const lastRegularTabIdAtom = atom<string | null>(null);
+
+const rememberRegularTabAtom = atom(null, (get, set) => {
+  const { tabs, activeTabId } = get(splitTabsAtom);
+  const active = tabs.find((tab) => tab.id === activeTabId);
+  if (active !== undefined && !isOwnedTab(active)) {
+    set(lastRegularTabIdAtom, active.id);
+  }
+});
+
 function activateTabLayout(
   set: Setter,
   state: SplitTabsState,
   layout: SplitLayout,
 ): SplitLayout {
+  set(rememberRegularTabAtom);
   set(splitTabsAtom, state);
   set(splitLayoutAtom, layout);
   set(maximizedPaneIdAtom, null);
@@ -392,12 +381,6 @@ function activateTabLayout(
   }
   return layout;
 }
-
-export const activateSplitTabsAtom = atom(
-  null,
-  (_get, set, next: { state: SplitTabsState; layout: SplitLayout }) =>
-    activateTabLayout(set, next.state, next.layout),
-);
 
 export const openSplitTabAtom = atom(
   null,
@@ -568,6 +551,16 @@ export const openThreadInTabAtom = atom(
   },
 );
 
+function showInFocusedPane(
+  layout: SplitLayout,
+  content: PaneContent,
+): SplitLayout {
+  const shown = findPaneByContent(layout.root, content);
+  return shown === null
+    ? replacePaneContent(layout, layout.focusedPaneId, content)
+    : setFocus(layout, shown.paneId);
+}
+
 export const openOutsideOwnedTabAtom = atom(
   null,
   (get, set, content: PaneContent): boolean => {
@@ -582,15 +575,22 @@ export const openOutsideOwnedTabAtom = atom(
     if (focused === null || isSamePaneContent(focused.content, content)) {
       return false;
     }
-    const layout = singlePaneLayout(content);
-    const next = insertSplitTab(
-      state,
-      activeLayout,
-      layout,
-      content.kind === "thread" ? content.projectId : null,
-    );
+    const regularTabs = state.tabs.filter((tab) => !isOwnedTab(tab));
+    const lastRegularTabId = get(lastRegularTabIdAtom);
+    const target =
+      regularTabs.find((tab) => tab.id === lastRegularTabId) ?? regularTabs[0];
+    const layout =
+      target?.layout == null
+        ? singlePaneLayout(content)
+        : showInFocusedPane(target.layout, content);
+    const projectId = contentProjectId(content);
+    const next =
+      target === undefined
+        ? insertSplitTab(state, activeLayout, layout, projectId)
+        : selectSplitTab(state, activeLayout, target.id);
     if (next === null) return false;
     activateTabLayout(set, next, layout);
+    if (projectId !== null) set(bindActiveTabProjectAtom, projectId);
     return true;
   },
 );
@@ -603,26 +603,6 @@ export function openThreadInTab(
   store.set(openThreadInTabAtom, thread);
   navigate(getThreadLocationPath(thread), { replace: true });
 }
-
-export const focusThreadInOtherTabAtom = atom(
-  null,
-  (get, set, thread: ThreadRef): boolean => {
-    const state = get(splitTabsAtom);
-    const activeLayout = get(splitLayoutAtom);
-    if (
-      activeLayout !== null &&
-      findPaneByThread(activeLayout.root, thread.projectId, thread.threadId) !==
-        null
-    ) {
-      return false;
-    }
-    const tabs = snapshotActiveTab(state, activeLayout);
-    const found = findThreadTab(tabs, thread);
-    if (found === null) return false;
-    activateTabLayout(set, { tabs, activeTabId: found.tabId }, found.layout);
-    return true;
-  },
-);
 
 function placeInLayout(
   layout: SplitLayout | null,
@@ -656,12 +636,6 @@ export const movePaneToTabAtom = atom(
         ? null
         : state.tabs.find((tab) => tab.id === move.tabId);
     if (target === undefined) return null;
-    if (
-      target !== null &&
-      !tabAcceptsContent(target, target.layout, pane.content)
-    ) {
-      return null;
-    }
     const layout = placeInLayout(target?.layout ?? null, pane.content);
     if (layout === null) return null;
     const projectId =
@@ -715,19 +689,12 @@ export interface CrossTabPaneMove {
   zone: SplitSide | "center";
 }
 
-function crossTabMoveSource(
-  state: SplitTabsState,
-  activeLayout: SplitLayout | null,
-  move: CrossTabPaneMove,
-) {
+function crossTabMoveSource(state: SplitTabsState, move: CrossTabPaneMove) {
   if (move.sourceTabId === state.activeTabId) return null;
   const source = state.tabs.find((tab) => tab.id === move.sourceTabId);
-  const active = state.tabs.find((tab) => tab.id === state.activeTabId);
-  if (source?.layout == null || active === undefined) return null;
+  if (source?.layout == null) return null;
   const pane = findPane(source.layout.root, move.paneId);
-  if (pane === null || !tabAcceptsContent(active, activeLayout, pane.content)) {
-    return null;
-  }
+  if (pane === null) return null;
   return { layout: source.layout, content: pane.content };
 }
 
@@ -753,7 +720,7 @@ export function canMovePaneAcrossTabs(
   activeLayout: SplitLayout | null,
   move: CrossTabPaneMove,
 ): boolean {
-  const source = crossTabMoveSource(state, activeLayout, move);
+  const source = crossTabMoveSource(state, move);
   return (
     source !== null &&
     activeLayout !== null &&
@@ -766,7 +733,7 @@ export const movePaneAcrossTabsAtom = atom(
   (get, set, move: CrossTabPaneMove): SplitLayout | null => {
     const state = get(splitTabsAtom);
     const activeLayout = get(splitLayoutAtom);
-    const source = crossTabMoveSource(state, activeLayout, move);
+    const source = crossTabMoveSource(state, move);
     if (source === null || activeLayout === null) return null;
     const layout = placeMovedPane(activeLayout, move, source.content);
     if (layout === null) return null;

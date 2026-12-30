@@ -564,6 +564,11 @@ function useWindowLeftEdgeVariable(
 }
 
 export function SplitTabBar() {
+  useKeepPermanentTab();
+  return useUsesSwipeChrome() ? null : <VisibleSplitTabBar />;
+}
+
+function VisibleSplitTabBar() {
   const state = useAtomValue(splitTabsAtom);
   const activeLayout = useAtomValue(splitLayoutAtom);
   const shortcuts = useAppCommandShortcuts(SPLIT_TAB_SELECT_APP_COMMAND_IDS);
@@ -572,7 +577,6 @@ export function SplitTabBar() {
   const location = useLocation();
   const show = useShowSplitTabLayout();
   const pinnedTab = usePinnedTabPanel();
-  useKeepPermanentTab();
   const permanentPanel = useAtomValue(permanentTabPanelAtom);
   const isPinnedTab = location.pathname === PINNED_TAB_ROUTE_PATH;
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
@@ -615,7 +619,6 @@ export function SplitTabBar() {
   const pinnedTabCommand = SPLIT_TAB_SELECT_APP_COMMAND_IDS[0];
   const isInTitleBar = useIsSidebarFramed();
   const barRef = useWindowLeftEdgeVariable(isInTitleBar, useIsSidebarShowing());
-  const hidesChromeToggles = useUsesSwipeChrome();
   const [desktopInfo] = useState(getBbDesktopInfo);
   const usesDesktopChrome = shouldUseMacosDesktopChrome(desktopInfo);
   const noDragClassName = usesDesktopChrome && MACOS_WINDOW_NO_DRAG_CLASS;
@@ -629,11 +632,10 @@ export function SplitTabBar() {
       ref={barRef}
       role="tablist"
       className={cn(
-        "-mx-4 -mt-4 mb-4 flex shrink-0 items-center gap-1 px-1 md:-mx-5 md:-mt-5 md:mb-5",
-        !hidesChromeToggles && "pr-12",
+        "-mx-4 -mt-4 mb-4 flex shrink-0 items-center gap-1 pr-12 pl-1 md:-mx-5 md:-mt-5 md:mb-5",
         isInTitleBar
           ? [MACOS_TITLE_BAR_ROW_CLASS, TRAFFIC_LIGHT_RESERVE_CLASS]
-          : "h-7 border-b border-border max-md:pointer-coarse:h-10",
+          : "h-7 border-b border-border",
         usesDesktopChrome && MACOS_WINDOW_DRAG_CLASS,
       )}
     >
