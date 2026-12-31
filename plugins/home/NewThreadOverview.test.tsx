@@ -21,6 +21,7 @@ function renderOverview(
 ) {
   const merged = {
     threads: [],
+    draftThreadIds: new Set<string>(),
     projects: [PERSONAL, WEB],
     projectId: null,
     setProjectId: () => undefined,
@@ -227,6 +228,22 @@ describe("NewThreadOverview", () => {
     renderOverview({ threads, setShowArchived });
     fireEvent.click(screen.getByRole("button", { name: "Archived" }));
     expect(setShowArchived).toHaveBeenCalledWith(true);
+  });
+
+  it("marks threads with an unsent draft unless another dot applies", () => {
+    renderOverview({
+      threads: [
+        makeThread({ id: "drafted" }),
+        asking("blocked", 5),
+        makeThread({ id: "plain" }),
+      ],
+      draftThreadIds: new Set(["drafted", "blocked"]),
+    });
+    screen.getByRole("button", { name: /Unsent draft.*drafted/ });
+    screen.getByRole("button", { name: /Waiting for you.*blocked/ });
+    expect(screen.getAllByRole("img", { name: "Unsent draft" })).toHaveLength(
+      1,
+    );
   });
 
   it("lists the selected project's pull requests and selects one on click", () => {

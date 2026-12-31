@@ -3,7 +3,7 @@ import { experimental_resolveThreadStatus } from "@get-bb/plugin-sdk/internal/th
 import { toThreadStatusThread } from "@/lib/plugin-sidebar-threads";
 import { SIDE_CHAT_PLUGIN_ID } from "@/lib/side-chat-plugin";
 
-export type ThreadDot = "working" | "done" | "waiting" | "failed";
+export type ThreadDot = "working" | "done" | "waiting" | "failed" | "draft";
 
 export type ThreadDescendants = (threadId: string) => ThreadListEntry[];
 
@@ -62,6 +62,7 @@ function resolveHomeThreadStatus(
 export function threadDot(
   thread: ThreadListEntry,
   descendants: ThreadDescendants = NO_THREAD_DESCENDANTS,
+  hasUnsubmittedDraft = false,
 ): ThreadDot | null {
   const status = resolveHomeThreadStatus(thread, descendants);
   if (status.indicator === "waiting-for-input") return "waiting";
@@ -69,5 +70,5 @@ export function threadDot(
   if (status.indicator === "queued-failed") return "failed";
   if (status.isWorking) return "working";
   if (status.indicator === "unread-success") return "done";
-  return null;
+  return hasUnsubmittedDraft ? "draft" : null;
 }

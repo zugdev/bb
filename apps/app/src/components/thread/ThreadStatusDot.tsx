@@ -1,6 +1,7 @@
 import type { ThreadListEntry } from "@bb/domain";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { useSidebarNavigation } from "@/hooks/queries/sidebar-navigation-query";
+import { usePromptDraftInputThreadIds } from "@/hooks/usePromptDraftStorage";
 import { threadEntryMapFor } from "@/lib/sidebar-thread-entries";
 import {
   threadDot,
@@ -16,6 +17,7 @@ const STATUS_DOTS: Record<ThreadDot, { className: string; label: string }> = {
   done: { className: "bg-success", label: "Finished, unread" },
   waiting: { className: "bg-warning", label: "Waiting for you" },
   failed: { className: "bg-destructive", label: "Failed" },
+  draft: { className: "bg-muted-foreground/40", label: "Unsent draft" },
 };
 
 const DOT_PRIORITY: readonly ThreadDot[] = [
@@ -23,6 +25,7 @@ const DOT_PRIORITY: readonly ThreadDot[] = [
   "failed",
   "working",
   "done",
+  "draft",
 ];
 
 export function mostUrgentThreadDot(
@@ -65,7 +68,7 @@ const descendantsByEntries = new WeakMap<
   ThreadDescendants
 >();
 
-export function threadDescendantsFor(
+function threadDescendantsFor(
   entries: ReadonlyMap<string, ThreadListEntry>,
 ): ThreadDescendants {
   if (entries.size === 0) return NO_THREAD_DESCENDANTS;
@@ -81,14 +84,21 @@ export function useThreadEntriesById(): ReadonlyMap<string, ThreadListEntry> {
   return threadEntryMapFor(useSidebarNavigation().data);
 }
 
-export function useThreadDescendants(): ThreadDescendants {
-  return threadDescendantsFor(useThreadEntriesById());
+export function useThreadDots(
+  threadIds: readonly string[],
+): (ThreadDot | null)[] {
+  const entries = useThreadEntriesById();
+  const threads = threadIds.flatMap((id) => entries.get(id) ?? []);
+  const draftThreadIds = usePromptDraftInputThreadIds(threads);
+  const descendants = threadDescendantsFor(entries);
+  return threadIds.map((id) => {
+    const entry = entries.get(id);
+    return entry === undefined
+      ? null
+      : threadDot(entry, descendants, draftThreadIds.has(id));
+  });
 }
 
 export function useThreadDot(threadId: string | null): ThreadDot | null {
-  const entries = useThreadEntriesById();
-  const entry = threadId === null ? undefined : entries.get(threadId);
-  return entry === undefined
-    ? null
-    : threadDot(entry, threadDescendantsFor(entries));
+  return useThreadDots(threadId === null ? [] : [threadId])[0] ?? null;
 }

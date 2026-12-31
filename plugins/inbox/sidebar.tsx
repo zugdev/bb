@@ -26,6 +26,7 @@ import {
   useBbContext,
   useBbNavigate,
   useSdk,
+  useSidebarThreadDraft,
   type PluginSidebarProject,
   type PluginSidebarThread,
   type PluginThreadActionTarget,
@@ -117,6 +118,7 @@ const STATUS_DOTS: Record<ThreadDot, { className: string; label: string }> = {
   done: { className: "bg-success", label: "Finished, unread" },
   waiting: { className: "bg-warning", label: "Waiting for you" },
   failed: { className: "bg-destructive", label: "Failed" },
+  draft: { className: "bg-muted-foreground/40", label: "Unsent draft" },
 };
 
 function ThreadStatusDot({ dot }: { dot: ThreadDot | null }) {
@@ -906,11 +908,12 @@ function InboxRow({
   onOpen: (event: MouseEvent) => void;
 }) {
   const target = useActionTarget(thread);
+  const { hasUnsubmittedDraft } = useSidebarThreadDraft(thread.id);
   return (
     <ThreadRow
       threadId={thread.id}
       isCurrent={isCurrent}
-      dot={dot}
+      dot={dot ?? (hasUnsubmittedDraft ? "draft" : null)}
       trailing={trailing}
       onOpen={onOpen}
       actions={

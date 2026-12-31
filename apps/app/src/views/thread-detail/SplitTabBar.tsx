@@ -64,10 +64,8 @@ import { countPanes, findPane, listPanes } from "@/lib/split-layout";
 import {
   mostUrgentThreadDot,
   ThreadStatusDot,
-  useThreadDescendants,
-  useThreadEntriesById,
+  useThreadDots,
 } from "@/components/thread/ThreadStatusDot";
-import { threadDot } from "@/components/thread/thread-dot";
 import type { PaneContent, SplitLayout } from "@/lib/split-layout";
 import {
   closeSplitTabAtom,
@@ -117,19 +115,13 @@ function useSplitTabTitle(
 }
 
 function useSplitTabDot(layout: SplitLayout | null) {
-  const entries = useThreadEntriesById();
-  const descendants = useThreadDescendants();
-  return mostUrgentThreadDot(
+  const threadIds =
     layout === null
       ? []
-      : listPanes(layout.root).map((pane) => {
-          const entry =
-            pane.content.kind === "thread"
-              ? entries.get(pane.content.threadId)
-              : undefined;
-          return entry === undefined ? null : threadDot(entry, descendants);
-        }),
-  );
+      : listPanes(layout.root).flatMap(({ content }) =>
+          content.kind === "thread" ? [content.threadId] : [],
+        );
+  return mostUrgentThreadDot(useThreadDots(threadIds));
 }
 
 function SplitTabTooltip({
