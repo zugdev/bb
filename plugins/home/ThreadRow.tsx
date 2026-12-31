@@ -1,18 +1,12 @@
 import { createContext, useContext } from "react";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { cn } from "@bb/shared-ui/lib/utils";
-import {
-  formatRelativeTime,
-  homeThreadDot,
-  NO_THREAD_DESCENDANTS,
-  type HomeThreadDot,
-  type ThreadDescendants,
-} from "./home-overview";
+import { formatRelativeTime, type HomeThreadDot } from "./home-overview";
 import { ActivityMotion } from "@/components/ui/activity-motion";
 
-export const ThreadDescendantsContext = createContext<ThreadDescendants>(
-  NO_THREAD_DESCENDANTS,
-);
+export const ThreadDotContext = createContext<
+  (thread: PluginSidebarThread) => HomeThreadDot | null
+>(() => null);
 
 export type OpenThread = (
   thread: PluginSidebarThread,
@@ -25,6 +19,7 @@ const STATUS_DOTS: Record<HomeThreadDot, { className: string; label: string }> =
     done: { className: "bg-success", label: "Finished, unread" },
     waiting: { className: "bg-warning", label: "Waiting for you" },
     failed: { className: "bg-destructive", label: "Failed" },
+    draft: { className: "bg-muted-foreground/40", label: "Unsent draft" },
   };
 
 export function ThreadStatusDot({ dot }: { dot: HomeThreadDot | null }) {
@@ -58,7 +53,7 @@ export function ThreadRow({
   time: number;
   onOpen: OpenThread;
 }) {
-  const descendants = useContext(ThreadDescendantsContext);
+  const dotFor = useContext(ThreadDotContext);
   return (
     <button
       type="button"
@@ -68,7 +63,7 @@ export function ThreadRow({
       }
     >
       <span className="flex size-4 shrink-0 items-center justify-center">
-        <ThreadStatusDot dot={homeThreadDot(thread, descendants)} />
+        <ThreadStatusDot dot={dotFor(thread)} />
       </span>
       <span
         className={cn(

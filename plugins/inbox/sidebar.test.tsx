@@ -159,6 +159,42 @@ describe("opening an inbox thread", () => {
   });
 });
 
+describe("draft dot", () => {
+  it("marks a read thread with an unsent draft and leaves other dots alone", () => {
+    renderSlot(
+      app.threadLists[0]!,
+      {
+        activeThreadId: null,
+        activeProjectId: null,
+        isCompactViewport: false,
+        onNavigate: vi.fn(),
+        experimental_scrollElement: document.createElement("div"),
+      },
+      {
+        pluginId: "inbox",
+        rpc: { otherServerNames: () => [] },
+        sidebarThreads: {
+          threads: [
+            makeThread({ id: "thr_draft", title: "Drafted" }),
+            makeThread({
+              id: "thr_waiting",
+              title: "Blocked",
+              hasPendingInteraction: true,
+            }),
+            makeThread({ id: "thr_plain", title: "Plain" }),
+          ],
+        },
+        sidebarDraftThreadIds: ["thr_draft", "thr_waiting"],
+      },
+    );
+    screen.getByRole("button", { name: /Unsent draft.*Drafted/ });
+    screen.getByRole("button", { name: /Waiting for you.*Blocked/ });
+    expect(screen.getAllByRole("img", { name: "Unsent draft" })).toHaveLength(
+      1,
+    );
+  });
+});
+
 describe("other server sections", () => {
   it("opens a thread inside bb", async () => {
     const { view, onNavigate } = renderSidebar({

@@ -45,6 +45,8 @@ const THREADS = [
   thread("p-2", PIERRE.id, "Bump the protocol version", 240),
 ];
 
+const DRAFT_THREAD_IDS = new Set(["bb-1", "bb-2"]);
+
 function Stage({ initialProject }: { initialProject: string | null }) {
   const [projectId, setProjectId] = useState(initialProject);
   const [filter, setFilter] = useState(DEFAULT_HOME_THREAD_FILTER);
@@ -69,6 +71,7 @@ function Stage({ initialProject }: { initialProject: string | null }) {
         setShowArchived={() => undefined}
       />
       <NewThreadOverview
+        draftThreadIds={DRAFT_THREAD_IDS}
         threads={THREADS}
         projects={PROJECTS}
         projectId={projectId}

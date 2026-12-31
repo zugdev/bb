@@ -1,4 +1,10 @@
-import { useMemo, useState, type ReactNode, type Ref } from "react";
+import {
+  useCallback,
+  useMemo,
+  useState,
+  type ReactNode,
+  type Ref,
+} from "react";
 import type {
   PluginSidebarProject,
   PluginSidebarThread,
@@ -12,16 +18,18 @@ import {
   filterHomeThreads,
   HOME_AGE_FILTERS,
   HOME_STATUS_FILTERS,
+  homeThreadDot,
   lastMessageTime,
   liveThreadDescendants,
   recentProjects,
   type HomeThreadFilter,
 } from "./home-overview";
 import { ProjectSection, type HomeThreadOrder } from "./ProjectSection";
-import { ThreadDescendantsContext, type OpenThread } from "./ThreadRow";
+import { ThreadDotContext, type OpenThread } from "./ThreadRow";
 
 export interface NewThreadOverviewProps {
   threads: readonly PluginSidebarThread[];
+  draftThreadIds: ReadonlySet<string>;
   projects: readonly PluginSidebarProject[];
   projectId: string | null;
   setProjectId: ((projectId: string | null) => void) | null;
@@ -126,6 +134,7 @@ export function ProjectChips({
 
 export function NewThreadOverview({
   threads,
+  draftThreadIds,
   projects,
   projectId,
   setProjectId,
@@ -143,6 +152,11 @@ export function NewThreadOverview({
 }: NewThreadOverviewProps) {
   const [isArchiving, setIsArchiving] = useState(false);
   const descendants = useMemo(() => liveThreadDescendants(threads), [threads]);
+  const dotFor = useCallback(
+    (thread: PluginSidebarThread) =>
+      homeThreadDot(thread, descendants, draftThreadIds.has(thread.id)),
+    [descendants, draftThreadIds],
+  );
   const filteredThreads = useMemo(
     () => filterHomeThreads(threads, filter, Date.now()),
     [filter, threads],
@@ -201,7 +215,7 @@ export function NewThreadOverview({
       }));
   }, [projectThreads, projects, selectedProject, showArchived]);
   return (
-    <ThreadDescendantsContext value={descendants}>
+    <ThreadDotContext value={dotFor}>
       <div className="flex flex-col gap-6" data-testid="root-compose-overview">
         {setFilter === null ? null : (
           <div
@@ -273,6 +287,6 @@ export function NewThreadOverview({
           />
         )}
       </div>
-    </ThreadDescendantsContext>
+    </ThreadDotContext>
   );
 }

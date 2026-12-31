@@ -10,6 +10,7 @@ import {
   useBbNavigate,
   useSdk,
   useSettings,
+  useSidebarThreadDraftIds,
   type PluginComposerApi,
   type PluginHomepageSectionProps,
   type PluginSidebarThread,
@@ -112,6 +113,7 @@ function NewThreadOverviewSection({
   const showFilters = settings?.showFilters === true;
   const [showArchived] = useShowArchived();
   const [pullRequestsExpanded, setPullRequestsExpanded] = useState(false);
+  const draftThreadIds = useSidebarThreadDraftIds();
   const { threads, projects } = experimental_useSidebarThreads({
     experimental_lifecycles: showArchived ? ["active", "archived"] : ["active"],
   });
@@ -162,6 +164,7 @@ function NewThreadOverviewSection({
   const order = useHomeThreadOrder();
   return (
     <NewThreadOverview
+      draftThreadIds={draftThreadIds}
       threads={threads}
       projects={projects}
       projectId={projectId}

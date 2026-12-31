@@ -5,7 +5,7 @@ import {
 
 const SIDE_CHAT_PLUGIN_ID = "side-chat";
 
-export type ThreadDot = "working" | "done" | "waiting" | "failed";
+export type ThreadDot = "working" | "done" | "waiting" | "failed" | "draft";
 
 export type ThreadDescendants = (threadId: string) => PluginSidebarThread[];
 

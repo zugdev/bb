@@ -34,10 +34,19 @@ describe("threadDot", () => {
       ),
     ).toBe("failed");
     expect(
-      threadDot(
-        makeThreadListEntry({ lastReadAt: 10, latestAttentionAt: 5 }),
-      ),
+      threadDot(makeThreadListEntry({ lastReadAt: 10, latestAttentionAt: 5 })),
     ).toBeNull();
+  });
+
+  it("shows a draft only when nothing else needs the dot", () => {
+    const read = makeThreadListEntry({ lastReadAt: 10, latestAttentionAt: 5 });
+    const unread = makeThreadListEntry({
+      status: "idle",
+      lastReadAt: 1,
+      latestAttentionAt: 5,
+    });
+    expect(threadDot(read, undefined, true)).toBe("draft");
+    expect(threadDot(unread, undefined, true)).toBe("done");
   });
 });
 

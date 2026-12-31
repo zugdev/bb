@@ -12,7 +12,7 @@ const NEEDS_YOU_INDICATORS = new Set([
   "queued-failed",
 ]);
 
-export type HomeThreadDot = "working" | "done" | "waiting" | "failed";
+export type HomeThreadDot = "working" | "done" | "waiting" | "failed" | "draft";
 
 export type ThreadDescendants = (threadId: string) => PluginSidebarThread[];
 
@@ -76,6 +76,7 @@ function resolveHomeThreadStatus(
 export function homeThreadDot(
   thread: PluginSidebarThread,
   descendants: ThreadDescendants,
+  hasUnsubmittedDraft = false,
 ): HomeThreadDot | null {
   const status = resolveHomeThreadStatus(thread, descendants);
   if (status.indicator === "waiting-for-input") return "waiting";
@@ -83,7 +84,7 @@ export function homeThreadDot(
   if (status.indicator === "queued-failed") return "failed";
   if (status.isWorking) return "working";
   if (status.indicator === "unread-success") return "done";
-  return null;
+  return hasUnsubmittedDraft ? "draft" : null;
 }
 
 export const HOME_STATUS_FILTERS = [
