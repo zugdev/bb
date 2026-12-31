@@ -111,7 +111,11 @@ describe("other server timeline", () => {
       timelinePage([
         {
           ...message("ask", "user"),
-          attachments: { webImages: 0, localImages: 1, localFiles: 2 },
+          attachments: {
+            imageUrls: ["https://example.com/a.png"],
+            localImagePaths: ["image-1.png"],
+            localFiles: 2,
+          },
         },
         command("run", "completed", "pnpm test\n--watch"),
         {
@@ -156,7 +160,8 @@ describe("other server timeline", () => {
         id: "ask",
         role: "user",
         text: "ask",
-        attachmentCount: 3,
+        images: ["https://example.com/a.png", "image-1.png"],
+        fileCount: 2,
       },
       {
         kind: "steps",
@@ -182,7 +187,8 @@ describe("other server timeline", () => {
         id: "reply",
         role: "assistant",
         text: "reply",
-        attachmentCount: 0,
+        images: [],
+        fileCount: 0,
       },
       { kind: "error", id: "limit", text: "Rate limit\nTry later" },
       {

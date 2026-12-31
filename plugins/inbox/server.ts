@@ -9,7 +9,12 @@ import {
   readOtherServerExecution,
   readOtherServerProjects,
 } from "./other-server-execution";
+import {
+  readOtherServerPreview,
+  serveOtherServerImage,
+} from "./other-server-content";
 import { pairOtherServer, withSavedCredentials } from "./other-server-pairing";
+import { OTHER_SERVER_IMAGE_ROUTE } from "./other-server-route";
 import {
   markOtherServerThreadRead,
   readOtherServerTimeline,
@@ -83,7 +88,11 @@ const modelChoice = (options: { model?: string; reasoning?: string }) => ({
 function formatTimelineItem(item: OtherServerTimelineItem): string {
   switch (item.kind) {
     case "message":
-      return `${item.role}: ${item.text || `${item.attachmentCount} attachments`}`;
+      return [
+        `${item.role}: ${item.text}`,
+        ...item.images.map((image) => `image: ${image}`),
+        ...(item.fileCount === 0 ? [] : [`files: ${item.fileCount}`]),
+      ].join("\n");
     case "error":
       return `error: ${item.text}`;
     case "steps":
@@ -156,6 +165,8 @@ export default function inbox(bb: BbPluginApi) {
       readOtherServerTimeline(await findServer(server), threadId, pageCount),
     otherServerTurnItems: async ({ server, threadId, turn }) =>
       readOtherServerTurnItems(await findServer(server), threadId, turn),
+    otherServerPreview: async ({ server, threadId, ...file }) =>
+      readOtherServerPreview(await findServer(server), threadId, file),
     sendToOtherServerThread: async ({ server, ...message }) => {
       const result = await sendToOtherServerThread(
         await findServer(server),
@@ -181,6 +192,14 @@ export default function inbox(bb: BbPluginApi) {
       bb.rpc.experimental_invalidateAll();
       return result;
     },
+  });
+
+  bb.http.route("GET", OTHER_SERVER_IMAGE_ROUTE, async (context) => {
+    const { server, threadId, path } = context.req.query();
+    if (!server || !threadId || !path) {
+      return new Response("Pass server, threadId and path", { status: 400 });
+    }
+    return serveOtherServerImage(await findServer(server), threadId, path);
   });
 
   bb.cli.register(
@@ -276,6 +295,38 @@ export default function inbox(bb: BbPluginApi) {
                     ...timeline.items.map(formatTimelineItem),
                   ].join("\n\n"),
             };
+          },
+        }),
+        "other-server-preview": cliCommand({
+          summary: "Read a page a thread on another bb server shows inline",
+          description:
+            "Prints the HTML or Markdown file of an inline-vis directive, with an HTML page's local images embedded.",
+          positionals: [
+            ...REMOTE_THREAD_POSITIONALS,
+            {
+              name: "file",
+              description: "The directive's file attribute",
+              required: true,
+            },
+          ],
+          options: {
+            workspace: {
+              type: "boolean",
+              description:
+                "Read from the thread's folder instead of its thread storage",
+            },
+          },
+          async run({ positionals, options }) {
+            const { error, preview } = await readOtherServerPreview(
+              await findServer(positionals.server),
+              positionals.thread,
+              {
+                file: positionals.file,
+                source: options.workspace ? "workspace" : "thread-storage",
+              },
+            );
+            if (preview === null) return failedCommand(error ?? "No answer");
+            return { exitCode: 0, stdout: preview.content };
           },
         }),
         "other-server-send": cliCommand({

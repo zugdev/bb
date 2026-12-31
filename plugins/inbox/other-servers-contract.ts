@@ -39,7 +39,8 @@ const otherServerTimelineItemSchema = z.discriminatedUnion("kind", [
     id: z.string(),
     role: z.enum(["user", "assistant"]),
     text: z.string(),
-    attachmentCount: z.number(),
+    images: z.array(z.string()),
+    fileCount: z.number(),
   }),
   z.object({ kind: z.literal("error"), id: z.string(), text: z.string() }),
   z.object({
@@ -117,6 +118,16 @@ const otherServerExecutionSchema = z.object({
 
 const otherServerProjectSchema = z.object({ id: z.string(), name: z.string() });
 
+const otherServerPreviewFileSchema = z.object({
+  file: z.string().min(1),
+  source: z.enum(["workspace", "thread-storage"]),
+});
+
+const otherServerPreviewSchema = z.object({
+  kind: z.enum(["html", "markdown"]),
+  content: z.string(),
+});
+
 const failureSchema = z.object({ error: z.string().nullable() });
 
 export const MAX_TIMELINE_PAGES = 50;
@@ -141,6 +152,10 @@ export type OtherServerNewThread = Omit<
 export type OtherServerExecutionTarget = z.infer<typeof executionTargetSchema>;
 export type OtherServerModel = z.infer<typeof otherServerModelSchema>;
 export type OtherServerExecution = z.infer<typeof otherServerExecutionSchema>;
+export type OtherServerPreviewFile = z.infer<
+  typeof otherServerPreviewFileSchema
+>;
+export type OtherServerPreview = z.infer<typeof otherServerPreviewSchema>;
 export type OtherServerProject = z.infer<typeof otherServerProjectSchema>;
 
 export const otherServersContract = defineRpcContract({
@@ -186,6 +201,12 @@ export const otherServersContract = defineRpcContract({
     input: remoteThreadInputSchema.extend({ turn: otherServerTurnSchema }),
     output: failureSchema.extend({
       items: z.array(otherServerTimelineItemSchema),
+    }),
+  },
+  otherServerPreview: {
+    input: remoteThreadInputSchema.extend(otherServerPreviewFileSchema.shape),
+    output: failureSchema.extend({
+      preview: otherServerPreviewSchema.nullable(),
     }),
   },
   sendToOtherServerThread: {

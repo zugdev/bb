@@ -21,12 +21,13 @@ const panel = app.navPanels.find(({ path }) => path === "other-server")!;
 const message = (
   id: string,
   role: "user" | "assistant",
-): OtherServerTimelineItem => ({
+): Extract<OtherServerTimelineItem, { kind: "message" }> => ({
   kind: "message",
   id,
   role,
   text: `Text ${id}`,
-  attachmentCount: 0,
+  images: [],
+  fileCount: 0,
 });
 
 const step = (id: string, state: "running" | "done" = "done") => ({
@@ -119,6 +120,10 @@ function renderThread(
             { kind: "steps", id: "s", steps: [step("one"), step("two")] },
           ],
         }),
+        otherServerPreview: () => ({
+          error: null,
+          preview: { kind: "html", content: "<p>Report</p>" },
+        }),
         sendToOtherServerThread: () => ({ error: sendError }),
         markOtherServerThreadRead: () => ({ error: null }),
         otherServerExecution: () => ({ error: null, execution }),
@@ -188,6 +193,32 @@ describe("other server thread", () => {
     fireEvent.click(screen.getByRole("button", { name: "5 steps" }));
     await screen.findByText("Text inner");
     screen.getByText("two");
+  });
+
+  it("shows attached images and the pages a reply links", async () => {
+    const view = renderThread(() =>
+      timeline({
+        items: [
+          { ...message("ask", "user"), images: ["image-1.png"], fileCount: 2 },
+          {
+            ...message("reply", "assistant"),
+            text: '::inline-vis{source="thread-storage" file="reports/a.html"}',
+          },
+        ],
+      }),
+    );
+    const image = await screen.findByRole("img", { name: "Attachment 1" });
+    expect(image.getAttribute("src")).toBe(
+      "/api/v1/plugins/inbox/http/other-server-image?threadId=thr_1&server=My+work&path=image-1.png",
+    );
+    screen.getByText("2 files");
+    await screen.findByText(/<p>Report<\/p>/);
+    expect(callsTo(view, "otherServerPreview")[0]?.input).toEqual({
+      server: "My work",
+      threadId: "thr_1",
+      source: "thread-storage",
+      file: "reports/a.html",
+    });
   });
 
   it("names the step that is running", async () => {

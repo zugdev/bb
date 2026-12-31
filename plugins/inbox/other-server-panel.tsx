@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   experimental_Icon as Icon,
+  experimental_ImageLightbox as ImageLightbox,
   experimental_useRpcMutation,
   experimental_useRpcQuery,
   Markdown,
@@ -19,14 +20,17 @@ import {
   type OtherServerDraft,
 } from "./other-server-composer";
 import { OtherServerNewThread } from "./other-server-new-thread";
+import { pageFence, splitMessage } from "./other-server-message";
 import {
   NEW_THREAD_ID,
+  otherServerImageUrl,
   parseOtherServerSubPath,
   type RemoteThread,
 } from "./other-server-route";
 import {
   MAX_TIMELINE_PAGES,
   otherServersContract,
+  type OtherServerPreviewFile,
   type OtherServerStep,
   type OtherServerTimelineItem,
   type OtherServerTurn,
@@ -322,7 +326,7 @@ function TimelineItems({
   return items.map((item) => {
     switch (item.kind) {
       case "message":
-        return <Message key={item.id} {...item} />;
+        return <Message key={item.id} thread={thread} {...item} />;
       case "error":
         return (
           <p
@@ -351,22 +355,30 @@ function TimelineItems({
 }
 
 function Message({
+  thread,
+  id,
   role,
   text,
-  attachmentCount,
-}: Extract<OtherServerTimelineItem, { kind: "message" }>) {
-  const attachments =
-    attachmentCount === 0 ? null : (
-      <p className="text-sm text-muted-foreground">
-        {attachmentCount === 1
-          ? "1 attachment"
-          : `${attachmentCount} attachments`}
-      </p>
-    );
+  images,
+  fileCount,
+}: { thread: RemoteThread } & Extract<
+  OtherServerTimelineItem,
+  { kind: "message" }
+>) {
+  const attachments = (
+    <>
+      <AttachedImages thread={thread} images={images} />
+      {fileCount === 0 ? null : (
+        <p className="text-sm text-muted-foreground">
+          {fileCount === 1 ? "1 file" : `${fileCount} files`}
+        </p>
+      )}
+    </>
+  );
   if (role === "assistant") {
     return (
       <div className="min-w-0">
-        <Markdown content={text} />
+        <MessageBody thread={thread} messageId={id} text={text} />
         {attachments}
       </div>
     );
@@ -375,6 +387,145 @@ function Message({
     <div className="ml-auto w-fit max-w-[70%] rounded-xl border border-border-seam bg-surface-recessed px-4 py-2.5 text-sm leading-relaxed">
       <p className="whitespace-pre-wrap break-words">{text}</p>
       {attachments}
+    </div>
+  );
+}
+
+function AttachedImages({
+  thread,
+  images,
+}: {
+  thread: RemoteThread;
+  images: readonly string[];
+}) {
+  const [openSrc, setOpenSrc] = useState<string | null>(null);
+  if (images.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-2 py-1">
+      {images.map((image, index) => {
+        const src = /^(?:https?|data):/i.test(image)
+          ? image
+          : otherServerImageUrl(thread, image);
+        return (
+          <button
+            key={image}
+            type="button"
+            aria-label={`Open image ${index + 1}`}
+            className="cursor-pointer overflow-hidden rounded-md border border-border-seam"
+            onClick={() => setOpenSrc(src)}
+          >
+            <img
+              src={src}
+              alt={`Attachment ${index + 1}`}
+              className="h-20 w-auto max-w-36 object-cover"
+              loading="lazy"
+              decoding="async"
+            />
+          </button>
+        );
+      })}
+      <ImageLightbox
+        title="Attached image"
+        imageAlt="Attached image"
+        imageSrc={openSrc}
+        onClose={() => setOpenSrc(null)}
+      />
+    </div>
+  );
+}
+
+function MessageBody({
+  thread,
+  messageId,
+  text,
+}: {
+  thread: RemoteThread;
+  messageId: string;
+  text: string;
+}) {
+  const { server, threadId } = thread;
+  const parts = useMemo(
+    () => splitMessage(text, { server, threadId }),
+    [server, text, threadId],
+  );
+  return parts.map((part, index) => {
+    const partId = `${server}:${messageId}:${index}`;
+    switch (part.kind) {
+      case "markdown":
+        return <Markdown key={partId} content={part.text} />;
+      case "page":
+        return (
+          <InlinePage
+            key={partId}
+            id={partId}
+            threadId={threadId}
+            fence={part.text}
+          />
+        );
+      case "preview":
+        return (
+          <FilePreview
+            key={partId}
+            id={partId}
+            thread={thread}
+            file={part.preview}
+          />
+        );
+    }
+  });
+}
+
+function InlinePage({
+  id,
+  threadId,
+  fence,
+}: {
+  id: string;
+  threadId: string;
+  fence: string;
+}) {
+  return (
+    <Markdown
+      content={fence}
+      experimental_message={{ id, threadId, turnId: null, projectId: null }}
+    />
+  );
+}
+
+function FilePreview({
+  id,
+  thread,
+  file,
+}: {
+  id: string;
+  thread: RemoteThread;
+  file: OtherServerPreviewFile;
+}) {
+  const { data, error } = experimental_useRpcQuery({
+    contract: otherServersContract,
+    method: "otherServerPreview",
+    input: { ...thread, ...file },
+  });
+  const preview = data?.preview ?? null;
+  if (preview === null) {
+    const failure = data?.error ?? error?.message;
+    return (
+      <p className="my-2 text-sm text-muted-foreground">
+        {failure === undefined
+          ? `Loading ${file.file}…`
+          : `Couldn't load ${file.file}: ${failure}`}
+      </p>
+    );
+  }
+  return preview.kind === "html" ? (
+    <InlinePage
+      id={id}
+      threadId={thread.threadId}
+      fence={pageFence(preview.content)}
+    />
+  ) : (
+    <div className="my-2 rounded-lg border border-border px-4 py-3">
+      <Markdown content={preview.content} />
     </div>
   );
 }

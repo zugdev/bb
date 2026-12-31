@@ -43,8 +43,8 @@ const remoteRowSchema = z.discriminatedUnion("kind", [
     text: z.string(),
     attachments: z
       .object({
-        webImages: z.number(),
-        localImages: z.number(),
+        imageUrls: z.array(z.string()),
+        localImagePaths: z.array(z.string()),
         localFiles: z.number(),
       })
       .nullable(),
@@ -158,13 +158,17 @@ function toTimelineItems(
   for (const row of rows) {
     if (row.kind === "conversation") {
       const { id, role, text, attachments } = row;
-      const attachmentCount =
-        attachments === null
-          ? 0
-          : attachments.webImages +
-            attachments.localImages +
-            attachments.localFiles;
-      items.push({ kind: "message", id, role, text, attachmentCount });
+      items.push({
+        kind: "message",
+        id,
+        role,
+        text,
+        images:
+          attachments === null
+            ? []
+            : [...attachments.imageUrls, ...attachments.localImagePaths],
+        fileCount: attachments?.localFiles ?? 0,
+      });
     } else if (row.kind === "turn") {
       const { id, turnId, sourceSeqStart, sourceSeqEnd, summaryCount } = row;
       items.push({
